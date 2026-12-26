@@ -2386,13 +2386,15 @@ async function renderViewer(quick) {
   dropSimilar();
   viewerFull = null;
   const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
-  const info = h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
+  // the same photo drawn again (a name or tag changed): its details stay, and stay scrolled where they were, until the new ones are here
+  const again = v._infoFor === it.id;
+  const info = again ? v._info : h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
   const stage = h('div', { class: 'stage' }, media);
   const left = v._stage.querySelector('video');
   if (left) { left.removeAttribute('src'); left.load(); }  // a video they left stops loading, and its file is let go
   v._stage.replaceWith(stage); v._stage = stage;
   if (it.kind === 'video') videoSlider(stage, media);
-  v._info.replaceWith(info); v._info = info;
+  if (!again) { v._info.replaceWith(info); v._info = info; v._infoFor = it.id; }
   if (it.kind === 'photo') addZoom(stage, media);
   addSwipe(stage);
   if (quick === true) {  // flicking through: the preview now, the rest once they stop on one
@@ -2409,7 +2411,7 @@ async function renderViewer(quick) {
   if (it.kind !== 'photo' || media.complete) small(); else media.addEventListener('load', small, { once: true });
   sharp.then(() => { settled = true; if (still() && v._stage === stage) prefetchNeighbours(true); });
   const d = await asked;
-  if (!still() || !info.isConnected) return;
+  if (!still() || v._stage !== stage) return;  // moved on, or drawn again since
   if (!d) {  // the drive is unplugged, or the photo is gone: don't stay on "Loading…"
     put(info, h('div', { class: 'vhead' }, h('div', {}, 'The details couldn\'t be loaded.'), closeX()),
       h('button', { onclick: () => renderViewer() }, 'Try again'));
@@ -2421,10 +2423,13 @@ async function renderViewer(quick) {
   const org = organizeOn();
   const tagEl = (t) => photoTagChip(it, t, renderViewer, org); // photoedit.js: click renames, ✓ keeps, × removes
   const ageLine = d.ages.length ? d.ages.map((a) => `${a.name} ${a.age}`).join(', ') : null;
+  const backTo = again ? infoPlace(info) : null;
+  const slower = again ? [...info.querySelectorAll('.similar, .transcript')] : [];  // asked for again below: the old ones hold their place
   put(info, 
     h('div', { class: 'vhead' }, h('h2', { style: { margin: 0 } }, d.date_said ? d.date_said.when : fmtDate(d.taken_at, true)), closeX()),
     h('div', { class: UNCERTAIN.has(d.date_source) ? 'warn small' : 'muted small' }, d.date_said ? `From the folder “${d.date_said.folder}”` : ({ user: 'Date set by family', claude: 'Date estimated by AI' })[d.date_source] || (SOURCE_LABEL[d.date_source] ? `Date from ${SOURCE_LABEL[d.date_source]}` : ''), ' ',
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => fixDateDialog([it.id], renderViewer) }, 'Wrong date?')),
+    d.other_dates && d.other_dates.length ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Also from ', d.other_dates.join(' · ')) : null,
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
     d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `${d.last_crop.kind === 'rotate' ? 'Turned' : 'Cropped'} in the app ${fmtDate(d.last_crop.made, true)}. `,
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => undoCropDialog(it) }, 'Put the original back')) : null,
@@ -2456,7 +2461,8 @@ async function renderViewer(quick) {
       } }, 'Crop…') : null,
       d.can_sharpen && d.status !== 'damaged' && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
       typeof window.hideFlow === 'function' ? h('button', { title: `Lock this ${it.kind === 'document' ? 'document' : 'photo'} so only you can open it`, onclick: () => window.hideFlow([it.id], (ids) => viewerGone(it, ids), { done: gridBack() }) }, '🔒 Hide…') : null,
-      d.archived ? null : h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Archive or delete…'))
+      d.archived ? null : d.part_of ? h('span', { class: 'small muted' }, 'It can\'t be removed here. ', infoTip(`This is one file of ${d.part_of}, which stops working without it.${/DVD|disc/.test(d.part_of) ? ' When the whole DVD is on your drive twice, Duplicates offers to remove the extra one.' : ''}`))
+        : h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Archive or delete…'))
       : null,
     org && it.kind !== 'document' ? priorityPicker(it, d) : null,
     d.archived ? h('div', { class: 'archived-note' },
@@ -2481,22 +2487,38 @@ async function renderViewer(quick) {
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Exact copies'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null);
   if (it.kind === 'photo' && org && !d.archived && d.status !== 'damaged') addRotate(v, it, media, d);
   if (typeof viewerFaces === 'function' && it.kind === 'photo') viewerFaces(it, d, info, media);
-  if (it.kind === 'photo') sharp.then(() => { if (still() && info.isConnected) similarPanel(it, info); });
+  add(info, slower);
+  if (backTo) backTo();
+  if (it.kind === 'photo') sharp.then(() => { if (still() && v._stage === stage) similarPanel(it, info); });
   if (it.kind === 'video') {
     const tb = await transcriptBox(it, media);
-    if (tb && vItems()[viewerIdx] === it && info.isConnected) add(info, tb);
+    if (!still() || v._stage !== stage) return;
+    const old = info.querySelector('.transcript');
+    if (old && tb) old.replaceWith(tb); else if (old) old.remove(); else if (tb) add(info, tb);
   }
+}
+// Where the details are scrolled to. The answer puts them back there after they were filled again: the first face in view
+// lands on the same spot, also when a new name above it made the list of tags a line longer.
+function infoPlace(info) {
+  const top = info.scrollTop, edge = info.getBoundingClientRect().top;
+  const seen = [...info.querySelectorAll('.vface')].find((el) => el.getClientRects().length && el.getBoundingClientRect().top >= edge);
+  const id = seen && seen.dataset.face, was = seen && seen.getBoundingClientRect().top;
+  return () => {
+    info.scrollTop = top;
+    const now = top && id ? info.querySelector(`.vface[data-face="${id}"]`) : null;
+    if (now && now.getClientRects().length) info.scrollTop += now.getBoundingClientRect().top - was;
+  };
 }
 
 // Similar photos: the closest look-alikes in the whole library, from the fingerprints the duplicate finder keeps.
 let similarAsk = null;  // only the photo on screen is asked about: the ones they already left would stand in its way
 function dropSimilar() { if (similarAsk) similarAsk.abort(); similarAsk = null; }
 async function similarPanel(it, info) {
-  const box = h('div', { class: 'similar' }, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'Looking…'));
-  add(info, box);
+  let box = info.querySelector('.similar');  // drawn again: the ones found before stay until the answer is here
+  if (!box) add(info, box = h('div', { class: 'similar' }, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'Looking…')));
   const ask = similarAsk = new AbortController();
   const r = await api(`/api/similar/${it.id}?n=10`, undefined, undefined, ask.signal).catch(() => null);
-  if (!box.isConnected || vItems()[viewerIdx] !== it) return;
+  if (!box.isConnected || similarAsk !== ask || vItems()[viewerIdx] !== it) return;
   if (!r || !r.items.length) { put(box, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'None that look close.')); return; }
   const list = r.items;
   put(box, h('div', { class: 'small muted' }, 'Similar photos'),
@@ -3341,8 +3363,8 @@ const TOOLS = [
     (m) => m.blurry == null ? 'Looking for blurry photos…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
   ['act', 'thumbs', '▫', 'Thumbnails', 'Finds small pictures that other programs made from your photos and videos, so you can clear them out.',
     (m) => m.thumbs == null ? '' : m.thumbs ? `${plural(m.thumbs, 'thumbnail')} to check` : 'None found', (el) => window.viewThumbs(el), null, 'warn', true],
-  ['act', 'dates', '◷', 'Dates', 'Saves your fixed dates in the photo files, so other photo apps show them too.',
-    (m) => m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
+  ['act', 'dates', '◷', 'Dates', 'Reads the dates printed on photos, and saves the dates you fixed in the photo files.',
+    (m) => m.printed ? `${plural(m.printed, 'printed date')} to check` : m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
   ['act', 'organize', '▦', 'Folders', 'Sorts your photos and videos into tidy folders, by year, event, person or place. You see every move first, and you can undo it.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
     () => typeof window.organizePanel === 'function', 'warn'],
@@ -3451,8 +3473,9 @@ async function showMoved(id) {
 async function fixDateDialog(ids, after) {
   const sug = await guard(() => api(`/api/date-suggestions/${ids[0]}`));
   if (!sug) return;
-  const typed = h('input', { type: 'text', placeholder: 'July 1987, July 4 1987, 7/4/1987 or 1987', 'aria-label': 'Date' });
-  const saysAs = h('div', { class: 'small muted fd-says', 'aria-live': 'polite' }, '"Summer 1998" and "Christmas 1998" work too.');
+  const typed = h('input', { type: 'text', placeholder: 'July 1987, July 4 1987, 7/4/1987 or 1987', 'aria-label': 'Date', value: ids.length === 1 ? sug.photo.typed || '' : '' });
+  const HINT = ['"Summer 1998" and "Christmas 1998" work too. ', infoTip('A page or a video with several days can have several dates: put a comma between them. The first one is its main date, and it shows up for the others too, in searches and on On this day.')];
+  const saysAs = h('div', { class: 'small muted fd-says', 'aria-live': 'polite' }, HINT);
   let parsed = null;
   // a date it can't read is shown in red right under the box, and the box itself turns red (2.9.1: the note
   // at the bottom of the screen was easy to miss)
@@ -3472,12 +3495,13 @@ async function fixDateDialog(ids, after) {
   const parse = async () => {
     const q = typed.value.trim();
     parsed = null;
-    if (!q) { put(saysAs, '"Summer 1998" and "Christmas 1998" work too.'); notBad('small muted fd-says'); return null; }
+    if (!q) { put(saysAs, HINT); notBad('small muted fd-says'); return null; }
     const r = await apiRaw(`/api/date-parse?q=${encodeURIComponent(q)}`).catch(() => null);
     if (!r || typed.value.trim() !== q) return null;
     if (r.error) { bad(r.error); return null; }
     parsed = r.date;
-    put(saysAs, 'Saves as ', h('b', {}, r.label), r.date.length < 10 ? ' (sorts as its first day)' : '');
+    put(saysAs, 'Saves as ', h('b', {}, r.label), r.date.length < 10 ? ' (sorts as its first day)' : '',
+      r.more.length ? [', and also shows up for ', h('b', {}, r.more.join(' · '))] : '');
     notBad('small fd-says ok');
     return parsed;
   };
@@ -3500,9 +3524,9 @@ async function fixDateDialog(ids, after) {
   const saveTyped = async () => {
     const v = typed.value.trim();
     if (!v) { bad('Type a date here, or pick a photo below to copy its date.'); typed.focus(); return; }
-    const d = parsed || await parse();
+    const d = await parse();
     if (!d) { if (!typed.classList.contains('fd-bad-input')) bad('That date couldn\'t be read. Try "July 1987" or "7/4/1987".'); typed.focus(); return; }
-    save({ date: d });
+    save({ date: v });
   };
   const rows = sug.suggestions.map((x) => h('div', { class: 'fd-row' },
     x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '', loading: 'lazy' }) : h('div', { class: 'fd-noimg' }),
@@ -3513,10 +3537,11 @@ async function fixDateDialog(ids, after) {
   closeIt = modal(ids.length > 1 ? `Fix the date of ${plural(ids.length, 'photo')}` : 'Fix the date', h('div', { class: 'fd' },
     h('p', { class: 'small muted' }, ids.length > 1 ? 'All of them get the same date. ' : `Now: ${fmtDate(sug.photo.taken_at, true)}${SOURCE_LABEL[sug.photo.date_source] ? ` (${SOURCE_LABEL[sug.photo.date_source]})` : ''}. `,
       infoTip('You can undo this. To show the date in other apps too, go to Manage › Clean up › Dates.')),
+    ids.length === 1 ? printedLine(ids[0], (date) => save({ date }), (dates) => { typed.value = dates.join(', '); parse(); }) : null,
     h('label', { style: { marginTop: '4px', display: 'block' } }, 'Type the date'), typed, saysAs,
     rows.length ? [h('div', { class: 'small muted', style: { marginTop: '12px' } }, 'Or copy the date from a matching photo'), h('div', { class: 'fd-list' }, rows)] : null),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: saveTyped }, 'Save typed date')]);
-  setTimeout(() => typed.focus(), 0);
+  setTimeout(() => { typed.focus(); if (typed.value) parse(); }, 0);
 }
 
 // Every review offers two ways out (the family asked for this in 2.1): Archive moves the photos into
@@ -3689,7 +3714,7 @@ function discFlow(x, kept, after) {
   modal(`Archive or delete the other ${x.disc_kind}?`, body, (close) => { shut = close; return [h('button', { onclick: close }, 'Cancel'), del, arc]; });
   const where = (p) => h('b', {}, p.replace(/\//g, ' › '));
   api(`/api/duplicates/disc?id=${x.id}&keep=${kept.id}`).then((r) => {
-    if (r.stays) { put(body, h('p', {}, r.stays)); return; }
+    if (r.stays) { put(body, h('p', {}, r.stays)); del.remove(); arc.remove(); return; }
     d = r;
     put(body,
       h('p', {}, 'Stays: ', where(r.keep_folder)),
@@ -3860,17 +3885,18 @@ async function viewDuplicates(v, again) {
     headHeight();
     const picked = [...DUP.picked].map((k) => byKey[k]).filter(Boolean);
     const files = picked.reduce((a, g) => a + dupExtras(g, keep[g.key]).length, 0);
-    const allOn = onPage.length && onPage.every((g) => DUP.picked.has(g.key));
+    const can = onPage.filter((g) => dupExtras(g, keep[g.key]).length);  // a whole DVD goes with its own button
+    const allOn = can.length && can.every((g) => DUP.picked.has(g.key));
     put(bar,
-      h('span', {}, files ? h('b', {}, `${plural(files, 'photo')} picked to remove`) : h('span', { class: 'muted small' }, 'Tick the sets to clean up. The photo marked Keep always stays.')),
+      h('span', {}, files ? h('b', {}, `${plural(files, 'photo')} picked to remove`) : !can.length ? null : h('span', { class: 'muted small' }, 'Tick the sets to clean up. The photo marked Keep always stays.')),
       h('span', { class: 'spacer' }),
       safe.length && !allOn ? h('button', { title: DUP.tier === 'similar'
         ? 'Ticks the sets on this page where the others are only smaller copies, with no people in them.'
         : 'Ticks everything on this page that has no people in it.',
       onclick: () => { for (const g of safe) DUP.picked.add(g.key); syncTicks(); } },
       DUP.tier === 'similar' ? 'Pick the smaller copies without people' : 'Pick the ones without people') : null,
-      onPage.length > 1 ? h('button', { title: 'Ticks everything shown on this page, and nothing on other pages.',
-        onclick: () => { for (const g of onPage) { if (allOn) DUP.picked.delete(g.key); else DUP.picked.add(g.key); } syncTicks(); } },
+      can.length > 1 ? h('button', { title: 'Ticks everything shown on this page, and nothing on other pages.',
+        onclick: () => { for (const g of can) { if (allOn) DUP.picked.delete(g.key); else DUP.picked.add(g.key); } syncTicks(); } },
       allOn ? 'Unpick this page' : 'Pick this page') : null,
       picked.length ? h('button', { class: 'link', onclick: () => { DUP.picked.clear(); syncTicks(); } }, 'Clear') : null,
       reviewSizer(),
@@ -3878,14 +3904,14 @@ async function viewDuplicates(v, again) {
       groups.slice(DUP.page * DUP_PER).some(swipeable) ? h('button', { class: 'primary swipe-go', title: 'Go through the sets one at a time, on the whole screen',
         onclick: () => swipeDupes(groups.slice(DUP.page * DUP_PER), keep, reload) }, 'Swipe review') : null,
       h('button', { class: 'danger', disabled: !files, onclick: () => deleteFlow(picked.map((g) => ({ ids: dupExtras(g, keep[g.key]), keep_id: keep[g.key] })), reload,
-        { intro: 'The photo marked Keep in each set stays.', page: picked.length > 1 && picked.length === onPage.length }) },
+        { intro: 'The photo marked Keep in each set stays.', page: picked.length > 1 && picked.length === can.length }) },
       'Archive or delete…'));
   };
   const syncTicks = () => {
     for (const [k, c] of Object.entries(cards)) { const b = c.querySelector('input.pick'); if (b) b.checked = DUP.picked.has(k); c.classList.toggle('picked', DUP.picked.has(k)); }
     renderBar();
   };
-  const count = (k) => inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[k](g)).reduce((a, g) => a + dupExtras(g, g.keep).length, 0);
+  const count = (k) => inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[k](g)).reduce((a, g) => a + g.items.filter((x) => x.id !== g.keep && !x.archived).length, 0);
   const showSel = h('select', { 'aria-label': 'Show' }, DUP_SHOW.map(([k, label]) => h('option', { value: k, selected: DUP.show === k },
     `${label} (${count(k).toLocaleString()})`)));
   showSel.addEventListener('change', () => { DUP.show = showSel.value; DUP.page = 0; DUP.picked.clear(); reload(); });
@@ -3903,14 +3929,33 @@ async function viewDuplicates(v, again) {
           + (r.kept_all ? ` ${r.kept_all.toLocaleString()} hidden that way so far.` : ''))),
       h('div', { class: 'tier-side' }, showSel, allButton(DUP.tier, groups, keep, reload))),
     looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}`) : null,
+    r.kept_keys[DUP.tier].length ? h('p', { class: 'small muted dup-hidden' }, `${plural(r.kept_keys[DUP.tier].length, 'set')} hidden with “Not duplicates”. `,
+      h('button', { class: 'link', onclick: async (e) => {
+        if (!await busy(e.currentTarget, 'Bringing them back…', () => guard(async () => { await api('/api/duplicates/keep-all', { keys: r.kept_keys[DUP.tier], on: false }); await loadDuplicates(); return true; }))) return;
+        for (const k of r.kept_keys[DUP.tier]) DUP.skipped.delete(k);
+        reload();
+      } }, 'Show them again')) : null,
     DUP.skipped.size ? h('p', { class: 'small muted' }, 'Some are put off for later. ',
       h('button', { class: 'link', onclick: () => { DUP.skipped.clear(); reload(); } }, 'Show them again')) : null,
     groups.length ? bar : h('p', { class: 'muted' }, 'Nothing here.'),
     list,
+    DUP.tier === 'exact' ? stuckLine(r.stuck || []) : null,
     pages > 1 ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '14px' } }, pager()) : null));
   syncTicks();
   // remember what was skipped so a reload doesn't bring it back
   v._skip = (k) => { DUP.skipped.add(k); DUP.picked.delete(k); if (cards[k]) cards[k].remove(); delete cards[k]; renderBar(); };
+}
+
+// The same file in two DVDs that are different otherwise, or in a phone's backup: nothing to clean up, so it isn't in the list.
+function stuckLine(stuck) {
+  if (!stuck.length) return null;
+  const n = stuck.length, one = n === 1;
+  const where = (f) => (f.split('/').filter((p) => !/^(video_ts|bdmv|avchd)$/i.test(p)).pop() || 'top folder');
+  return h('details', { class: 'panel small dup-stuck' },
+    h('summary', {}, `${plural(n, 'file')} ${one ? 'stays, because each of its copies is' : 'stay, because each of their copies is'} needed where it is. There's nothing for you to do.`),
+    h('p', { class: 'muted' }, 'Two different DVDs can share a video, such as the same opening. Each DVD needs its own copy to play.'),
+    h('ul', {}, stuck.slice(0, 50).map((s) => h('li', {}, `${s.name}: ${s.folders.map(where).join(' and ')} (${s.part_of.replace(/^an? /, '')})`)),
+      n > 50 ? h('li', { class: 'muted' }, `and ${(n - 50).toLocaleString()} more`) : null));
 }
 
 function dupCard(g, keepMap, onPick, reload, fresh) {
@@ -3922,14 +3967,15 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
     const live = g.items.filter((x) => !x.archived);
     const kept = g.items.find((x) => x.id === keep);
     const parts = live.filter((x) => x.part_of && x.id !== keep);
-    const disc = kept.disc && !kept.archived ? parts.find((x) => x.disc && x.disc !== kept.disc) : null;
-    const tick = h('input', { type: 'checkbox', class: 'pick', checked: DUP.picked.has(g.key), disabled: !others.length, 'aria-label': 'Pick this set' });
+    const pairs = g.disc_pairs || [];
+    const disc = parts.find((x) => pairs.some(([go, stay]) => go === x.id && stay === keep));
+    const tick = h('input', { type: 'checkbox', class: 'pick', checked: DUP.picked.has(g.key), 'aria-label': 'Pick this set' });
     tick.addEventListener('change', () => { if (tick.checked) DUP.picked.add(g.key); else DUP.picked.delete(g.key); card.classList.toggle('picked', tick.checked); onPick(); });
     const view = card.closest('.tool-body') || card.parentElement;
     put(card,
       h('div', { class: 'row' },
-        h('label', { class: 'pick-label' }, tick, ' Pick'),
-        h('span', { class: 'badge' + (g.kind === 'similar' ? '' : ' ok') }, g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`),
+        others.length ? h('label', { class: 'pick-label' }, tick, ' Pick') : null,
+        g.stays ? h('span', { class: 'badge warnb' }, 'Not quite the same') : h('span', { class: 'badge' + (g.kind === 'similar' ? '' : ' ok') }, g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`),
         g.burst ? h('span', { class: 'badge grey', title: 'Taken moments apart' }, 'Burst') : null,
         g.people ? h('span', { class: 'badge warnb', title: 'There are people in these photos, so look before you choose.' }, 'People in it') : null,
         g.all_blurry ? h('span', { class: 'badge grey' }, 'All blurry') : null,
@@ -3945,7 +3991,7 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
         } }, 'Later'),
         h('button', { class: 'link', title: 'They are different photos. Hide this set for good.', onclick: async () => {
           const x = await guard(() => api('/api/duplicates/keep-all', { keys: [g.key] }));
-          if (x && DUP.data) { DUP.data.groups = DUP.data.groups.filter((y) => y.key !== g.key); DUP.data.kept_all += 1; }
+          if (x && DUP.data) { DUP.data.groups = DUP.data.groups.filter((y) => y.key !== g.key); DUP.data.kept_all += 1; DUP.data.kept_keys[g.tier].push(g.key); }
           if (x) { const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove(); toast('Kept all of them. This set won\'t show up again.'); }
         } }, 'Not duplicates'),
         live.some((x) => x.part_of) ? null : h('button', { class: 'danger subtle', title: 'For photos you don\'t want at all, such as memes.',
@@ -3953,14 +3999,16 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
         parts.length && !others.length ? null : h('button', { class: 'danger', disabled: !others.length, onclick: () => deleteFlow([{ ids: others, keep_id: keep }], reload) }, `Archive or delete the other ${others.length}`),
         disc ? h('button', { class: 'danger disc-go', onclick: () => discFlow(disc, kept, reload) }, `Archive or delete the other ${disc.disc_kind}…`) : null),
       parts.length ? h('p', { class: 'small muted disc-note' }, disc
-        ? `These are parts of two ${disc.disc_kind}s. The other one goes as a whole, so the one you keep still plays.`
-        : `${parts.length === 1 ? 'The other one is' : 'The others are'} part of ${parts[0].part_of}, which stops working without it, so ${parts.length === 1 ? 'it stays' : 'they stay'}.`) : null,
+        ? `This ${disc.disc_kind} is on your drive twice. To remove the extra one, press “Archive or delete the other ${disc.disc_kind}”.`
+        : g.stays ? `${g.stays} To hide this set, press “Not duplicates”.` : (pairs.length ? `Only the other ${kept.disc_kind || 'DVD'} is complete, so that's the one to keep. Mark it Keep to remove this one.`
+          : `${parts.length === 1 ? 'The other one is' : 'The others are'} part of ${parts[0].part_of}, which stops working without it, so ${parts.length === 1 ? 'it stays' : 'they stay'}.`
+            + (kept.part_of ? '' : ` To remove this one instead, mark the other one Keep.`))) : null,
       h('div', { class: 'dup-tiles' }, g.items.map((x) => {
         const big = mp(x) && mp(x) === maxPx;
         const folder = x.folder || x.path.slice(0, Math.max(0, x.path.length - x.filename.length - 1));
         return h('div', { class: 'dup-tile' + (x.id === keep ? ' keep' : '') },
           x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(g.items, g.items.indexOf(x), fresh, 'dupes') }) : h('div', { class: 'fd-noimg' }),
-          h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { keepMap[g.key] = DUP.keep[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
+          g.stays ? null : h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { keepMap[g.key] = DUP.keep[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
           x.why && x.why.length ? h('div', { class: 'why' }, x.why.map((w) => h('span', { class: 'badge ok', title: x.id === g.keep ? 'Why the app suggests this one' : '' }, w))) : null,
           h('div', { class: 'dup-name', title: x.filename }, x.filename),
           x.archived ? h('div', {}, h('span', { class: 'badge grey', title: 'Already in the Archive. Manage › Clean up › Archive can put it back or delete it for good.' }, 'Archived')) : null,
@@ -4184,6 +4232,10 @@ async function viewArchive(v, again) {
 // Dates: each waiting fix shows the photo with its old date and the new one, and can be undone
 // (the photo gets its old date back) before anything is written. Writing asks once more, showing the photos.
 function dateFixPanel() {
+  const waiting = datesToSave();
+  return h('div', {}, printedPanel(() => waiting.reload()), waiting.box);
+}
+function datesToSave() {
   const box = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Checking…'));
   const open = (list, i) => openViewerList(list.map((x) => ({ id: x.id, filename: x.filename || x.path.split('/').pop(), kind: x.kind || 'photo', thumb: x.thumb, taken_at: x.taken_at })), i, load);
   const pic = (x, list, i) => h('button', { class: 'fd-pic', title: 'See it bigger', onclick: () => open(list, i) },
@@ -4250,7 +4302,7 @@ function dateFixPanel() {
       undoRow);
   };
   load();
-  return box;
+  return { box, reload: load };
 }
 
 // ---------------------------------------------------------------- AI sharper copies

@@ -33,7 +33,7 @@ window.viewThumbs = async function viewThumbs(v, again) {
     toast(on ? `Kept ${plural(ids.length, 'picture')}. ${ids.length === 1 ? 'It won\'t' : 'They won\'t'} be listed again.` : `Put ${plural(ids.length, 'picture')} back on the list.`);
     picked.clear(); reload();
   };
-  const mayShow = (n) => (n ? `${plural(n, 'picture', 'pictures')} may show a date printed in the picture that the app hasn't read. That date could help you date the video or photo it came from.` : '');
+  const mayShow = (n) => (n ? `${plural(n, 'picture', 'pictures')} may show a date printed in the picture that nobody has checked. Manage › Clean up › Dates can read it. That date could help you date the video or photo it came from.` : '');
   const remove = (ids, opts = {}) => deleteFlow([{ ids, keep_id: null }], () => { picked.clear(); reload(); }, { ...opts, done: ifStayed(reload) });
   const clearAll = async (btn) => {
     const got = await busy(btn, 'Counting…', () => guard(() => api('/api/thumbnails?all=1' + (TH.printed ? '&printed=1' : ''))));
@@ -68,7 +68,7 @@ window.viewThumbs = async function viewThumbs(v, again) {
         TH.kept ? null : h('span', { class: 'seg', role: 'group', 'aria-label': 'Which ones' }, tab('sure', 'Thumbnails', r.sure), tab('check', 'Look at these first', r.check)),
         r.kept || TH.kept ? h('label', {}, h('input', { type: 'checkbox', checked: TH.kept, onchange: (e) => show({ kept: e.target.checked }) }), ` Show ones you kept (${r.kept.toLocaleString()})`) : null,
         !TH.kept && TH.group === 'sure' && r.printed ? h('span', {}, h('label', {}, h('input', { type: 'checkbox', class: 'thumbs-printed', checked: TH.printed, onchange: (e) => { TH.printed = e.target.checked; reload(); } }),
-          ` Also clear ${r.printed.toLocaleString()} that may show a printed date `), infoTip('Stills and strips from home videos often have the date in the picture. The app hasn\'t read it on these. Leave this off if you may still need those dates.')) : null,
+          ` Also clear ${r.printed.toLocaleString()} that may show a printed date `), infoTip('Stills and strips from home videos often have the date in the picture. Manage › Clean up › Dates can read it for you. Once you say yes or no to a date there, that picture is cleared with the others.')) : null,
         reviewSizer(), h('span', { class: 'spacer' }), pager()));
   };
   const syncTicks = () => { boxes.forEach(([b, x, t]) => { b.checked = picked.has(x.id); t.classList.toggle('picked', b.checked); }); renderBar(); };

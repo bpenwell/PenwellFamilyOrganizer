@@ -140,9 +140,13 @@ def test_a_still_waits_until_the_date_printed_on_it_was_read(thumbs):
     still = ids[f"{OUT}/posters/01-00037.jpg"]
     some = lambda: toolpics.listing(thumbs, toolpics.look(thumbs), {"all": ["1"]})["ids"]  # noqa: E731
     assert len(some()) == 3 and still not in some()  # the thumbnails and the album cover
-    c.execute("UPDATE photos SET taken_at='1998-06-22T12:00:00', date_source='exif' WHERE id=?", (still,))
+    # read: a date that waits for an answer, one somebody said no to, and none at all
+    more = [ids[f"{OUT}/stamps/{i:05d}.png"] for i in (1, 2, 3)]
+    c.executemany("INSERT INTO printed_dates (photo_id, date, answer) VALUES (?,?,?)",
+                  [(more[0], "1998-06-22", None), (more[1], "1998-06-22", "no"), (more[2], None, None)])
+    c.execute("UPDATE photos SET taken_at='1998-06-22T12:00:00', date_source='user' WHERE id=?", (still,))  # and a yes
     c.commit()
-    assert still in some() and len(some()) == 4
+    assert set(some()) >= {still, more[1], more[2]} and more[0] not in some() and len(some()) == 6
 
 
 def test_a_date_goes_to_the_photo_only_when_it_is_missing_there(thumbs):

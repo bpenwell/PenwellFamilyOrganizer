@@ -14,8 +14,8 @@ Two groups. `sure` is offered all at once. `check` is only ever picked by hand: 
 any thumbnail whose full-size photo isn't in the library, because then it may be all that is left of that photo.
 
 It only makes a list. What the family did with a picture (`HELD`: named a person or a pet in it, a story, a heart, a tag, a date) keeps it
-out of "all at once". Stills and strips from videos can show a date printed in the picture. Until one has a date the
-app is sure of (`printed`), "all at once" leaves it alone unless somebody ticks that box too.
+out of "all at once". Stills and strips from videos can show a date printed in the picture. Until that is
+settled (`_waiting`: the date was read and somebody said yes or no, or there is none), "all at once" leaves it alone unless a box is ticked too.
 `dates` finds thumbnails that know when their photo was taken while the photo itself doesn't.
 """
 from __future__ import annotations
@@ -143,8 +143,20 @@ def _has(c, table: str) -> bool:
     return bool(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone())
 
 
-def held(lib: Library, ids) -> dict[int, str]:
-    """What somebody did with a picture, for the ones that "all at once" leaves alone."""
+def _waiting(c, ids) -> set[int]:
+    """Stills whose printed date, if they have one, isn't settled yet (printed.py reads them)."""
+    from . import printed
+
+    printed.ensure_schema(c)
+    return {r["id"] for r in c.execute(
+        "SELECT p.id, p.taken_at, p.date_source, d.photo_id AS looked, d.date, d.answer FROM photos p LEFT JOIN printed_dates d ON d.photo_id=p.id"
+        " WHERE p.id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(ids)),))
+        if not _sure_date(r) and (not r["looked"] or r["date"] and r["answer"] != "no")}
+
+
+def held(lib: Library, ids, stills=()) -> dict[int, str]:
+    """What somebody did with a picture, for the ones that "all at once" leaves alone. `stills`: a yes to the date printed on one of
+    these makes it a date set by hand, and that is no reason to keep it."""
     c = lib.conn()
     q = json.dumps(sorted(ids))
     some = "(SELECT value FROM json_each(?))"
@@ -162,9 +174,9 @@ def held(lib: Library, ids) -> dict[int, str]:
         asks.append(("Used for a pet", f"SELECT photo_id FROM pets WHERE name IS NOT NULL AND source!='suggested' AND photo_id IN {some}"))
     if _has(c, "faces"):
         asks.append(("Used for a person", f"SELECT photo_id FROM faces WHERE person IS NOT NULL AND person_source!='suggested' AND photo_id IN {some}"))
-    out = {}
+    out, stills = {}, set(stills)
     for why, sql in asks:  # the last one that fits is shown: people come before everything else
-        out.update((r[0], why) for r in c.execute(sql, (q,)))
+        out.update((r[0], why) for r in c.execute(sql, (q,)) if why != "You set its date" or r[0] not in stills)
     return out
 
 
@@ -208,10 +220,8 @@ def look(lib: Library) -> dict:
             continue
         if (rows[p]["taken_at"] or "")[:10] != rows[t]["taken_at"][:10]:
             best[p] = t
-    dated = {r["id"] for r in c.execute("SELECT id, taken_at, date_source FROM photos WHERE id IN (SELECT value FROM json_each(?))",
-                                        (json.dumps(sorted(all_)),)) if _sure_date(r)}
-    printed = {i for i, (why, _) in all_.items() if why == "output" and i not in dated}
-    return {"printed": printed, "why": {i: w for i, (w, _) in all_.items()}, "group": group, "full": full, "kept": k, "held": held(lib, all_),
+    stills = [i for i, (why, _) in all_.items() if why == "output"]
+    return {"printed": _waiting(c, stills), "why": {i: w for i, (w, _) in all_.items()}, "group": group, "full": full, "kept": k, "held": held(lib, all_, stills),
             "dates": {t: p for p, t in best.items()}}
 
 
