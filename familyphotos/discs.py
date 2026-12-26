@@ -195,7 +195,7 @@ class Pairs:
     def sort_out(self, items: list, keep: int) -> tuple[int, list[list[int]], str | None, set[int]]:
         """For one set of copies: (the one to keep, [[one that can go with its whole disc, the one kept then], ...],
         why nothing can go, the ones that are part of a disc)."""
-        live = [i for i in items if not i["archived"] and i["kind"] == "video"]
+        live = [i for i in items if i["kind"] == "video"]
         discs = [i for i in live if _is_disc(self.lib, i["folder"] or "")]
         if not any(kind(i["folder"] or "") for i in discs):
             return keep, [], None, set()
