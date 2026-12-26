@@ -30,6 +30,9 @@ LICENCE_FILE = re.compile(r"^(licen[cs]es?|copying|notice|authors)([-_.].*)?$", 
 # packages whose own files hold no licence text: ours was taken from their source
 HAND_TEXT = {"proxy-tools": "proxy_tools.txt", "pyobjc-core": "pyobjc.txt", "pyobjc-framework-security": "pyobjc.txt",
              "pyobjc-framework-uniformtypeidentifiers": "pyobjc.txt"}
+# this one keeps the licences of what is inside it in files named after the parts; those of systems the app isn't made for stay out
+EVERY_TEXT = {"pypdfium2"}
+NOT_OURS = re.compile(r"/(android|cibw_musl|pbin_musl|v8_xfa|all_except_musl/$)")
 BUILD_PARTS = ("pyinstaller", "pyinstaller-hooks-contrib")  # their starter code is in the exe, not the packages
 # never in the exe: x265 is GPL and would be loaded into the app itself; so would PyInstaller's own modules
 FORBIDDEN = re.compile(r"x265|pillow_heif", re.I)
@@ -85,8 +88,10 @@ def packages() -> list[metadata.Distribution]:
 
 def package_texts(d: metadata.Distribution) -> list[str]:
     out = []
+    whole = norm(d.metadata["Name"]) in EVERY_TEXT
     for f in sorted(d.files or [], key=str):
-        if LICENCE_FILE.match(f.name) and not f.name.lower().endswith((".py", ".pyc")):
+        inside = whole and ".dist-info/licenses/" in str(f).replace(os.sep, "/") and not NOT_OURS.search(str(f).replace(os.sep, "/"))
+        if (inside or LICENCE_FILE.match(f.name)) and not f.name.lower().endswith((".py", ".pyc")):
             try:
                 text = d.locate_file(f).read_text(encoding="utf-8", errors="replace").strip("\n")
             except OSError:

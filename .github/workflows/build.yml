@@ -180,6 +180,8 @@ jobs:
           --add-data "familyphotos/models;familyphotos/models"
           --collect-submodules cv2
           --collect-submodules pi_heif
+          --collect-all pypdfium2_raw
+          --collect-all pypdfium2
           --collect-all imageio_ffmpeg
           --collect-all webview
           --exclude-module PyInstaller
@@ -274,6 +276,8 @@ jobs:
           $n = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/notices
           if (($n.Content | ConvertFrom-Json).text -notmatch "libheif") { throw "The open-source notices are not in the exe" }
           Stop-Process -Id $p.Id
+      - name: Smoke test the pictures of documents (PDF, Word)
+        run: python tests/smoke_documents.py "dist/HandDownDrive.exe"
       - name: Smoke test the icon on the desktop (made by the app, opens the app)
         shell: pwsh
         run: |

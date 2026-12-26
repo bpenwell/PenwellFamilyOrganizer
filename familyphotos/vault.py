@@ -518,6 +518,7 @@ def _forget_previews_of(lib: Library, thumbs: list[str], face_ids: list[int]) ->
                     # a key is the preview's path, with "|" and a version after it on this computer
                     sc.executemany(f"DELETE FROM {table} WHERE key=? OR (key>=? AND key<?)", [(t, t + "|", t + "}") for t in thumbs])
                     sc.commit()
+                    sc.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()  # the picture itself can still be in the file beside it
                 except sqlite3.Error:
                     pass
     if face_ids:
@@ -530,6 +531,7 @@ def _forget_previews_of(lib: Library, thumbs: list[str], face_ids: list[int]) ->
                 sc.execute("PRAGMA secure_delete = ON")
                 sc.executemany("DELETE FROM tiles WHERE key=?", [(str(i),) for i in face_ids])
                 sc.commit()
+                sc.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
             except sqlite3.Error:
                 pass
 
@@ -643,12 +645,15 @@ def _hide(lib: Library, key: bytes, pid: int, entry: str, tidy: bool) -> dict:
             c.execute(f'DELETE FROM "{t}" WHERE photo_id=?', (pid,))
         c.execute("DELETE FROM stories WHERE target='photo' AND target_key=?", (r["path"],))
         labels.forget_path(c, r["path"])
+        # the picture of a document can have been made since this began (doclook.py); nobody else can save one now
+        late = c.execute("SELECT thumb FROM photos WHERE id=?", (pid,)).fetchone()
+        late = late[0] if late and late[0] != r["thumb"] else None
         c.execute("DELETE FROM photos WHERE id=?", (pid,))
         if r["event_id"]:
             c.execute("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?"
                       " AND status NOT IN ('missing','archived')) WHERE id=?", (r["event_id"], r["event_id"]))
         drive_rel = lambda p: os.path.relpath(p, lib.drive_root).replace(os.sep, "/")  # noqa: E731
-        to_wipe = [r["path"]] + ([drive_rel(thumb_abs)] if has_thumb else []) + [drive_rel(p) for p in extras]
+        to_wipe = [r["path"]] + ([drive_rel(thumb_abs)] if has_thumb else []) + ([drive_rel(os.path.join(lib.lib_dir, *late.split("/")))] if late else []) + [drive_rel(p) for p in extras]
         to_wipe += [drive_rel(p) for p in aside] + comps + [drive_rel(p) for p in livephotos.cached_clips(lib, pid)]
         from . import folderlist
 
@@ -656,7 +661,7 @@ def _hide(lib: Library, key: bytes, pid: int, entry: str, tidy: bool) -> dict:
         c.executemany("INSERT OR IGNORE INTO vault_wipe(path, at) VALUES (?,?)", [(p, now()) for p in to_wipe])
         mark = snapshots.new_mark(c)  # the catalog's spare copies still have this photo's rows
         scrub = [("path", p) for p in had | set(comps)] + [("face", str(i)) for i in face_ids]
-        scrub += ([("thumb", r["thumb"])] if r["thumb"] else []) + ([("stories", "")] if stories else [])
+        scrub += [("thumb", t) for t in (r["thumb"], late) if t] + ([("stories", "")] if stories else [])
         c.executemany("INSERT OR IGNORE INTO vault_scrub(kind, what) VALUES (?,?)", scrub)
         c.execute("DELETE FROM vault_todo WHERE id=?", (pid,))
     except BaseException:  # it couldn't be noted: the photo stays in the library, and only there

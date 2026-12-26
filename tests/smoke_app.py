@@ -69,7 +69,7 @@ def stop(p):
 
 
 def works(program: str, work: str) -> None:
-    from tests import sample_drive
+    from tests import sample_drive, smoke_documents
 
     drive = os.path.join(work, "drive")
     os.makedirs(drive)
@@ -105,6 +105,7 @@ def works(program: str, work: str) -> None:
             except urllib.error.HTTPError:  # one of the sample photos is damaged on purpose
                 pass
         assert shown >= len(items) - 1, (shown, len(items))
+        smoke_documents.look(call, wait_for, drive)
         speech = call("/api/transcribe")
         assert speech["setup"]["supported"] and speech["setup"]["download_mb"] < 500, speech["setup"]
     finally:
