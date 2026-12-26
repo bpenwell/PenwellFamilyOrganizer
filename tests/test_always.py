@@ -120,3 +120,27 @@ def test_a_photo_deleted_while_it_listens_does_not_come_back(lib, tmp_path):
     os.remove(lib.abs_path(path))
     rx.saved_at -= 61
     assert phone.send(copy)[0] == 400 and rx.removed == 1 and rx.added == 1
+
+
+def test_a_stop_counts_from_the_moment_it_is_pressed(lib, monkeypatch):
+    """The look every few seconds can come between Stop and the import writing down that it was stopped."""
+    monkeypatch.setattr(phones.WifiReceiver, "_watch", lambda self: None)  # it never gets to that
+    rx = _on(lib)
+    rx.ctl.cancel()
+    assert not rx.on and rx.stopped_reason == ""
+    srv_mod._always_look()
+    assert not always.on(lib) and srv_mod.STATE.wifi is rx
+    rx.stop("stopped", wait=False)
+
+
+def test_an_update_waits_for_a_phone_that_sends_but_not_for_one_that_may(lib, tmp_path, monkeypatch):
+    monkeypatch.setattr(srv_mod, "SAVES_QUIET", 0)
+    monkeypatch.setattr(srv_mod, "LAST_CHANGE", [-1e9])
+    rx = _on(lib)
+    assert srv_mod.must_finish() is None
+    phone = Phone(rx)
+    phone.sign_in()
+    assert phone.send(_photos(tmp_path, 1)[0])[0] == 201
+    assert srv_mod.must_finish()
+    monkeypatch.setattr(rx, "PHONE_STALE", 0)  # nothing more came for a while
+    assert srv_mod.must_finish() is None and rx.on

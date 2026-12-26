@@ -1863,8 +1863,8 @@ def _always_look(now: bool = False) -> None:
                 return
             if rx.on:
                 rx.stop("closed", wait=False)
-            elif rx.stopped_reason in ("cancelled", "stopped") and rx.always:
-                always.turn(lib, False)  # somebody stopped it
+            elif rx.stopped_reason in ("cancelled", "stopped", "") and rx.always:
+                always.turn(lib, False)  # somebody stopped it ("": a moment ago, `_watch` hasn't written the reason yet)
                 return
             elif rx.adding or (not now and time.time() - rx.stopped_at < always.AFTER):
                 return
