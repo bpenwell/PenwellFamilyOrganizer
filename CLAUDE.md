@@ -123,6 +123,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     that deletes for good, archives or puts back (`action`), one confirmed `_Batch` after the other: what is confirmed meanwhile is added (`add`).
     The page hides photos at once (`archiveJob`, `GOING` in app.js) and never waits. `server._after_removals` takes what went out of the last list
     (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more
+  * `discs.py` a DVD or video disc that is on the drive twice: Duplicates never offers one of its files (`part_of`, `safety.breaks`), only the whole extra one (`discFlow` in app.js).
+    `look` compares names and sizes, `take_out` reads both whole, then the folder is renamed into the Archive in one step; it comes back whole too (`put_back`)
   * `archive.py` archived photos: moved to `_PhotoLibrary/Archive/<old path>`, `photos.status='archived'`,
     `archived_from`/`archived_at`; listing, put back, old Deleted folder moved in
   * `crop.py` hand crop and rotate from the viewer: confirm, backup, a note on the drive (`state` started), replace the file, undo (JPEG rotate is lossless); `finish_changes` settles one that was cut off when the library opens;

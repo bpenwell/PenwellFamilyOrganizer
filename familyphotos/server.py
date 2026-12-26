@@ -2669,6 +2669,14 @@ class Handler(BaseHTTPRequestHandler):
             if os.environ.get("FAMILYPHOTOS_NO_UPDATE_CHECK"):
                 return self._json(updater.UPDATER.status())
             return self._json(updater.UPDATER.refresh())
+        if path == "/api/duplicates/disc":  # the DVD this video is part of, beside the one to keep: only looks
+            from . import discs
+
+            try:
+                d = discs.look(STATE.require_lib(), int((params.get("id") or ["0"])[0]), int((params.get("keep") or ["0"])[0]))
+            except discs.Stays as e:
+                return self._json({"stays": str(e)})
+            return self._json({k: d[k] for k in ("kind", "folder", "keep_folder", "files", "bytes", "ids")})
         if path == "/api/duplicates":
             lib = STATE.require_lib()
             similar = params.get("similar", ["1"])[0] != "0"
@@ -3183,6 +3191,9 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("confirm") is not True:
                 raise ApiError(400, "Confirm the delete first." if action == "delete" else "Confirm it first.")
             check = tier = None
+            disc = body.get("disc") is True  # a whole DVD that is here twice (discs.py)
+            if disc and (action == "restore" or path != "/api/delete" or any(not keep for _, keep in plan)):
+                raise ApiError(400, "Unknown action.")
             if path == "/api/duplicates/all":  # a whole tab, maybe thousands: a second yes, and the list is looked at once more
                 tier = str(body.get("tier") or "")
                 if tier not in dupes.TIERS or action not in ("delete", "archive"):
@@ -3200,13 +3211,13 @@ class Handler(BaseHTTPRequestHandler):
                 job, number = STATE.deleting, None
                 try:
                     if job and job.running and job.lib.lib_dir == lib.lib_dir:  # done after the ones before, nobody waits for those
-                        number = job.add(plan, action, check, tier)
+                        number = job.add(plan, action, check, tier, disc)
                     if number is None:
                         if job and job.running:
                             job.thread.join(5)  # it is finishing, or was stopped between two files
                         if job and job.running:
                             raise ApiError(409, "The app is still stopping what you did before. Try again in a moment.")
-                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier)
+                        STATE.deleting = job = dupes.Deleter(lib, plan, action, check, tier, disc)
                         job.start()  # known before its first photo goes, so that nobody compares everything because of it
                         number = job.batches[0].number
                 except dupes.CantDelete as e:

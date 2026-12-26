@@ -379,7 +379,7 @@ function fmtBytes(n) {
   if (n == null) return '';
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];
   let i = 0;
-  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  while (n >= 1023.5 && i < u.length - 1) { n /= 1024; i++; }
   return `${n.toFixed(n < 10 && i ? 1 : 0)} ${u[i]}`;
 }
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -3560,6 +3560,7 @@ const JOB_ON = ['working', 'paused', 'waiting', 'stopping'];
 async function archiveJob(action, sets, n, after, btn, lastOk = false, opts = {}) {
   const body = { action, confirm: true, sets: sets.map((s) => ({ ids: s.ids, keep_id: s.keep_id || null })) };
   if (lastOk) body.last_ok = true;  // somebody was told that the last copy goes (lastCopyCheck)
+  if (opts.disc) body.disc = true;  // a whole DVD that is here twice (discs.py)
   if (opts.tier) Object.assign(body, { tier: opts.tier, typed: action === 'delete' ? 'DELETE' : '' });
   const go = () => guard(() => api(opts.tier ? '/api/duplicates/all' : '/api/delete', body));
   const st = btn ? await busy(btn, 'Starting…', go) : await go();
@@ -3635,6 +3636,31 @@ function sayWent() {
   else toast(said);
   if (went.some((x) => x.failed)) { clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 15000); }  // time to read why
 }
+// A DVD that is on the drive twice: the whole extra one goes, never one of its files (discs.py). Opens at once, then says what goes.
+function discFlow(x, kept, after) {
+  const body = h('div', { class: 'archive-choice disc-ask' }, h('p', { class: 'muted' }, `Looking at both ${x.disc_kind}s…`));
+  let d, shut;
+  const start = async (action, e) => {
+    if (await archiveJob(action, [{ ids: d.ids, keep_id: kept.id }], d.ids.length, after, e.currentTarget, false, { disc: true })) shut();
+  };
+  const del = h('button', { class: 'danger', disabled: true, onclick: (e) => start('delete', e) }, 'Delete for good');
+  const arc = h('button', { class: 'primary', disabled: true, onclick: (e) => start('archive', e) }, 'Archive it');
+  modal(`Archive or delete the other ${x.disc_kind}?`, body, (close) => { shut = close; return [h('button', { onclick: close }, 'Cancel'), del, arc]; });
+  const where = (p) => h('b', {}, p.replace(/\//g, ' › '));
+  api(`/api/duplicates/disc?id=${x.id}&keep=${kept.id}`).then((r) => {
+    if (r.stays) { put(body, h('p', {}, r.stays)); return; }
+    d = r;
+    put(body,
+      h('p', {}, 'Stays: ', where(r.keep_folder)),
+      h('p', {}, 'Goes: ', where(r.folder), ` (${plural(r.files, 'file')}, ${fmtBytes(r.bytes)})`),
+      h('p', {}, 'The app reads both from start to end first. If anything differs, nothing goes. ',
+        infoTip(`Tags, stories and the best date go to the ${r.kind} you keep. A long ${r.kind} is stored in parts of about 1 GB, so it can show as more than one video.`)),
+      h('p', {}, h('b', {}, 'Archive'), ' sets it aside on this drive, where it still takes up space. You can put it back any time.'),
+      h('p', {}, h('b', {}, 'Delete for good'), ` frees ${fmtBytes(r.bytes)}. That can't be undone.`),
+      copyLine(r.ids));
+    del.disabled = arc.disabled = false;
+  }).catch((e) => put(body, h('p', { class: 'warn' }, e.message)));
+}
 function confirmDelete(ids, keepId, after) { deleteFlow([{ ids, keep_id: keepId }], after); }
 
 // Re-draw a view without the page jumping back to the top.
@@ -3682,8 +3708,9 @@ function reviewSizer() {
   return h('label', { class: 'rv-size small' }, '▪', r, '■');
 }
 // Duplicates sets and blurry photos for Swipe review (swipe.js)
+const swipeable = (g) => !g.items.some((x) => x.part_of && !x.archived);
 function swipeDupes(groups, keep, after) {
-  swipeReview(groups.map((g) => ({ key: g.key, items: g.items, suggest: keep[g.key],
+  swipeReview(groups.filter(swipeable).map((g) => ({ key: g.key, items: g.items, suggest: keep[g.key],
     label: [g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`,
       g.people ? 'people in it' : '', g.burst ? 'burst' : ''].filter(Boolean).join(' · ') })), { onDone: after });
 }
@@ -3704,7 +3731,8 @@ const KEEP_HELP = {
 };
 const DUP_SHOW = [['all', 'All'], ['people', 'With people'], ['nopeople', 'No people'], ['blurry', 'All of them blurry']];
 // photos that would go from a set: everything but the one kept and ones already archived
-const dupExtras = (g, keep) => g.items.filter((x) => x.id !== keep && !x.archived).map((x) => x.id);
+// (one file of a DVD, a phone's backup or a program never goes on its own)
+const dupExtras = (g, keep) => g.items.filter((x) => x.id !== keep && !x.archived && !x.part_of).map((x) => x.id);
 // While the photos are compared (minutes on a drive with many), the page that waits for it says how far it is and how
 // long it still takes. `el` is replaced by the page itself when the answer is in.
 function comparingPanel(title) {
@@ -3806,7 +3834,7 @@ async function viewDuplicates(v, again) {
       picked.length ? h('button', { class: 'link', onclick: () => { DUP.picked.clear(); syncTicks(); } }, 'Clear') : null,
       reviewSizer(),
       pager(),
-      groups.length ? h('button', { class: 'primary swipe-go', title: 'Go through the sets one at a time, on the whole screen',
+      groups.slice(DUP.page * DUP_PER).some(swipeable) ? h('button', { class: 'primary swipe-go', title: 'Go through the sets one at a time, on the whole screen',
         onclick: () => swipeDupes(groups.slice(DUP.page * DUP_PER), keep, reload) }, 'Swipe review') : null,
       h('button', { class: 'danger', disabled: !files, onclick: () => deleteFlow(picked.map((g) => ({ ids: dupExtras(g, keep[g.key]), keep_id: keep[g.key] })), reload,
         { intro: 'The photo marked Keep in each set stays.', page: picked.length > 1 && picked.length === onPage.length }) },
@@ -3849,10 +3877,12 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
   const maxPx = Math.max(...g.items.map(mp));
   const render = () => {
     const keep = keepMap[g.key];
-    const others = g.items.filter((x) => x.id !== keep && !x.archived).map((x) => x.id);
+    const others = dupExtras(g, keep);
     const live = g.items.filter((x) => !x.archived);
     const kept = g.items.find((x) => x.id === keep);
-    const tick = h('input', { type: 'checkbox', class: 'pick', checked: DUP.picked.has(g.key), 'aria-label': 'Pick this set' });
+    const parts = live.filter((x) => x.part_of && x.id !== keep);
+    const disc = kept.disc && !kept.archived ? parts.find((x) => x.disc && x.disc !== kept.disc) : null;
+    const tick = h('input', { type: 'checkbox', class: 'pick', checked: DUP.picked.has(g.key), disabled: !others.length, 'aria-label': 'Pick this set' });
     tick.addEventListener('change', () => { if (tick.checked) DUP.picked.add(g.key); else DUP.picked.delete(g.key); card.classList.toggle('picked', tick.checked); onPick(); });
     const view = card.closest('.tool-body') || card.parentElement;
     put(card,
@@ -3877,9 +3907,13 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
           if (x && DUP.data) { DUP.data.groups = DUP.data.groups.filter((y) => y.key !== g.key); DUP.data.kept_all += 1; }
           if (x) { const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove(); toast('Kept all of them. This set won\'t show up again.'); }
         } }, 'Not duplicates'),
-        h('button', { class: 'danger subtle', title: 'For photos you don\'t want at all, such as memes.',
+        live.some((x) => x.part_of) ? null : h('button', { class: 'danger subtle', title: 'For photos you don\'t want at all, such as memes.',
           onclick: () => deleteFlow([{ ids: live.map((x) => x.id), keep_id: null }], reload, { intro: `All ${live.length} photos in this set go. None of them is kept.` }) }, `Archive or delete all ${live.length}`),
-        h('button', { class: 'danger', disabled: !others.length, onclick: () => deleteFlow([{ ids: others, keep_id: keep }], reload) }, `Archive or delete the other ${others.length}`)),
+        parts.length && !others.length ? null : h('button', { class: 'danger', disabled: !others.length, onclick: () => deleteFlow([{ ids: others, keep_id: keep }], reload) }, `Archive or delete the other ${others.length}`),
+        disc ? h('button', { class: 'danger disc-go', onclick: () => discFlow(disc, kept, reload) }, `Archive or delete the other ${disc.disc_kind}…`) : null),
+      parts.length ? h('p', { class: 'small muted disc-note' }, disc
+        ? `These are parts of two ${disc.disc_kind}s. The other one goes as a whole, so the one you keep still plays.`
+        : `${parts.length === 1 ? 'The other one is' : 'The others are'} part of ${parts[0].part_of}, which stops working without it, so ${parts.length === 1 ? 'it stays' : 'they stay'}.`) : null,
       h('div', { class: 'dup-tiles' }, g.items.map((x) => {
         const big = mp(x) && mp(x) === maxPx;
         const folder = x.folder || x.path.slice(0, Math.max(0, x.path.length - x.filename.length - 1));
@@ -3890,8 +3924,9 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
           h('div', { class: 'dup-name', title: x.filename }, x.filename),
           x.archived ? h('div', {}, h('span', { class: 'badge grey', title: 'Already in the Archive. Manage › Clean up › Archive can put it back or delete it for good.' }, 'Archived')) : null,
           h('div', { class: 'small' },
-            x.width ? `${x.width}×${x.height}` : 'Size unknown',
-            x.width ? h('span', { class: 'muted' }, ` · ${mp(x).toFixed(1)} MP`) : null,
+            x.kind === 'video' ? `Video${x.duration_ms ? ` · ${fmtLength(x.duration_ms)}` : ''}${x.width ? ` · ${x.width}×${x.height}` : ''}`
+              : x.width ? `${x.width}×${x.height}` : 'Picture size unknown',
+            x.width && x.kind !== 'video' ? h('span', { class: 'muted' }, ` · ${mp(x).toFixed(1)} MP`) : null,
             big && g.items.some((y) => mp(y) < maxPx) ? h('span', { class: 'badge ok', style: { marginLeft: '6px' } }, 'Biggest picture') : null),
           h('div', { class: 'small muted' }, fmtDate(x.taken_at, true), UNCERTAIN.has(x.date_source) ? h('span', { class: 'warn' }, ' (approx.)') : null,
             ` · ${fmtBytes(x.size)}`),

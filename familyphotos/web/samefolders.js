@@ -71,6 +71,8 @@ window.sameFoldersPanel = async function sameFoldersPanel(box) {
     put(box, h('button', { class: 'link', onclick: list }, '‹ Duplicate folders'),
       h('h3', {}, allSame ? 'These two folders are exactly the same' : `${plural(r.same, 'file is', 'files are')} exactly the same`),
       h('p', {}, n ? `You can take out one copy of ${plural(n, 'photo or video', 'photos and videos')} (${fmtBytes(r.bytes)}).` : 'There\'s nothing to take out.'),
+      r.in_disc ? h('p', { class: 'small' }, `${plural(r.in_disc, 'video')} ${r.in_disc === 1 ? 'is' : 'are'} part of a DVD or another set of files that only works whole, so ${r.in_disc === 1 ? 'it stays' : 'they stay'}. `,
+        h('button', { class: 'link', onclick: () => openTool('dupes') }, 'Duplicates'), ' can take out a whole DVD that is here twice.') : null,
       names(r.differ, r.differ_names, `${plural(r.differ, 'file has', 'files have')} the same name but ${r.differ === 1 ? 'isn\'t' : 'aren\'t'} the same. Both stay`),
       names(r.unread, r.unread_names, `${plural(r.unread, 'file', 'files')} couldn't be compared and ${r.unread === 1 ? 'stays' : 'stay'}`),
       h('div', { class: 'same-pair same-two' }, side('a', 'b'), side('b', 'a')));
