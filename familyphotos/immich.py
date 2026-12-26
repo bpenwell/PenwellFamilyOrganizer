@@ -258,8 +258,10 @@ class Immich:
         self.closed.set()
         self.server.shutdown()
         self.server.server_close()
+        # Cancel while a phone was sending: it can't say how many it still has, so the page has to hear it wasn't all of it
+        over = "stopped" if self.rx.stopped_reason == "cancelled" else "finished"
         for device in list(self.runs):
-            self._report(device, "finished")
+            self._report(device, over)
         self.seen.close()
 
     def _watch(self) -> None:
@@ -338,7 +340,7 @@ class Immich:
         with self.lock:
             r = self.runs.get(device)
         if r is not None:
-            if phase == "finished" and r["clock"].bytes:
+            if phase != "sending" and r["clock"].bytes:
                 importclock.keep(r["clock"].result(r["done"]))
                 self.rx.timed = r["clock"].id
             self._tell(r, device, phase)

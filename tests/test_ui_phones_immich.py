@@ -102,3 +102,26 @@ def test_a_phone_that_stopped_sending_says_open_immich(page, tmp_path, monkeypat
     page.wait_for_selector(".ph-done-title:has-text('3 photos saved')", timeout=20000)
     assert "Stopped" not in page.inner_text(".ph-done-title")
     assert not page.errors, page.errors
+
+
+def test_cancel_while_immich_sends_says_it_was_stopped(page, tmp_path):  # noqa: F811
+    """Immich never says how many are left, so the page can't count them: it still wasn't all of it."""
+    rx = _open(page)
+    if rx.immich is None:
+        page.click(".ph-apps [data-app=immich]")
+    page.wait_for_selector(f".ph-type:has-text('{rx.ip}')")
+    phone = Phone(rx)
+    assert phone.sign_in(rx.immich.password)[0] == 201
+    for f in _photos(tmp_path, 2):
+        assert phone.send(f)[0] == 201
+    page.wait_for_selector(".ph-cancel:visible")
+    page.wait_for_function("document.querySelector('.ph-focus-view').textContent.includes('2')")
+    page.click(".ph-cancel")
+    page.wait_for_selector(".ph-finale.partly")
+    said = page.inner_text(".ph-finale")
+    assert page.inner_text(".ph-done-title") == "Stopped: 2 photos saved to your drive"
+    assert "Any that are left are still on your phone" in said and "close this page" not in said
+    assert page.locator(".ph-finale .ph-check").inner_text() == "!" and page.locator(".ph-flow:visible").count() == 0
+    page.wait_for_selector(".ph-finale .ph-see:not([disabled])")
+    _shot(page, "pc-immich-cancelled")
+    assert not page.errors, page.errors
