@@ -12,7 +12,7 @@ The first choice on the import page: on while an import is on, and off again whe
 * **What is already here** (`sync/stream`): the app compares SHA-1 fingerprints and sends only what isn't on our list. The
   list (`Seen`) is in the app data folder of this computer, never on the drive, and holds no names or folders. A photo gets on it only
   after it was read back from the drive. We never say that one was deleted: on Android the app can be set to delete it from the phone too.
-* **Sending** (`assets`): one file each, three at a time, answered when it is saved and checked like every other file from
+* **Sending** (`assets`): one file each, three at a time (fixed in the app: no setting, and nothing here can change it), answered when it is saved and checked like every other file from
   a phone (`WifiReceiver._save`). A Live Photo comes as two: the clip first (held in the staging folder), then the photo, and
   they are put side by side.
 * The app doesn't say how many are coming, so the page counts up. No photo can be looked at or changed from the phone.
@@ -38,7 +38,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import unquote, urlparse
 
-from . import livephotos, metadata, paths, platforms
+from . import importclock, livephotos, metadata, paths, platforms
 
 HTTP_PORT = 53319
 EMAIL = "me@home"         # the app wants one; any will do
@@ -76,6 +76,9 @@ class Seen:
     def __init__(self):
         self.lock = threading.Lock()
         self.db = sqlite3.connect(os.path.join(paths.app_data_dir(), "immich.sqlite"), check_same_thread=False)
+        # noted for every photo while the phone waits: a line lost with the power only means that this photo is sent and recognised again
+        self.db.execute("PRAGMA journal_mode = WAL")
+        self.db.execute("PRAGMA synchronous = NORMAL")
         with self.lock, self.db:
             self.db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
             self.db.execute("CREATE TABLE IF NOT EXISTS phones (key TEXT PRIMARY KEY, device TEXT, acks TEXT, at TEXT)")
@@ -335,6 +338,9 @@ class Immich:
         with self.lock:
             r = self.runs.get(device)
         if r is not None:
+            if phase == "finished" and r["clock"].bytes:
+                importclock.keep(r["clock"].result(r["done"]))
+                self.rx.timed = r["clock"].id
             self._tell(r, device, phase)
 
     def _tell(self, r: dict, device: str, phase: str) -> None:
@@ -345,7 +351,8 @@ class Immich:
 
     def _begin(self, device: str) -> dict:
         with self.lock:
-            r = self.runs.setdefault(device, {"page": f"immich-{secrets.token_hex(6)}", "begun": 0, "done": 0, "failed": 0, "busy": 0, "batch": 0, "at": 0.0, "cut": False})
+            r = self.runs.setdefault(device, {"page": f"immich-{secrets.token_hex(6)}", "begun": 0, "done": 0, "failed": 0, "busy": 0, "batch": 0, "at": 0.0, "cut": False,
+                                              "clock": importclock.Clock(10 ** 9, own=True)})  # (the app doesn't say how many more there are)
             r["busy"] += 1
             r["cut"] = False
             r["at"] = time.time()
@@ -375,6 +382,8 @@ class Immich:
         with rx.lock:
             rx.active[token] = entry
         run = self._begin(device)
+        clock = run["clock"]
+        importclock.begin(clock, "open")
         sha1, digest = hashlib.sha1(), phones.new_digest()
         form = _Form(body, boundary, lambda: not rx.stop_event.is_set(), self.SILENT)
         ended = False
@@ -384,6 +393,7 @@ class Immich:
             if ended:
                 return
             ended = True
+            importclock.end()
             phones._rm(part)
             old = None
             with self.lock:
@@ -413,13 +423,18 @@ class Immich:
             os.makedirs(rx.staging, exist_ok=True)
             with open(part, "wb") as out:
                 def sink(piece: bytes) -> None:
+                    importclock.step("write")
                     out.write(piece)
+                    importclock.step("take")
+                    importclock.got(len(piece))
                     sha1.update(piece)
                     digest.update(piece)
                     rx.last_phone = rx.last_upload = entry["at"] = time.time()
                     entry["done"] += len(piece)
+                    importclock.step("wait")
 
                 fields, name = form.read(sink)
+                importclock.step("writeout")
                 out.flush()
                 platforms.to_drive(out.fileno())
             got = entry["done"]
@@ -447,6 +462,7 @@ class Immich:
         clip = fields.get("visibility") == "hidden" and metadata.kind_for(name) == "video"
 
         def finish() -> tuple[int, dict]:
+            importclock.begin(clock, "readback")  # (in a thread of its own)
             failed, counts = True, not clip
             try:
                 if clip:
@@ -465,6 +481,7 @@ class Immich:
             finally:
                 end(failed, counts or failed, whole=True)  # (a clip isn't a photo of its own, but one that didn't copy is told)
 
+        importclock.end()
         return finish
 
     def _hold(self, part: str, entry: dict, digest: bytes) -> str:
@@ -539,6 +556,9 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = "Hand-Down Drive"
     sys_version = ""
     timeout = 120
+    # An answer goes out as two small pieces, and the system held the second back until the phone had confirmed the first, which
+    # it does with a delay: some 40 ms for every photo in which one of the app's three connections stood still
+    disable_nagle_algorithm = True
 
     def log_message(self, fmt, *args):
         if os.environ.get("FAMILYPHOTOS_DEBUG"):

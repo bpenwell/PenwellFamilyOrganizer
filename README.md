@@ -109,7 +109,7 @@ working; rename it to `HandDownDrive.exe` any time the app is closed. Settings a
 
 ```
 pip install -r requirements.txt pytest
-python tools/get_face_models.py                   # optional: face models (~39 MB), else fetched on first use
+python tools/get_face_models.py                   # optional: face and people models (~43 MB), else fetched on first use
 python -m pytest -q
 python tests/sample_drive.py /tmp/sample          # a fake drive with test images
 FAMILYPHOTOS_ROOTS=/tmp/sample python -m familyphotos

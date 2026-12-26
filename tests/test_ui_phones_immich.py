@@ -1,5 +1,6 @@
 """Whole albums with Immich, the first choice on the import page, with LocalSend beside it."""
 import socket
+import time
 
 from .manage_boxes import by_hand, open_tool
 from .test_app import env  # noqa: F401
@@ -20,7 +21,7 @@ def _open(page):  # noqa: F811
 
 
 def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):  # noqa: F811
-    from familyphotos import immich
+    from familyphotos import immich, phones
 
     rx = _open(page)
     first = page.locator(".ph-apps button").first
@@ -45,6 +46,8 @@ def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):
     page.click(".ph-apps [data-app=immich]")
 
     monkeypatch.setattr(immich.Immich, "QUIET", 4)
+    check = phones.check_saved
+    monkeypatch.setattr(phones, "check_saved", lambda *a, **k: (time.sleep(0.7), check(*a, **k))[1])  # a slow drive
     for f in _photos(tmp_path, 3):
         assert phone.send(f)[0] == 201
     page.wait_for_selector(".ph-line:has-text('Receiving from iPhone: 3 so far')")
@@ -54,6 +57,10 @@ def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):
     assert "3" in page.inner_text(".ph-done-title") and "Stopped" not in page.inner_text(".ph-done-title")
     assert "free space" in page.get_attribute(".ph-next .info-tip", "data-tip") and "last batch" not in page.inner_text(".ph-finale")
     assert GO_ON in page.inner_text(".ph-next") and "LocalSend" not in page.inner_text(".ph-finale")
+    page.click(".ph-times summary")
+    said = page.inner_text(".ph-times")
+    assert "saving and checking them on your photo drive" in said and "Reading each one back to check it" in said
+    page.wait_for_selector(".ph-finale .ph-see:not([disabled])")
     _shot(page, "pc-immich-done")
     assert not page.errors, page.errors
 

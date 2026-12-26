@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from familyphotos import immich, phones
+from familyphotos import immich, importclock, phones
 
 from .sample_drive import _img
 from .test_app import env  # noqa: F401
@@ -153,6 +153,31 @@ def test_photos_come_in_checked_and_are_known_the_next_time(phone, tmp_path):
     st, got = phone.send(files[0])  # sent again all the same: not a second copy
     assert (st, got["status"], got["id"]) == (200, "duplicate", phone.here[_sum(files[0])]) and rx.added == 3
     assert not [f for f in os.listdir(rx.staging) if f.endswith(".part")]
+
+
+def test_a_photo_is_answered_without_a_pause(phone, tmp_path):
+    """The answer is two small pieces: the second one must not wait until the phone has confirmed the first (40 ms or more a photo)."""
+    from familyphotos import localsend
+
+    assert phones._PhoneHandler.disable_nagle_algorithm and localsend._Handler.disable_nagle_algorithm
+    c = http.client.HTTPConnection(phone.rx.ip, phone.im.port, timeout=20)
+    phone.ask("GET", "/api/server/ping", conn=c)
+    took = []
+    for _ in range(20):
+        t = time.perf_counter()
+        phone.ask("GET", "/api/server/version", conn=c)
+        took.append(time.perf_counter() - t)
+    c.close()
+    assert sorted(took)[10] < 0.03
+
+
+def test_it_says_what_the_import_waited_for(phone, tmp_path, monkeypatch):
+    monkeypatch.setattr(immich.Immich, "QUIET", 0.2)
+    for f in _photos(tmp_path, 3):
+        assert phone.send(f)[0] == 201
+    _until(lambda: phone.rx.timed)
+    r = importclock.find(phone.rx.timed)
+    assert r["files"] == 3 and r["bytes"] > 0 and r["at_once"] == 1 and not any(phone.im.runs)
 
 
 def test_more_than_999_in_one_go(phone, tmp_path):

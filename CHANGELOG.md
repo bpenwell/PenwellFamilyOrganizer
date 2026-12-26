@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.62.2 — 2026-12-26
+
+Fixed: Duplicates and Blurry often said there were people in a photo when there weren't, and missed people who weren't facing the camera.
+
+- Photos the app isn't sure about are now under "Maybe people", so you can look at those yourself.
+- Your photos are checked again after this update, on this computer. Wait until that's done before you clear whole pages.
+- The app can still miss somebody small or far away.
+
 ## 2.62.1 — 2026-12-26
 
 Fixed: photos you already archived kept showing up in Duplicates.
