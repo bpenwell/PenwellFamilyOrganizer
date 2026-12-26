@@ -58,8 +58,12 @@ def test_enter_adds_the_tag_and_escape_cancels(page, pid):  # noqa: F811
 
 
 def test_enter_in_a_list_of_names_picks_first(page, pid):  # noqa: F811
-    page.evaluate("(id) => addTagDialog([id])", pid)
-    page.evaluate("() => { const dl = document.querySelector('.modal datalist'); dl.append(h('option', { value: 'Washing machine' })); }")
+    lib = _lib()
+    lib.set_tag(pid, "Things", "Washing machine", "user", 1.0, "ok")
+    lib.conn().commit()
+    page.evaluate("(id) => { S.tagsCache = null; addTagDialog([id]); }", pid)
+    page.locator(".modal select").select_option("Things")
+    page.wait_for_selector(".modal datalist option[value='Washing machine']", state="attached")  # the list has loaded
     box = page.locator(".modal input[type=text]")
     page.evaluate("() => { window.pressed = 0; document.querySelector('.modal .primary').addEventListener('click', (e) => { window.pressed++; e.stopImmediatePropagation(); }, true); }")
     key = "(k) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))"
