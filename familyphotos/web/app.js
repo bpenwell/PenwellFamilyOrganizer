@@ -1867,14 +1867,43 @@ function cell(it, idx) {
     it.kind === 'video' ? h('span', { class: 'vid' }, '▶ video') : null,
     it.priority > 0 ? h('span', { class: 'fav-badge', title: 'Favorite' }, '★') : null,
     it.live ? h('span', { class: 'live-badge', title: 'Live Photo: open it to play the moment' }, 'LIVE') : null,
-    h('span', { class: 'sel', onclick: (e) => { e.stopPropagation(); toggleSelect(it.id, idx, e.shiftKey); } }));
+    h('span', { class: 'sel', onclick: (e) => { e.stopPropagation(); toggleSelect(it.id, at(), e.shiftKey); } }));
+  const at = () => Number(c.dataset.idx);  // photos before it may have gone since (gridDrop)
   c.addEventListener('click', (e) => {
-    if (e.ctrlKey || e.metaKey || e.shiftKey || S.selected.size) toggleSelect(it.id, idx, e.shiftKey);
-    else openViewer(idx);
+    if (e.ctrlKey || e.metaKey || e.shiftKey || S.selected.size) toggleSelect(it.id, at(), e.shiftKey);
+    else openViewer(at());
   });
-  c.addEventListener('keydown', (e) => { if (e.key === 'Enter') openViewer(idx); if (e.key === ' ') { e.preventDefault(); toggleSelect(it.id, idx); } });
+  c.addEventListener('keydown', (e) => { if (e.key === 'Enter') openViewer(at()); if (e.key === ' ') { e.preventDefault(); toggleSelect(it.id, at()); } });
   return c;
 }
+// Photos that were archived, deleted or hidden leave the page where it is: nothing is loaded again and nobody is sent back to the top.
+function gridDrop(ids) {
+  const gone = new Set(ids), box = $('#grid');
+  const n = S.items.filter((x) => gone.has(x.id)).length;
+  S.selected.clear(); S.lastClicked = null;
+  if (!box || onSearchHome() || n === S.items.length || loading) { refreshPhotos(); return; }
+  const cells = [...box.querySelectorAll('.cell')], touched = new Set();
+  cells.forEach((c) => { if (gone.has(S.items[Number(c.dataset.idx)].id)) { touched.add(c.parentElement); c.remove(); } });
+  const kept = S.items.filter((x) => !gone.has(x.id));
+  S.items.splice(0, S.items.length, ...kept);  // the same list: an open photo steps through it
+  S.total -= n;
+  box.querySelectorAll('.cell').forEach((c, i) => { c.dataset.idx = i; });
+  for (const g of touched) {
+    const head = g.previousElementSibling, note = head && head.querySelector('.muted.small');
+    const unsure = [...g.children].filter((c) => UNCERTAIN.has(S.items[Number(c.dataset.idx)].date_source)).length;
+    if (g === G.grid) G.unsure = unsure;
+    if (note) note.textContent = unsure && G.key !== 'sort' ? `  ${unsure} with approximate dates` : '';
+    if (!g.children.length) { if (g === G.grid) { G.key = null; G.grid = null; } if (head) head.remove(); g.remove(); }
+  }
+  const t = $('#chips .total');
+  if (t) t.textContent = `${S.total.toLocaleString()} ${S.total === 1 ? 'item' : 'items'}`;
+  refreshSelection();
+  loadFacets();
+  const sent = $('#sentinel');  // the end of the page came nearer
+  if (sent && S.items.length < S.total && sent.getBoundingClientRect().top < innerHeight + 1200) loadPhotos(false);
+}
+// for opts.done on the Photos tab: photos that couldn't go are still here
+const gridBack = () => ifStayed(() => { if (S.view === 'photos' && !S.selected.size) refreshPhotos(); });
 
 function toggleSelect(id, idx, range) {
   if (range && S.lastClicked != null) {
@@ -1936,12 +1965,8 @@ function renderActionBar() {
     h('button', { title: 'Favorite, normal or low priority: where they come in search results', onclick: () => priorityDialog(ids, () => {
       S.selected.clear(); refreshSelection(); refreshPhotos();
     }) }, '★ Priority…'),
-    typeof window.hideFlow === 'function' ? h('button', { title: 'Lock these photos so only you can open them', onclick: () => window.hideFlow(ids, () => {
-      S.selected.clear(); refreshSelection(); refreshPhotos();
-    }) }, '🔒 Hide…') : null,
-    h('button', { class: 'danger', title: 'Set the picked photos aside, or delete them for good', onclick: () => deleteFlow([{ ids, keep_id: null }], () => {
-      S.selected.clear(); refreshSelection(); refreshPhotos();
-    }, { done: ifStayed(() => { if (S.view === 'photos' && !S.selected.size) refreshPhotos(); }) }) }, 'Archive or delete…'),
+    typeof window.hideFlow === 'function' ? h('button', { title: 'Lock these photos so only you can open them', onclick: () => window.hideFlow(ids, gridDrop, { done: gridBack() }) }, '🔒 Hide…') : null,
+    h('button', { class: 'danger', title: 'Set the picked photos aside, or delete them for good', onclick: () => deleteFlow([{ ids, keep_id: null }], () => gridDrop(ids), { done: gridBack() }) }, 'Archive or delete…'),
     h('button', { onclick: () => { S.items.forEach((i) => S.selected.add(i.id)); refreshSelection(); } }, 'Pick all shown'),
     h('button', { class: 'link', onclick: () => { S.selected.clear(); refreshSelection(); } }, 'Clear')));
   bottomSizes.observe($('.actionbar'));
@@ -2078,24 +2103,40 @@ function viewerDrop(id) {
   renderViewer();
   return true;
 }
+// The open photo was archived, deleted, hidden or put back: on to the next one straight away, wherever it was opened from.
+// The page behind follows, and nobody waits for the drive. `ids`: the copies that go with it too.
+async function viewerGone(it, ids = [it.id]) {
+  if (!$('.viewer')) return;
+  if (viewerList) {
+    if (!viewerOnClose) viewerOnClose = () => { if (S.view === 'photos') refreshPhotos(); else keepScroll(renderView); };
+    for (const x of ids) if (x !== it.id) { const i = viewerList.findIndex((y) => y.id === x); if (i >= 0) viewerList.splice(i, 1); }
+    if (!viewerDrop(it.id)) closeViewer();
+    return;
+  }
+  const list = vItems(), shown = list === S.items;
+  if (shown && list.some((x) => !ids.includes(x.id)) && S.view === 'photos' && $('#grid') && !onSearchHome() && !loading) {
+    const before = list.slice(0, viewerIdx).filter((x) => ids.includes(x.id)).length;
+    gridDrop(ids);
+    viewerIdx -= before;
+    viewerFrom = -1;  // on closing, the page goes to the photo that was looked at last
+    if (viewerIdx >= list.length && list.length < S.total) { await loadPhotos(false); if (!$('.viewer') || vItems() !== list) return; }
+    viewerIdx = Math.min(viewerIdx, list.length - 1);
+    renderViewer();
+    return;
+  }
+  closeViewer();
+  if (S.view === 'photos') refreshPhotos(); else keepScroll(renderView);
+}
 async function viewerMarkFine(it) {
   if (!await guard(() => api('/api/blurry/ok', { ids: [it.id] }))) return;
   toast('Marked as fine. It won\'t show in Blurry.');
   if (!(viewerReview === 'blurry' && viewerDrop(it.id))) renderViewer();
 }
 function viewerDelete(it, archived) {
-  deleteFlow([{ ids: [it.id], keep_id: null }], () => {
-    if (viewerList && viewerOnClose) { viewerDrop(it.id); return; }
-    closeViewer();
-    if (S.view === 'photos') refreshPhotos(); else keepScroll(renderView);
-  }, { archived });
+  deleteFlow([{ ids: [it.id], keep_id: null }], () => viewerGone(it), { archived, done: gridBack() });
 }
 function viewerRestore(it) {
-  archiveJob('restore', [{ ids: [it.id], keep_id: null }], 1, () => {
-    if (viewerList && viewerOnClose) { viewerDrop(it.id); return; }
-    closeViewer();
-    keepScroll(renderView);
-  });
+  archiveJob('restore', [{ ids: [it.id], keep_id: null }], 1, () => viewerGone(it));
 }
 function openViewer(idx, keepList) {
   if (!keepList) { viewerList = null; viewerOnClose = null; viewerReview = null; viewerBack = null; viewerGrid = S.items; viewerFrom = idx; }
@@ -2414,11 +2455,7 @@ async function renderViewer(quick) {
         cropDialog(it, d);
       } }, 'Crop…') : null,
       d.can_sharpen && d.status !== 'damaged' && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
-      typeof window.hideFlow === 'function' ? h('button', { title: `Lock this ${it.kind === 'document' ? 'document' : 'photo'} so only you can open it`, onclick: () => window.hideFlow([it.id], () => {
-        if (viewerList && viewerOnClose) { viewerDrop(it.id); return; }
-        closeViewer();
-        if (S.view === 'photos') refreshPhotos(); else keepScroll(renderView);
-      }) }, '🔒 Hide…') : null,
+      typeof window.hideFlow === 'function' ? h('button', { title: `Lock this ${it.kind === 'document' ? 'document' : 'photo'} so only you can open it`, onclick: () => window.hideFlow([it.id], (ids) => viewerGone(it, ids), { done: gridBack() }) }, '🔒 Hide…') : null,
       d.archived ? null : d.part_of ? h('span', { class: 'small muted' }, 'It can\'t be removed here. ', infoTip(`This is one file of ${d.part_of}, which stops working without it.${/DVD|disc/.test(d.part_of) ? ' When the whole DVD is on your drive twice, Duplicates offers to remove the extra one.' : ''}`))
         : h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Archive or delete…'))
       : null,
@@ -3555,7 +3592,7 @@ function deleteForGood(sets, n, after, opts = {}) {
 // Resolves to false if it didn't start.
 const JOB_WORDS = { delete: ['Deleting', 'Deleted', 'deleted'], archive: ['Archiving', 'Archived', 'archived'],
   restore: ['Putting back', 'Put back', 'put back'] };
-const GOING = new Map();  // photo id -> 'delete' | 'archive' | 'restore'
+const GOING = new Map();  // photo id -> 'delete' | 'archive' | 'restore' | 'hide' (vault.js)
 const BATCHES = new Map();  // what this page asked for: number -> { action, sets, tier, done }
 const JOB_ON = ['working', 'paused', 'waiting', 'stopping'];
 async function archiveJob(action, sets, n, after, btn, lastOk = false, opts = {}) {
