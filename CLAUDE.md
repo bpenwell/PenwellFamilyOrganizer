@@ -59,6 +59,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `pets.py` People › Pets (docs/pets.md): dogs and cats found (NanoDet, then YOLOX), told apart and named like faces, tag group `Pets` (source `pet`), never
     People. Off until asked for (`meta.pets_state`), models downloaded once, the job waits for every other one; the small pictures are in the table
     itself, so hiding and copies take them along; `web/pets.js`
+  * `printed.py` dates printed on the picture (docs/printed-dates.md): two text readers (PP-OCRv6, downloaded once) read them on this computer. Only a suggestion, in
+    `printed_dates`: Fix the date offers it for the open photo, Manage › Dates lists them (`accept` makes an ordinary fixed date, with undo). The job looks only at photos
+    without a sure date, off until asked for (`meta.printed_state`), then new photos by themselves, waiting for every other job; `web/printed.js`
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Report problem" details (was Copy diagnostics), watches every catalog save (who holds the
@@ -118,6 +121,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;
     `date_fixes.prev_*` keeps the date a fix replaced so `forget` can undo it before it's written
+    several dates on one photo or video (an album page, a sheet of stills): the first is `photos.taken_at`, the others are in `photo_dates` (`other_days`, `set_other_days`), and search, the years,
+    On this day and holiday words (`search._holiday`) look at both. Only the main date is ever written into a file
   * `changelog.py` reads CHANGELOG.md for the in-app What's new
   * `dupes.py` exact and look-alike duplicates; keeper choice (resolution, then the folder with a telling name, then file name); the `Deleter` job
     that deletes for good, archives or puts back (`action`), one confirmed `_Batch` after the other: what is confirmed meanwhile is added (`add`).
