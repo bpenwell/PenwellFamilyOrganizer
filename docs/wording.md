@@ -98,6 +98,8 @@ One line, the same on every screen (`phTally` in `phones.js`, `tally` in `phones
 * Nothing new: "112 photos checked, all already on your drive"
 * Some failed: add ", 3 didn't copy". The total is saved, already there and failed together.
 * Still going: say "so far", never a total that can still change.
+* On the computer while photos come in, the big line has the total ("1,344 photos from iPhone so far") and the line under the bar what became of
+  them ("1,323 new, saved to your drive · 21 already there"). A number is said once on a page.
 
 ## Small things
 

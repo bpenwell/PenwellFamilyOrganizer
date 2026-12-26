@@ -90,7 +90,7 @@ def phone(wifi):  # noqa: F811
     return p
 
 
-def test_nothing_listens_until_somebody_picks_it(wifi):  # noqa: F811
+def test_nothing_listens_until_the_import_page_asks_for_it(wifi):  # noqa: F811
     _, rx = wifi
     assert rx.immich is None and rx.status()["immich"] is None
     rx.use_immich()
@@ -298,6 +298,29 @@ def test_a_cut_connection_leaves_nothing_and_the_photo_comes_again(phone, tmp_pa
     _until(lambda: not phone.rx.active)
     assert not [x for x in os.listdir(phone.rx.staging) if x.endswith(".part")] and phone.rx.added == 0 and not phone.rx.trouble
     assert phone.send(f)[0] == 201
+
+
+def test_a_phone_that_broke_off_is_asked_to_open_immich_again(phone, tmp_path, monkeypatch):
+    """An iPhone stops sending when somebody leaves the app, and goes on once it is open again."""
+    rx, im = phone.rx, phone.im
+    monkeypatch.setattr(immich.Immich, "QUIET", 1)
+    a, b = _photos(tmp_path, 2)
+    assert phone.send(a)[0] == 201
+    _until(lambda: rx.status()["phones"][0]["phase"] == "finished")
+    assert not rx.status()["phones"][0]["cut"] and rx.ctl.note != rx.GO_ON  # nothing says there is more
+    with open(b, "rb") as f:
+        body, h = phone.form(b, f.read())
+    s = socket.create_connection((rx.ip, im.port), 5)
+    s.sendall((f"POST /api/assets HTTP/1.1\r\nHost: {rx.ip}:{im.port}\r\nCookie: immich_access_token={phone.key}\r\n"
+               f"Content-Type: {h['Content-Type']}\r\nContent-Length: {len(body)}\r\n\r\n").encode() + body[:len(body) // 2])
+    _until(lambda: rx.active)
+    s.close()
+    _until(lambda: rx.status()["phones"][0]["phase"] == "finished" and rx.status()["phones"][0]["cut"])
+    rx._sync_job()
+    assert rx.ctl.note == "open Immich on your phone to continue"
+    assert phone.send(b)[0] == 201
+    now = rx.status()["phones"][0]
+    assert now["phase"] == "sending" and not now["cut"]
 
 
 def test_only_photos_and_videos(phone, tmp_path):

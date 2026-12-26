@@ -11,7 +11,7 @@ const art = (key, icon) => (STEP_ART[key] ? stepArt(key) : icon);  // the checkl
 const BOXES = [
   { key: 'import', icon: '⇣', title: 'Import', blurb: 'From a phone, a memory card or another drive.',
     items: [
-      { tool: 'phones', title: 'From phone', line: 'Send new photos and videos over your home Wi-Fi.' },
+      { tool: 'phones', title: 'From phone', line: 'Send whole albums, or photos you pick, over your home Wi-Fi.' },
       { tool: 'phones', id: 'drive', icon: '⛁', title: 'From drive', line: 'Copy photos from another drive. Pick the folders you want. That drive stays as it is.',
         open: () => { Object.assign(PH, { dismissed: true, pickNext: true }); openTool('phones'); } },
       { tool: 'merge', line: 'Add the names, tags and stories from a family member\'s drive.' },
@@ -42,7 +42,7 @@ const boxByTool = (tool) => BOXES.find((b) => boxKey(b.key) === tool);
 // The way back from a page that isn't in the checklist: to the box it's in
 window.boxBack = (key) => {
   const b = boxOf(key);
-  return h('button', { class: 'link back', onclick: () => openTool(boxKey(b.key)) }, `‹ ${b.title}`);
+  return backButton(b.title, () => openTool(boxKey(b.key)));
 };
 
 // The Import button at the top. An import that's under way opens straight away.
@@ -99,7 +99,7 @@ function boxPage(v, b) {
   const more = h('details', { class: 'box-more', open: PREF.get('moreTools', false) }, h('summary', {}, 'More settings'), h('div', { class: 'box-list' }));
   more.addEventListener('toggle', () => PREF.set('moreTools', more.open));
   put(v, h('main', { class: 'content manage box-page' },
-    h('button', { class: 'link back', onclick: () => openTab('manage') }, '‹ Manage'),
+    backButton('Manage', () => openTab('manage')),
     h('h2', { class: 'manage-title' }, b.title), list, b.more ? more : null));
   const draw = (m) => {
     drawRows(list, b.items.map((i) => boxRow(i, m)));

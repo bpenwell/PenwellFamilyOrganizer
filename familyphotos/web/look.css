@@ -199,7 +199,6 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 .tool-status.todo::before { content: "● "; color: var(--stamp); }
 .all-clear { padding: 14px 18px; border: 2px dashed var(--line-strong); border-radius: 4px; color: var(--muted); font-family: var(--type); background: color-mix(in srgb, var(--card) 50%, transparent); }
 .crumb { max-width: none; padding: 14px 16px 0; }
-.crumb .back, .tool-head .back { font-family: var(--type); font-size: 13px; padding: 2px 0; }
 
 /* ---------------------------------------------------------------- the viewer: a darkroom */
 .viewer { background: radial-gradient(ellipse at center, #2a1d14 0%, #120b07 70%, #0a0604 100%); }
@@ -238,7 +237,8 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 #update-bar, .sharpen-status { background: var(--card); border-color: var(--line-strong); border-top: 4px solid var(--accent); border-radius: 4px; }
 #workbar { background: var(--wood); color: var(--wood-ink); border-top: none; }
 #workbar button.link, #workbar button.link:hover { color: #f19a68; }
-#workbar .wb-track { background: rgba(0,0,0,.4); }
+#workbar { --glowing: linear-gradient(90deg, transparent, var(--stamp) 30%, var(--stamp) 70%, transparent); }
+#workbar .wb-track { background: color-mix(in srgb, var(--wood-ink) 16%, transparent); }
 #workbar .wb-track i { background: linear-gradient(90deg, var(--accent), var(--stamp)); }
 
 /* ---------------------------------------------------------------- drive picker */

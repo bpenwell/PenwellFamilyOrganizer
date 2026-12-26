@@ -18,3 +18,11 @@ def open_import(page):
     page.wait_for_selector(".box-row[data-tool=phones], .ph-body")
     if page.locator(".box-row[data-tool=phones]").count():
         page.click(".box-row[data-tool=phones]")
+
+
+def by_hand(page):
+    """The import page explains Immich first. This presses "Photos you pick" (LocalSend) and waits for its code."""
+    page.wait_for_selector(".ph-apps [data-app=localsend]")
+    if page.get_attribute(".ph-apps [data-app=localsend]", "aria-pressed") != "true":
+        page.click(".ph-apps [data-app=localsend]")
+    page.wait_for_selector(".ph-qr")

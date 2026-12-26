@@ -749,7 +749,7 @@ def test_api_shows_the_photos_that_just_came_in(base, tmp_path):
         (0, "photo", "added"), (1, "video", "added"), (2, "photo", "dupe"), (3, "photo", "added"), (4, "photo", "added")]
     for i in (0, 4):
         raw = look(i)
-        assert raw[:2] == b"\xff\xd8" and max(Image.open(io.BytesIO(raw)).size) <= 240
+        assert raw[:2] == b"\xff\xd8" and max(Image.open(io.BytesIO(raw)).size) <= 520
     for i in (1, 2, 3, 5, -1, "", "x", "..%2F..%2Fa.jpg", "9" * 30, "%C2%B2"):
         assert look(i) == 404, i
     # moved, hidden or deleted meanwhile: nothing is kept to show

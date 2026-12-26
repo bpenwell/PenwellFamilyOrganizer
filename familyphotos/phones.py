@@ -4,7 +4,7 @@ The family asked for this (2.9): before, they dragged DCIM folders off the phone
 what was already copied, and ended up with piles of duplicates. Here:
 
 * **From a phone** (`WifiReceiver`): a second, tiny web server on the home network, only while there is something to
-  receive. Every phone sends with the free LocalSend app (localsend.py, inside the receiver); the phone page its code
+  receive. A phone sends whole albums with the free Immich app (immich.py) or picked photos with the free LocalSend app (localsend.py), both inside the receiver; the phone page its code
   opens says how, and can send from the browser where the app can't be used. See its docstring for the safety rules.
 * **From a memory card or camera** (`FolderSource`): anything with a DCIM folder that has a drive letter or folder.
   Also what the tests use (FAMILYPHOTOS_ROOTS).
@@ -1495,7 +1495,7 @@ class WifiReceiver:
         self.last_upload = 0.0
         self.lock = threading.Lock()
         self.localsend = None  # what the LocalSend app sends to (localsend.py), once started
-        self.immich = None     # what the Immich app sends to (immich.py), once somebody picked it
+        self.immich = None     # what the Immich app sends to (immich.py), once the import page asked for it
         handler = type("PhoneHandler", (_PhoneHandler,), {"rx": self})
         for p in ([port] if port else [8766, 8767, 8768, 0]):
             try:
@@ -1528,7 +1528,7 @@ class WifiReceiver:
         return self
 
     def use_immich(self) -> None:
-        """Somebody picked the Immich app on the import page: receive from it too, beside LocalSend."""
+        """Receive from the Immich app too, beside LocalSend: the import page asks for it as soon as it opens."""
         from .immich import Immich
 
         with self.lock:
@@ -1537,7 +1537,7 @@ class WifiReceiver:
                     self.immich = Immich(self).start()
                 except (OSError, sqlite3.Error) as e:
                     diag.record("Import with Immich", e)
-                    raise CantImport("Hand-Down Drive couldn't open a connection for Immich. Use LocalSend, or restart the app and try again.") from None
+                    raise CantImport("Hand-Down Drive couldn't get ready for Immich. Send photos you pick with LocalSend, or restart the app and try again.") from None
 
     def hello(self, device: str) -> None:
         """A phone reached this computer (its page, or LocalSend)."""
@@ -1649,6 +1649,7 @@ class WifiReceiver:
                 else:
                     self._drive_stuck()  # pulled out: say so, and add them once it's back
             if self.active:
+                self._sync_job()  # a file that stands still: the bottom bar says so, too
                 continue
             if t - self.last_phone > self.IDLE_STOP:
                 self.stop("idle")
@@ -1660,6 +1661,7 @@ class WifiReceiver:
             self.stop("stopped")
 
     BUSY = ("choosing", "preparing", "checking", "held", "sending")
+    GO_ON = "open Immich on your phone to continue"
     STUCK = ("picker_failed", "stopped")  # over for now, but not finished: someone has to do something
 
     def _background_over(self, t: float) -> bool:
@@ -1783,7 +1785,8 @@ class WifiReceiver:
             silent = {p["session"]: self._silent(p, t) for p in busy}
             left = [self._secs_left(p, t) for p in busy if p["phase"] == "sending"]
             stuck = [p for p in self.phones.values() if p["phase"] in self.STUCK and not self._replaced(p, t)]
-        names = sorted({p["device"] for p in busy or stuck} or self.devices)
+            cut = [p for p in self.phones.values() if p["phase"] == "finished" and p.get("cut") and not self._replaced(p, t)]
+        names = sorted({p["device"] for p in busy or stuck or cut} or self.devices)
         who = names[0] if len(names) == 1 else f"{len(names)} phones" if names else "the phone"
         sending = [p for p in busy if p["phase"] == "sending"]
         done = total = 0
@@ -1800,7 +1803,7 @@ class WifiReceiver:
             note = f"{who} went quiet, unlock it to carry on" if quiet else f"{min(files, sent + sum(here[p['session']] for p in sending) + 1):,} of {files:,}"
             if open_end:
                 unit, done, total = "files", 0, 0
-                note = note if quiet else f"{sent:,} so far"
+                note = self.GO_ON if quiet or all(p.get("cut") for p in sending) else f"{sent:,} so far"
         elif busy:
             phases = {p["phase"] for p in busy}
             note = ("waiting for an answer on the phone (originals or copies)" if "held" in phases else
@@ -1814,7 +1817,7 @@ class WifiReceiver:
             note = ("the phone couldn't hand over the photos" if all(p["phase"] == "picker_failed" for p in stuck) else
                     "stopped before the end")
         else:
-            note = ""
+            note = self.GO_ON if cut else ""
         ask = self.localsend.status()["ask"] if self.localsend else None
         if note == Settling.NOTES[""]:
             st = self.settling.status()
@@ -1904,6 +1907,7 @@ class WifiReceiver:
             if "label" in data:
                 cur["label"] = str(data.get("label") or "")[:80]
             cur["open"] = bool(data.get("open"))  # nobody knows how many are coming (Immich)
+            cur["cut"] = bool(data.get("cut"))    # it broke off in the middle of a file, and nothing came since
             cur["at"] = t
             if cur["_b"] is None:  # what it starts with (half-sent files carry on) wasn't sent just now
                 cur["_b"], cur["_t"] = cur.get("bytes_sent", 0), t
@@ -1939,7 +1943,7 @@ class WifiReceiver:
             files, done, size, sent = self._batch(p)
             out.append({k: p.get(k, 0) for k in self.NUMS} | {
                 "session": p["session"], "device": p["device"], "phase": p["phase"], "label": p.get("label", ""), "again": p.get("again", {}),
-                "open": p.get("open", False), "for_s": round(t - p["since"]), "quiet_s": round(p["_quiet"]), "secs_left": p["_secs"],
+                "open": p.get("open", False), "cut": p.get("cut", False), "for_s": round(t - p["since"]), "quiet_s": round(p["_quiet"]), "secs_left": p["_secs"],
                 "rate": round(p.get("rate", 0)), "pct": round(p.get("_part", 0.0) * 100, 1),
                 "batch_total": files, "batch_done": done, "batch_bytes": size, "batch_bytes_sent": sent,
                 "stale": p["phase"] in ("sending", "checking") and p["_quiet"] > self.PHONE_STALE})
@@ -1972,7 +1976,7 @@ class WifiReceiver:
         if not r or r["outcome"] != "added" or r["kind"] != "photo" or not r["path"]:
             return None
         with self._look_lock:
-            return small_picture(self.lib.abs_path(r["path"]))
+            return small_picture(self.lib.abs_path(r["path"]), 520)  # they're shown big
 
     def status(self) -> dict:
         t = time.time()

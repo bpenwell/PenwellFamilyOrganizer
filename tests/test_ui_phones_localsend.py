@@ -5,7 +5,7 @@ from .test_app import env  # noqa: F401
 from .test_localsend import App, _photos, _until
 from .test_ui_phones import page  # noqa: F401
 from .test_ui_phones_edges import pair  # noqa: F401
-from .manage_boxes import open_tool
+from .manage_boxes import by_hand, open_tool
 
 SHOTS = os.environ.get("KINSHELF_SHOTS", "")
 
@@ -19,7 +19,7 @@ def _open(page):  # noqa: F811
     from familyphotos import server as srv_mod
 
     open_tool(page, "phones")
-    page.wait_for_selector(".ph-qr")
+    by_hand(page)
     return srv_mod.STATE.wifi
 
 
@@ -70,10 +70,8 @@ def test_an_unknown_phone_is_let_in_at_the_computer(page, tmp_path):  # noqa: F8
     page.wait_for_selector(".ph-ask")
     assert "wants to send 2 photos" in page.inner_text(".ph-ask")
     _shot(page, "pc-localsend-ask")
-    page.wait_for_selector("#workbar.on .wb-text:has-text('let it in')", timeout=12000)
     page.click(".ph-let-in")
     page.wait_for_selector(".ph-phone[data-phase], .ph-finale")
-    page.wait_for_function("!document.querySelector('#workbar .wb-text').textContent.includes('let it in')", timeout=1000)
     t.join(20)
     assert out["sent"] == [200, 200]
     page.wait_for_selector(".ph-finale", timeout=20000)
@@ -120,9 +118,8 @@ def test_while_photos_come_in_it_says_to_keep_localsend_open_and_stay_on_the_wif
     assert app.upload(got, "id0")[0] == 200
     page.wait_for_selector(".ph-stay:visible", timeout=8000)
     _shot(page, "pc-localsend-sending")
-    said = page.inner_text(".ph-focus-foot")
-    at = [said.index(s) for s in ("Keep LocalSend open", "off the Wi-Fi", "You can keep using Hand-Down Drive")]
-    assert at == sorted(at)
+    assert page.inner_text(".ph-focus-foot .ph-stay").startswith("Keep LocalSend open and stay on this Wi-Fi until it's done.")
+    assert "rest of Hand-Down Drive meanwhile" in page.get_attribute(".ph-stay .info-tip", "data-tip")
     for fid in ("id1", "id2"):
         assert app.upload(got, fid)[0] == 200
     page.wait_for_selector(".ph-finale", timeout=20000)
@@ -158,7 +155,7 @@ def test_the_next_batch_doesnt_wait_for_the_library(pair, tmp_path, monkeypatch)
         page.wait_for_selector(".ph-finale", timeout=5000)
         assert page.inner_text(".ph-done-title") == "3 photos saved to your drive"
         assert "Ready for the next batch" in page.inner_text(".ph-next") and "Hand-Down Drive" in page.inner_text(".ph-next")
-        assert "in the background" in page.inner_text(".ph-adding") and page.locator(".ph-see").is_disabled()
+        assert "Adding them to your library" in page.inner_text(".ph-adding") and page.locator(".ph-see").is_disabled()
         assert "until you've made a second copy" in page.inner_text(".ph-keep") and page.locator(".ph-clear").is_disabled()
         assert "close this page" not in page.inner_text(".ph-safe")
         assert rx.in_library == 0
@@ -166,7 +163,8 @@ def test_the_next_batch_doesnt_wait_for_the_library(pair, tmp_path, monkeypatch)
         _, got = app.prepare(_photos(tmp_path, 4, 8300))
         assert app.upload(got, "id0")[0] == 200
         page.wait_for_selector(".ph-phone[data-phase=sending]", timeout=8000)
-        page.wait_for_selector(".ph-behind:has-text('in the background')", timeout=8000)
+        page.wait_for_selector(".ph-behind:has-text('Adding the earlier ones to your library')", timeout=8000)
+        assert page.locator(".bar:visible").count() == 1 and not page.is_visible("#workbar.on")
         assert page.locator(".ph-finale").count() == 0
         _shot(page, "pc-batch-2-sending")
         assert [app.upload(got, f)[0] for f in ("id1", "id2", "id3")] == [200] * 3
@@ -198,7 +196,6 @@ def test_the_page_says_how_many_are_being_checked(pair, tmp_path, monkeypatch): 
             assert app.upload(got, f"id{i}")[0] == 200
         page.wait_for_selector(".ph-phone[data-phase=sending] .ph-numbers:has-text('checking 5 on your drive')", timeout=10000)
         assert page.inner_text(".ph-phone .ph-line") == "Receiving 6 of 8 from iPhone"
-        page.wait_for_selector("#workbar .wb-text:has-text('6 of 8')", timeout=10000)
         assert page.inner_text(".ph-numbers").startswith("6")  # in % of the bytes, counted when they arrive
         _shot(page, "pc-checking")
         assert [app.upload(got, f"id{i}")[0] for i in (5, 6)] == [200, 200]

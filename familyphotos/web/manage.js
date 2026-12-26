@@ -395,7 +395,7 @@ function manageGuide(key) {
   const left = h('span', { class: 'guide-left small' });
   const next = h('span', { class: 'guide-next' });
   const bar = h('nav', { class: 'manage-guide crumb', 'aria-label': 'Manage steps' },
-    h('button', { class: 'link back', onclick: () => openTab('manage') }, '‹ Manage'),
+    backButton('Manage', () => openTab('manage')),
     pos, h('b', { class: 'guide-title' }, st.title), left, infoTip(st.tip),
     h('span', { class: 'spacer' }), next);
   const fill = (m) => {
