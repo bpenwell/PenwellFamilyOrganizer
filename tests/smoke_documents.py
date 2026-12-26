@@ -34,15 +34,20 @@ def look(call, wait_for, drive: str) -> None:
 
 
 def main(program: str) -> None:
-    from tests.smoke_app import PORT, call, wait_for
+    from functools import partial
 
+    from tests import smoke_app
+
+    port = 8795  # its own: the copy an earlier step opened can still be there on the usual one
+    call, wait_for = partial(smoke_app.call, port=port), smoke_app.wait_for
     work = tempfile.mkdtemp()
     drive = os.path.join(work, "drive")
     os.makedirs(drive)
     env = dict(os.environ, FAMILYPHOTOS_NO_BROWSER="1", FAMILYPHOTOS_NO_UPDATE_CHECK="1", FAMILYPHOTOS_ROOTS=drive, FAMILYPHOTOS_DATA=os.path.join(work, "data"))
-    p = subprocess.Popen([os.path.abspath(program), "--port", str(PORT)], env=env)
+    p = subprocess.Popen([os.path.abspath(program), "--port", str(port)], env=env)
     try:
         wait_for(lambda: call("/api/status"), 90, "the app")
+        assert p.poll() is None, "another copy of the app answered"
         look(call, wait_for, drive)
     finally:
         if sys.platform == "win32":  # the exe starts itself once more: both go
