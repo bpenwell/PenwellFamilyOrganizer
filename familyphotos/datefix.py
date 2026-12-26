@@ -32,11 +32,26 @@ NAME_DATE = re.compile(
 
 def ensure_schema(c) -> None:
     c.execute("CREATE TABLE IF NOT EXISTS date_fixes (photo_id INTEGER PRIMARY KEY, taken_at TEXT, fixed_at TEXT,"
-              " prev_taken_at TEXT, prev_source TEXT)")
+              " prev_taken_at TEXT, prev_source TEXT, prev_more TEXT)")
     cols = {r[1] for r in c.execute("PRAGMA table_info(date_fixes)")}
     if "prev_source" not in cols:  # before 2.3 the date a fix replaced wasn't kept
         c.execute("ALTER TABLE date_fixes ADD COLUMN prev_taken_at TEXT")
         c.execute("ALTER TABLE date_fixes ADD COLUMN prev_source TEXT")
+    if "prev_more" not in cols:
+        c.execute("ALTER TABLE date_fixes ADD COLUMN prev_more TEXT")
+    # the other days of a photo with more than one (an album page, a sheet of stills, a tape). Its main date is photos.taken_at
+    c.execute("CREATE TABLE IF NOT EXISTS photo_dates (photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,"
+              " day TEXT NOT NULL, PRIMARY KEY (photo_id, day)) WITHOUT ROWID")  # YYYY, YYYY-MM or YYYY-MM-DD
+    c.execute("CREATE INDEX IF NOT EXISTS ix_photo_dates_day ON photo_dates(day)")
+
+
+def other_days(c, pid: int) -> list[str]:
+    return [r[0] for r in c.execute("SELECT day FROM photo_dates WHERE photo_id=? ORDER BY day", (pid,))]
+
+
+def set_other_days(c, pid: int, days) -> None:
+    c.execute("DELETE FROM photo_dates WHERE photo_id=?", (pid,))
+    c.executemany("INSERT OR IGNORE INTO photo_dates(photo_id, day) VALUES (?,?)", [(pid, d) for d in days])
 
 
 def before(lib: Library, pids: list[int]) -> dict[int, tuple]:
@@ -46,7 +61,7 @@ def before(lib: Library, pids: list[int]) -> dict[int, tuple]:
     for pid in pids:
         r = c.execute("SELECT taken_at, date_source FROM photos WHERE id=?", (pid,)).fetchone()
         if r:
-            out[pid] = (r["taken_at"], r["date_source"])
+            out[pid] = (r["taken_at"], r["date_source"], ",".join(other_days(c, pid)) or None)
     return out
 
 
@@ -60,9 +75,9 @@ def remember(lib: Library, pids: list[int], prev: dict[int, tuple] | None = None
         r = c.execute("SELECT taken_at FROM photos WHERE id=?", (pid,)).fetchone()
         if r and r["taken_at"]:
             old = prev.get(pid, (None, None))
-            c.execute("INSERT INTO date_fixes (photo_id, taken_at, fixed_at, prev_taken_at, prev_source) VALUES (?,?,?,?,?)"
+            c.execute("INSERT INTO date_fixes (photo_id, taken_at, fixed_at, prev_taken_at, prev_source, prev_more) VALUES (?,?,?,?,?,?)"
                       " ON CONFLICT(photo_id) DO UPDATE SET taken_at=excluded.taken_at, fixed_at=excluded.fixed_at",
-                      (pid, r["taken_at"], now(), old[0], old[1]))
+                      (pid, r["taken_at"], now(), old[0], old[1], old[2] if len(old) > 2 else None))
 
 
 def forget(lib: Library, pids: list[int]) -> dict:
@@ -74,7 +89,7 @@ def forget(lib: Library, pids: list[int]) -> dict:
     ensure_schema(c)
     done = 0
     for pid in pids:
-        f = c.execute("SELECT f.prev_taken_at, f.prev_source, p.path FROM date_fixes f JOIN photos p ON p.id=f.photo_id"
+        f = c.execute("SELECT f.prev_taken_at, f.prev_source, f.prev_more, p.path FROM date_fixes f JOIN photos p ON p.id=f.photo_id"
                       " WHERE f.photo_id=?", (pid,)).fetchone()
         if not f:
             continue
@@ -87,6 +102,7 @@ def forget(lib: Library, pids: list[int]) -> dict:
                 taken = source = None
         if source:
             c.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=?", (taken, source, pid))
+            set_other_days(c, pid, [d for d in (f["prev_more"] or "").split(",") if d])
         c.execute("DELETE FROM date_fixes WHERE photo_id=?", (pid,))
         done += 1
     c.commit()
@@ -162,6 +178,27 @@ def parse_typed_date(text: str) -> str:
     except ValueError:
         raise ValueError("That day doesn't exist in that month.")
     return f"{y:04d}-{m:02d}-{d:02d}"
+
+
+def parse_typed_dates(text: str) -> list[str]:
+    """Several dates in one go: "11/27/1999, 12/25/1999" or "Nov 27, 1999; Christmas 1999". The first one is the main date.
+    Raises ValueError, naming the one that couldn't be read."""
+    out: list[str] = []
+    for part in re.split(r"[;\n&]|\band\b", text or "", flags=re.I):
+        bits = [b.strip() for b in part.split(",") if b.strip()]
+        while bits:
+            one = bits.pop(0)
+            if bits and re.fullmatch(r"\d{4}", bits[0]) and re.search(r"[a-z]", one, re.I) and not re.search(r"\d{4}", one):
+                one += ", " + bits.pop(0)  # July 4, 1987
+            try:
+                d = parse_typed_date(one)
+            except ValueError as e:
+                raise ValueError(f"“{one}” couldn't be read. {e}" if out or bits else str(e)) from None
+            if d not in out:
+                out.append(d)
+    if not out:
+        return [parse_typed_date(text)]
+    return out
 
 
 def describe_typed(date: str) -> str:

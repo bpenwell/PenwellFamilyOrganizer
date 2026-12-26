@@ -2,6 +2,28 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.61.0 — 2026-12-26
+
+You can now press Enter when you're done typing, and the app adds or saves it.
+
+- It works for tags, places, dates, events, passcodes and product keys. In a story, Enter starts a new line and Ctrl+Enter saves.
+- Enter never deletes a photo by accident: you still click "Delete for good" yourself.
+
+## 2.60.0 — 2026-12-26
+
+Fixed: the details beside a photo jumped back to the top each time you confirmed or changed a name.
+
+You can now use the date a camera or camcorder printed on the picture. The app reads it and offers it in Fix the date.
+
+- Manage › Clean up › Dates can check all your photos without a sure date and list what it found.
+- No date changes until you say yes, and you can undo it.
+- The first time, it downloads a free date reader (27 MB). Your photos are never uploaded.
+
+A photo or video can have several dates, such as a scanned album page or a sheet of small pictures.
+
+- Type them in Fix the date with commas between them, or tick the ones printed on the photo.
+- It then shows up for each of them: in a search for Christmas 1999, by year and on On this day.
+
 ## 2.59.1 — 2026-12-26
 
 Fixed: Duplicates offered to remove one of two DVDs that turned out to be different, and then refused.

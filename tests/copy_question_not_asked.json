@@ -56,6 +56,7 @@
  ],
  "Changes what the app knows, never a family file (a date it changes moves an older file only after an answer: copycheck.hold)": [
   "/api/tags",
+  "/api/thumbnails/dates",
   "/api/merge/start",
   "/api/merge/settle",
   "/api/merge/undo",
@@ -63,6 +64,7 @@
  ],
  "Changes what the app knows, never a family file": [
   "/api/blurry/ok",
+  "/api/thumbnails/keep",
   "/api/claude/cleanup",
   "/api/claude/import",
   "/api/duplicates/keep-all",
@@ -104,6 +106,11 @@
   "/api/pets/ignore",
   "/api/pets/rename",
   "/api/pets/delete",
+  "/api/printed/scan",
+  "/api/printed/cancel",
+  "/api/printed/read",
+  "/api/printed/use",
+  "/api/printed/no",
   "/api/second-copy/ask-again",
   "/api/transcribe/start",
   "/api/ai/run",

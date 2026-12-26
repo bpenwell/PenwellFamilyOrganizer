@@ -374,6 +374,54 @@ DAY_RX = re.compile(r"(\d{1,2})(?:st|nd|rd|th)?$")
 SURE_DATE = "p.taken_at IS NOT NULL AND COALESCE(p.date_source, '') NOT IN ('folder','suspect','file')"
 
 
+# "christmas" is a day as well as a word: photos taken then are found without a tag
+HOLIDAYS = {"christmas": ("12-24", "12-25"), "xmas": ("12-24", "12-25"), "halloween": ("10-31",),
+            "new year": ("12-31", "01-01"), "new years": ("12-31", "01-01"), "new years eve": ("12-31",), "new years day": ("01-01",),
+            "july 4th": ("07-04",), "4th of july": ("07-04",), "fourth of july": ("07-04",)}
+# the fourth Thursday of November and the weekend after it
+THANKSGIVING = ("(strftime('%m-%d', {d}, '-3 days', 'weekday 4') BETWEEN '11-22' AND '11-28'"
+                " AND date({d}, '-3 days', 'weekday 4') <= {d})")
+
+
+def _holiday(name: str) -> str | None:
+    """SQL for "this day is that holiday", with {d} for the day, or None for any other word."""
+    name = re.sub(r"['\u2019]", "", name).lower().strip()
+    if name == "thanksgiving":
+        return THANKSGIVING
+    days = HOLIDAYS.get(name)
+    return "substr({d},6,5) IN (%s)" % ",".join(f"'{d}'" for d in days) if days else None
+
+
+def _holiday_at(words: list[str], i: int) -> tuple[int, str] | None:
+    """The holiday that starts at this word and how many words it takes ("new years eve")."""
+    for n in (3, 2, 1):
+        sql = _holiday(" ".join(words[i:i + n])) if i + n <= len(words) else None
+        if sql:
+            return n, sql
+    return None
+
+
+def _also_on(cond: str, args: list) -> tuple[str, list]:
+    """The same test on the other days of a photo that has more than one (`photo_dates`). `cond` is about `day`."""
+    return f"p.id IN (SELECT photo_id FROM photo_dates WHERE {cond})", args
+
+
+def _between(lib: Library, lo: str, hi: str) -> tuple[str, list]:
+    """Taken from `lo` up to `hi`. The second half is only asked when there is something in it, so the date index keeps answering."""
+    main = "p.taken_at >= ? AND p.taken_at < ?"
+    if not lib.conn().execute("SELECT 1 FROM photo_dates WHERE day >= ? AND day < ? LIMIT 1", (lo, hi)).fetchone():
+        return main, [lo, hi]
+    more, margs = _also_on("day >= ? AND day < ?", [lo, hi])
+    return f"(({main}) OR {more})", [lo, hi, *margs]
+
+
+def _on(cut: str, values: list) -> tuple[str, list]:
+    """A sure date, main or other, whose month ("6,2") or month and day ("6,5") is one of these."""
+    qs = ",".join("?" * len(values))
+    more, margs = _also_on(f"substr(day,{cut}) IN ({qs})", values)
+    return f"(({SURE_DATE} AND substr(p.taken_at,{cut}) IN ({qs})) OR {more})", [*values, *margs]
+
+
 def _text_parts(text: str) -> list[tuple[str, str | None, list]]:
     """The words of a text chip, each with the SQL for when it was taken if it names a month or season.
     A day next to its month ("july 4", "4th july") goes with it."""
@@ -388,16 +436,20 @@ def _text_parts(text: str) -> list[tuple[str, str | None, list]]:
         w = words[i]
         months = MONTH_WORDS.get(w)
         if months and len(months) == 1 and day(i + 1):
-            out.append((f"{w} {words[i + 1]}", f"({SURE_DATE} AND substr(p.taken_at,6,5)=?)", [f"{months[0]:02d}-{day(i + 1):02d}"]))
+            out.append((f"{w} {words[i + 1]}", *_on("6,5", [f"{months[0]:02d}-{day(i + 1):02d}"])))
             i += 2
         elif day(i) and len(MONTH_WORDS.get(words[i + 1] if i + 1 < len(words) else "", ())) == 1:
             m = MONTH_WORDS[words[i + 1]][0]
-            out.append((f"{w} {words[i + 1]}", f"({SURE_DATE} AND substr(p.taken_at,6,5)=?)", [f"{m:02d}-{day(i):02d}"]))
+            out.append((f"{w} {words[i + 1]}", *_on("6,5", [f"{m:02d}-{day(i):02d}"])))
             i += 2
         elif months:
-            qs = ",".join("?" * len(months))
-            out.append((w, f"({SURE_DATE} AND substr(p.taken_at,6,2) IN ({qs}))", [f"{m:02d}" for m in months]))
+            out.append((w, *_on("6,2", [f"{m:02d}" for m in months])))
             i += 1
+        elif holiday := _holiday_at(words, i):
+            n, sql = holiday
+            more, _ = _also_on(sql.format(d="day"), [])
+            out.append((" ".join(words[i:i + n]), f"(({SURE_DATE} AND {sql.format(d='substr(p.taken_at,1,10)')}) OR {more})", []))
+            i += n
         else:
             out.append((w, None, []))
             i += 1
@@ -511,13 +563,18 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
     for ch in chips:
         if ch["type"] == "tag":
             qs = ",".join("?" * len(ch["tag_ids"]))
-            where.append(
-                f"p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id IN ({qs}))"
-            )
+            tagged = f"p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id IN ({qs}))"
             args.extend(ch["tag_ids"])
+            holiday = _holiday(ch.get("phrase") or "") or _holiday(ch.get("label") or "")
+            if holiday:  # an album page with December 25 among its days belongs to Christmas, whatever its main date is
+                more, _ = _also_on(holiday.format(d="day"), [])
+                main = f"({SURE_DATE} AND {holiday.format(d='substr(p.taken_at,1,10)')} AND p.id IN (SELECT photo_id FROM photo_dates))"
+                tagged = f"({tagged} OR {more} OR {main})"
+            where.append(tagged)
         elif ch["type"] == "years":
-            where.append("p.taken_at >= ? AND p.taken_at < ?")
-            args.extend([f"{ch['from']:04d}", f"{ch['to'] + 1:04d}"])
+            sql, dargs = _between(lib, f"{ch['from']:04d}", f"{ch['to'] + 1:04d}")
+            where.append(sql)
+            args.extend(dargs)
         elif ch["type"] == "age" and ch.get("from_date"):
             where.append("p.taken_at >= ? AND p.taken_at < ?")
             args.extend([ch["from_date"], ch["to_date"]])
@@ -571,8 +628,9 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         args.extend(ids)
     if params.get("year"):
         y = int(params["year"][0])
-        where.append("p.taken_at >= ? AND p.taken_at < ?")  # a range uses the date index
-        args.extend([f"{y:04d}", f"{y + 1:04d}"])
+        sql, dargs = _between(lib, f"{y:04d}", f"{y + 1:04d}")  # a range uses the date index
+        where.append(sql)
+        args.extend(dargs)
     if params.get("kind"):
         where.append("p.kind = ?")
         args.append(params["kind"][0])
@@ -631,6 +689,17 @@ def hide_kinds(params: dict, chips: list[dict]) -> tuple[str, ...]:
 
 def without(kinds: tuple[str, ...]) -> str:
     return "".join(f" AND p.kind != '{k}'" for k in kinds)
+
+
+def _with_other_years(c, where: str, args: list, years: list[dict]) -> list[dict]:
+    """A photo with days in two years counts in both, as picking the year finds it in both."""
+    if not c.execute("SELECT 1 FROM photo_dates LIMIT 1").fetchone():
+        return years
+    by = {y["y"]: y for y in years}
+    for r in c.execute("SELECT substr(d.day,1,4) y, COUNT(DISTINCT d.photo_id) n FROM photo_dates d JOIN photos p ON p.id=d.photo_id"
+                       f" WHERE {where} AND substr(COALESCE(p.taken_at,''),1,4)!=substr(d.day,1,4) GROUP BY 1", args):
+        by.setdefault(r["y"], {"y": r["y"], "n": 0, "unsure": 0})["n"] += r["n"]
+    return sorted(by.values(), key=lambda y: y["y"], reverse=True)
 
 
 def _narrow(c, where: str, args: list) -> tuple[str, list]:
@@ -817,6 +886,7 @@ def facets(lib: Library, params: dict) -> dict:
         f" FROM photos p WHERE {where} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC",
         args,
     ).fetchall()
+    years = _with_other_years(c, where, args, [dict(r) for r in years])
     if where == LIVE + without(hidden) and not args:
         # nothing picked (the usual sidebar): count each tag straight from its index, leaving out the
         # few missing files, instead of looking up every tagged photo (about 2.5x faster on 100k photos)

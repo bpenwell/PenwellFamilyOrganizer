@@ -116,7 +116,6 @@ function vaultUnlockDialog() {
       resolve(true);
     };
     const unlockBtn = h('button', { class: 'primary', onclick: (e) => submit(e.currentTarget) }, 'Unlock');
-    for (const inp of [pass, code]) inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(unlockBtn); });
     const close = modal('Unlock hidden photos', h('div', { class: 'vault-form' }, field, err, h('p', {}, swap),
       h('p', { class: 'small muted' }, `They lock again after ${(VAULT.status && VAULT.status.auto_lock_minutes) || 15} minutes without use, and when you close the app.`)),
     (c) => [h('button', { onclick: c }, 'Cancel'), unlockBtn]);

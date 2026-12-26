@@ -79,11 +79,11 @@ async function editTagDialog(it, t, after) {
       } }, 'Remove from this photo'),
       h('span', { class: 'spacer' }),
       h('button', { onclick: close }, 'Cancel'),
-      h('button', { class: 'primary', onclick: async () => {
+      h('button', { class: 'primary', onclick: async (e) => {
         const nm = box.resolve();
         if (!nm) return toast('Type a tag.');
         if (nm === t.name && grp.value === t.grp && t.source === 'user') { close(); return; }
-        const r = await guard(() => api('/api/tags', { ids: [it.id], add: [{ group: grp.value, name: nm }], remove: [t.id] }));
+        const r = await busy(e.currentTarget, 'Saving…', () => guard(() => api('/api/tags', { ids: [it.id], add: [{ group: grp.value, name: nm }], remove: [t.id] })));
         if (r) {
           close(); S.tagsCache = null;
           if (t.status === 'review' && S.lib) setReviewCount(Math.max(0, S.lib.stats.review - 1));
@@ -133,22 +133,25 @@ async function changeEventDialog(ids, d, after) {
   const rnPlace = h('input', { type: 'text', value: cur ? cur.place || '' : '', placeholder: 'Place, such as USA/California/Lake Tahoe', 'aria-label': 'Event place' });
   const nwName = h('input', { type: 'text', placeholder: 'New event name', 'aria-label': 'New event name' });
   const nwPlace = h('input', { type: 'text', placeholder: 'Place (optional)', 'aria-label': 'New event place' });
+  const rnBtn = h('button', { onclick: async () => {
+    if (await busy(rnBtn, 'Saving…', () => guard(() => api('/api/events', { id: cur.id, name: rnName.value, place: rnPlace.value })))) {
+      if (closeIt) closeIt();
+      S.tagsCache = null; toast('Saved.'); after();
+    }
+  } }, 'Save name');
+  const nwBtn = h('button', { onclick: () => {
+    if (!nwName.value.trim() && !nwPlace.value.trim()) return toast('Give the new event a name or a place.');
+    busy(nwBtn, 'Moving…', () => move({ new: { name: nwName.value, place: nwPlace.value } }, `“${nwName.value.trim() || nwPlace.value.trim()}”`));
+  } }, 'Move to a new event');
+  enterPresses(rnBtn, rnName, rnPlace); enterPresses(nwBtn, nwName, nwPlace);
   modal(`Event for ${what}`, h('div', { class: 'pe-evdialog' },
     cur ? h('section', {},
       h('h4', {}, `Now in: ${eventLabel(cur)}`), h('div', { class: 'small muted' }, `${eventWhen(cur)} · ${plural(cur.photo_count || 0, 'item')}`),
       h('label', {}, 'Rename this event (all its photos)'), rnName, rnPlace,
-      h('div', { class: 'row' }, h('button', { onclick: async () => {
-        if (await guard(() => api('/api/events', { id: cur.id, name: rnName.value, place: rnPlace.value }))) {
-          if (closeIt) closeIt();
-          S.tagsCache = null; toast('Saved.'); after();
-        }
-      } }, 'Save name'))) : h('p', { class: 'small muted' }, `${what[0].toUpperCase() + what.slice(1)} isn't in an event yet.`),
+      h('div', { class: 'row' }, rnBtn)) : h('p', { class: 'small muted' }, `${what[0].toUpperCase() + what.slice(1)} isn't in an event yet.`),
     h('section', {}, h('h4', {}, `Move ${what} to another event`), search, listBox),
     h('section', {}, h('h4', {}, 'Or start a new event'), nwName, nwPlace,
-      h('div', { class: 'row' }, h('button', { onclick: () => {
-        if (!nwName.value.trim() && !nwPlace.value.trim()) return toast('Give the new event a name or a place.');
-        move({ new: { name: nwName.value, place: nwPlace.value } }, `“${nwName.value.trim() || nwPlace.value.trim()}”`);
-      } }, 'Move to a new event')))),
+      h('div', { class: 'row' }, nwBtn))),
   (close) => { closeIt = close; return [h('button', { onclick: close }, 'Close')]; });
   (cur ? rnName : search).focus();
 }
@@ -181,6 +184,7 @@ function photoEditPanel(it, d, after) {
   return h('div', { class: 'pe-panel' },
     h('div', { class: 'pe-head' },
       h('b', {}, d.date_said ? d.date_said.when : fmtDate(d.taken_at, true)),
+      d.other_dates && d.other_dates.length ? h('div', { class: 'small muted' }, 'Also from ', d.other_dates.join(' · ')) : null,
       canEdit ? h('button', { class: 'link', onclick: () => fixDateDialog([it.id], after) }, 'Wrong date?') : null,
       h('div', { class: 'small muted pe-file', title: d.path }, d.filename)),
     h('div', { class: 'pe-sec' },

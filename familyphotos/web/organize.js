@@ -188,6 +188,7 @@ window.organizePanel = async function organizePanel(box) {
     showPreview(out, p, () => window.organizePanel(box));
     out.scrollIntoView({ block: 'start', behavior: 'smooth' });
   } }, 'Preview the moves');
+  enterPresses(previewBtn, dest);
 
   // folders left from another way of sorting (or a sort that was stopped): counted a moment later, it looks at every photo
   const old = h('p', { class: 'org-waiting org-old', hidden: true });
