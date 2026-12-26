@@ -289,14 +289,18 @@ def group_key(ids) -> str:
     return ",".join(str(i) for i in sorted(int(x) for x in ids))
 
 
-def _not_duplicates(c) -> set[str]:
-    """The sets marked "Not duplicates", also as they are without the photos that were archived or deleted since."""
+def _not_duplicates(c) -> dict[str, list[str]]:
+    """The sets marked "Not duplicates", also as they are without the photos that were archived or deleted since: {key: the keys it was saved under}."""
     keys = {r[0] for r in c.execute("SELECT key FROM dupe_keep_all")}
     sets = [[int(i) for i in k.split(",")] for k in keys if re.fullmatch(r"\d+(,\d+)+", k)]
     here = {r[0] for r in c.execute("SELECT id FROM photos WHERE status NOT IN ('missing','archived') AND id IN (SELECT value FROM json_each(?))",
                                     (json.dumps(sorted({i for ids in sets for i in ids})),))}
-    left = ([i for i in ids if i in here] for ids in sets)
-    return keys | {group_key(ids) for ids in left if len(ids) > 1}
+    out = {k: [k] for k in keys}
+    for ids in sets:
+        was, left = group_key(ids), [i for i in ids if i in here]
+        if 1 < len(left) < len(ids):
+            out.setdefault(group_key(left), []).append(was)
+    return out
 
 
 def kept_before(c) -> tuple[dict[int, tuple[int, str]], set[int]]:
@@ -761,8 +765,9 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
                             (json.dumps([i for i in in_sets if by_id[i]["kind"] == "video"]),)))
     filed = {r[0] for r in c.execute("SELECT DISTINCT folder FROM photos WHERE kind='document' AND status!='missing'")}
     never = reorganize.never_moves(lib)
-    out = []
-    hidden = 0
+    out, stuck = [], []
+    hidden: dict[str, list[str]] = {t: [] for t in TIERS}  # "Not duplicates", so the page can bring them back
+    discs_here = discs.Pairs(lib)
     for nth, (tier, sim, keep, ids) in enumerate(groups):
         if nth % 500 == 0:
             step(0.8 + 0.2 * nth / len(groups))
@@ -777,11 +782,14 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
                 keep = pick  # what the family chose stays the suggestion, unless a bigger picture came in
             for i in before:
                 why.setdefault(i, []).insert(0, "You kept this one before")
+        shown = "same" if tier == "similar" and sim >= NEARLY_SAME else tier
         if group_key(ids) in kept_all:
-            hidden += 1
+            hidden[shown].append(group_key(ids))
             continue
         jobs.breathe()
         members = [by_id[i] for i in sorted(ids, key=score, reverse=True)]
+        first = keep
+        keep, disc_pairs, disc_why, in_disc = discs_here.sort_out(members, keep)
         members.sort(key=lambda m: m["id"] != keep)
         dates = {(m["taken_at"] or "")[:10] for m in members}
         items = []
@@ -797,18 +805,23 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
             it["held"] = "never" if (safety.in_set(m["folder"] or "") and not safety.in_photo_library(m["folder"] or "")) or never(m["path"]) else "documents" if m["folder"] in filed else ""
             # one file of a DVD, a phone's backup or a program never goes on its own; `disc`: which DVD, so the page can offer the whole one
             it["part_of"] = safety.breaks(m["folder"] or "") or ""
-            it["disc"], it["disc_kind"] = discs.disc_of(m["folder"] or ""), discs.kind(m["folder"] or "")
+            it["disc_kind"] = discs.kind(m["folder"] or "")
+            if m["id"] in in_disc and not it["part_of"]:  # a DVD without its VIDEO_TS folder
+                it["part_of"], it["disc_kind"], it["held"] = "a DVD", "DVD", "never"
             it["duration_ms"] = length.get(m["id"])
             items.append(it)
+        if all(i["part_of"] for i in items) and not disc_pairs and not disc_why:
+            # different DVDs with a clip in common, or files of a phone's backup or a program: nobody can or should clean that up
+            stuck.append({"name": items[0]["filename"], "part_of": items[0]["part_of"], "folders": [i["folder"] for i in items], "ids": [i["id"] for i in items]})
+            continue
         kp = items[0]
         px = lambda x: (x["width"] or 0) * (x["height"] or 0)  # noqa: E731
         ratio = lambda x: round((x["width"] or 0) / (x["height"] or 1), 2)  # noqa: E731
         has_people = any(x["people"] for x in items)
         # Safe to tick: nothing is lost (exact copies, the same picture data) or, for look-alikes, every
         # other file is a smaller resized copy of the kept one (same shape, fewer pixels) with nobody in it.
-        # look-alikes 98% alike or more show in the middle tab with the "same picture" sets (the family asked
+        # look-alikes 98% alike or more (`shown`) are in the middle tab with the "same picture" sets (the family asked
         # for this in 2.8); they keep their own kind, best-shot keeper and are never ticked as safe for that
-        shown = "same" if tier == "similar" and sim >= NEARLY_SAME else tier
         resized = tier == "similar" and px(kp) > 0 and all(
             0 < px(x) < px(kp) and abs(ratio(x) - ratio(kp)) <= 0.02 for x in items[1:])
         # a copy beside documents, or in a folder that is left alone, was put there by somebody: never ticked by the app
@@ -818,15 +831,15 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
             "kind": tier, "tier": shown, "similarity": sim, "keep": keep, "dates_differ": len(dates) > 1,
             "key": group_key(ids), "people": has_people, "all_blurry": all(x["blurry"] for x in items),
             "burst": group_key(ids) in bursts,
-            "resized": resized, "safe": not has_people and not placed and (tier in ("exact", "same") or resized),
+            "resized": resized, "disc_pairs": disc_pairs, "stays": disc_why, "safe": not has_people and not placed and keep == first and (tier in ("exact", "same") or resized),
             "items": items,
         })
     order = {"exact": 0, "same": 1, "similar": 2}
     out.sort(key=lambda g: (order[g["tier"]], -g["similarity"], -len(g["items"]), g["items"][0]["path"]))
-    return _counted(out, hidden)
+    return _counted(out, hidden, stuck)
 
 
-def _beside_the_kept_one(groups: list[tuple], kept_all: set[str], by_id: dict, looks: _Looks, aside: dict, like_aside: dict) -> list[tuple]:
+def _beside_the_kept_one(groups: list[tuple], kept_all, by_id: dict, looks: _Looks, aside: dict, like_aside: dict) -> list[tuple]:
     """Sets for photos that came in after a look-alike of theirs was archived: each beside the photo that was kept then, when
     the two weren't found to look alike by themselves. A photo that is still in another set waits until that one is done."""
     busy = {i for _, _, keep, ids in groups if group_key(ids) not in kept_all for i in ids}
@@ -854,7 +867,7 @@ def _beside_the_kept_one(groups: list[tuple], kept_all: set[str], by_id: dict, l
             for kept, news in beside.items()]
 
 
-def _counted(groups: list[dict], hidden: int) -> dict:
+def _counted(groups: list[dict], hidden: dict[str, list[str]], stuck: list[dict]) -> dict:
     tiers = {t: {"label": label, "sets": 0, "extra_files": 0, "bytes": 0} for t, label in TIERS.items()}
     for g in groups:
         t = tiers[g["tier"]]
@@ -863,7 +876,7 @@ def _counted(groups: list[dict], hidden: int) -> dict:
         t["extra_files"] += len(extra)
         t["bytes"] += sum(i["size"] or 0 for i in extra)
     return {
-        "groups": groups, "tiers": tiers, "kept_all": hidden,
+        "groups": groups, "tiers": tiers, "kept_all": sum(map(len, hidden.values())), "kept_keys": hidden, "stuck": stuck,
         "exact": tiers["exact"]["sets"], "similar": tiers["same"]["sets"] + tiers["similar"]["sets"],
         "extra_files": sum(t["extra_files"] for t in tiers.values()),
     }
@@ -902,8 +915,8 @@ def without(found: dict, going: set[int]) -> dict:
     return _narrowed(found, {i["id"] for g in found["groups"] for i in g["items"]} - going, set())
 
 
-def _narrowed(found: dict, there: set[int], not_dupes: set[str]) -> dict:
-    out, hidden = [], found["kept_all"]
+def _narrowed(found: dict, there: set[int], not_dupes) -> dict:
+    out, hidden = [], {t: list(keys) for t, keys in found["kept_keys"].items()}
     for g in found["groups"]:
         items = [i for i in g["items"] if i["id"] in there]
         live = [i["id"] for i in items]
@@ -911,10 +924,10 @@ def _narrowed(found: dict, there: set[int], not_dupes: set[str]) -> dict:
             continue
         key = group_key(live)
         if key in not_dupes:
-            hidden += 1
+            hidden[g["tier"]].append(key)
             continue
         out.append({**g, "items": items, "key": key, "keep": g["keep"] if g["keep"] in live else live[0]})
-    return _counted(out, hidden)
+    return _counted(out, hidden, found["stuck"])
 
 
 def keep_all(lib: Library, keys: list[str], on: bool = True) -> dict:
@@ -924,7 +937,8 @@ def keep_all(lib: Library, keys: list[str], on: bool = True) -> dict:
     if on:
         c.executemany("INSERT OR REPLACE INTO dupe_keep_all (key, at) VALUES (?, ?)", [(str(k), now()) for k in keys])
     else:
-        c.executemany("DELETE FROM dupe_keep_all WHERE key=?", [(str(k),) for k in keys])
+        saved = _not_duplicates(c)
+        c.executemany("DELETE FROM dupe_keep_all WHERE key=?", [(s,) for k in keys for s in saved.get(str(k), [str(k)])])
     c.commit()
     Deleter.changed += 1
     return {"ok": True}
@@ -1007,8 +1021,8 @@ def set_problem(folder: str, done: str = "deleted") -> str | None:
 
     what = safety.breaks(folder)
     if discs.kind(folder):
-        return (f"{what[0].upper()}{what[1:]} stops working when one of its files is taken out, so those stay. When the whole {discs.kind(folder)}"
-                " is on this drive twice, Manage › Clean up › Duplicates can take one of them out.")
+        return (f"{what[0].upper()}{what[1:]} stops working when one of its files is taken out, so it stays. Duplicates offers"
+                f" to take out the whole {discs.kind(folder)} when all of it is on this drive twice.")
     return what and f"{what[0].upper()}{what[1:]} stops working when one of its files is taken out, so those stay. Copies in other folders can still be {done}."
 
 

@@ -135,6 +135,12 @@ def test_not_duplicates_holds_when_one_of_the_set_was_archived(base, env):  # no
     assert has()
     dupes.keep_all(lib, [dupes.group_key(trio)])
     assert not has()
+    # "Show them again" knows the set by the photos that are left in it
+    d = dupes.find_groups(lib)
+    key = dupes.group_key([trio[0], trio[2]])
+    assert key in [k for keys in d["kept_keys"].values() for k in keys]
+    dupes.keep_all(lib, [key], on=False)
+    assert has()
 
 
 def test_a_new_photo_like_an_archived_one_is_offered_beside_the_one_kept(blur_lib, env):  # noqa: F811
