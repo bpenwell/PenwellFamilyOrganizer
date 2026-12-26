@@ -4762,7 +4762,7 @@ async function answerUpdate(answer) {
 function updateNow(u) {
   modal('Update without waiting?', h('p', {}, `This stops: ${u.waiting.label}. What's finished is kept, but the rest won't be done until you start it again.`),
     (close) => [h('button', { onclick: close }, 'Keep waiting'),
-      h('button', { class: 'primary', onclick: () => { close(); answerUpdate('now'); } }, 'Stop it and update')]);
+      h('button', { class: 'primary', onclick: () => { close(); answerUpdate('now'); } }, 'Stop it and update')], 'click-only');
 }
 const updateWaitButtons = (u) => h('div', { class: 'row' }, h('button', { onclick: () => updateNow(u) }, 'Update now'),
   h('button', { onclick: () => answerUpdate('later') }, 'Later'));
