@@ -196,6 +196,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `immich.py` receives from the free Immich phone app too (docs/import-with-immich.md), beside LocalSend and without its 999 limit: this computer answers the few
     questions of Immich's API the app asks, no Immich server runs. A trial: on only once somebody picks it on the import page. It never tells the phone that a photo was
     deleted or that one is here before it was read back; what came is remembered in `immich.sqlite` in the app data folder, never on the drive
+    The app always sends three files at a time and nothing here can change that; each waits until its photo was read back (docs/import-with-immich.md has the measurements)
+  * `always.py` Import › "Always receive from my phone" (`web/always.js`), off by default, kept per library in settings.json: `WifiReceiver.always` skips the ways an import ends by itself,
+    `server._keep_receiving` starts it again (drive opened, import finished, other network). LocalSend stays quiet while the import page is closed (`resting`); Cancel and Stop turn it off
   * `finishing.py` what is done with a LocalSend file once it has arrived (write out, read back, place), beside the receiving:
     LocalSend has a fixed couple of files on their way and waits for each answer, so the answer comes on arrival, and the last
     files of a batch are answered only once all of it is checked ("Finished" on the phone means it's on the drive). `Finisher` bounds what waits;

@@ -741,6 +741,11 @@ class Placer:
         self.jpgs_to = 0                              # ... up to this photo id
         self.lock = threading.Lock()
 
+    def look_again(self) -> None:
+        """Photos may have been deleted, hidden or renamed since the last ones came in."""
+        with self.lock:
+            self.known, self.jpgs, self.jpgs_to = None, {}, 0
+
     def _seen(self, qh: str | None, size: int) -> tuple[str | None, str | None]:
         """Is this very file here already? As `Known.by_hash`."""
         if not qh:
@@ -1415,6 +1420,7 @@ class WifiReceiver:
       a phone, or the family presses Cancel, Finish or Stop. After the family leaves the page it carries on in the
       background only if a phone has connected, and stops by itself once the phone says it's finished or nothing
       new has happened for `BACKGROUND_IDLE` (about a minute after leaving if no phone ever connected).
+      With "Always receive from my phone" (`always`, always.py) it stays on for as long as the app is open.
       A phone in the middle of sending is told first (`GOODBYE`, a couple of seconds, no new files taken).
     * It listens on the home-network address only, and answers only on `/<token>/...`, where the token is
       a long random string that is only in the QR code. Every other address gets a plain 404.
@@ -1464,7 +1470,10 @@ class WifiReceiver:
         self.started = time.time()
         self.phone_seen: float | None = None
         self.last_phone = time.time()
-        self.last_pc = time.time()
+        self.last_pc = self.pc_since = time.time()  # the import page asked last, and since when it is open
+        self.always = False      # stays on without the import page (always.py)
+        self.stopped_at = 0.0
+        self.saved_at = 0.0      # a file was last saved
         self.active: dict[str, dict] = {}
         self.received: list[dict] = []
         self.added = 0
@@ -1560,7 +1569,7 @@ class WifiReceiver:
         while wait and not self.stop_event.is_set() and self._moving(self.LAST_FILE):
             time.sleep(0.3)
         with self.lock:
-            self.stopped_reason = reason
+            self.stopped_reason, self.stopped_at = reason, time.time()
         self.stop_event.set()
         self.finishing.close()
         self._say_goodbye()
@@ -1650,7 +1659,9 @@ class WifiReceiver:
                     self._drive_stuck()  # pulled out: say so, and add them once it's back
             if self.active:
                 continue
-            if t - self.last_phone > self.IDLE_STOP:
+            if self.always:
+                pass  # until the switch is turned off
+            elif t - self.last_phone > self.IDLE_STOP:
                 self.stop("idle")
             elif t - self.last_pc > self.PAGE_GONE and self._background_over(t):
                 self.stop("closed")
@@ -1678,6 +1689,10 @@ class WifiReceiver:
             return True
         last = max([self.phone_seen, self.last_upload] + [p["since"] for p in phones])
         return t - last > self.BACKGROUND_IDLE
+
+    def resting(self) -> bool:
+        """On all the time, and nobody has the import page open: only Immich is answered."""
+        return self.always and time.time() - self.last_pc > self.PAGE_GONE
 
     def arriving(self) -> bool:
         """Is a file on its way right now, or being checked? The scan of the drive rests meanwhile."""
@@ -1828,7 +1843,7 @@ class WifiReceiver:
             if self.ctl.unit != unit:
                 self.ctl.unit = unit
                 self.ctl._samples.clear()  # bytes and files don't make one speed
-            self.ctl.label = f"Importing from {who}"
+            self.ctl.label = "Ready for photos from your phone" if self.always and not note else f"Importing from {who}"
             self.ctl.note = note
             if not active:
                 self.ctl.detail = ""  # the last file's name looked like one it was stuck on
@@ -1859,7 +1874,10 @@ class WifiReceiver:
         self._sync_job()
 
     def pc_poll(self) -> None:
-        self.last_pc = time.time()
+        t = time.time()
+        if t - self.last_pc > self.PAGE_GONE:
+            self.pc_since = t
+        self.last_pc = t
 
     # -- what the phone says it is doing
     PHASES = ("choosing", "preparing", "checking", "held", "sending", "done", "picker_failed", "cancelled", "stopped",
@@ -1973,11 +1991,11 @@ class WifiReceiver:
         with self.lock:
             active = sorted((dict(v) for v in self.active.values()), key=lambda a: a.get("saving", False))  # arriving ones first
         folder = next(iter(self.placers.values())).base_rel if len(self.placers) == 1 else self.dest_rel
-        return {"on": self.on, "url": self.url, "ip": self.ip, "port": self.port, "added": self.added,
+        return {"on": self.on, "always": self.always, "url": self.url, "ip": self.ip, "port": self.port, "added": self.added,
                 "dupes": self.dupes, "removed": self.removed, "errors": self.errors[-20:], "received": self.received[-40:][::-1],
                 "active": active, "phone_seen": self.phone_seen is not None,
                 "devices": sorted(self.devices),
-                "firewall_hint": self.phone_seen is None and t - self.started > self.FIREWALL_HINT_AFTER,
+                "firewall_hint": self.phone_seen is None and t - self.pc_since > self.FIREWALL_HINT_AFTER,
                 "private": _private(self.ip), "stopped_reason": self.stopped_reason, "closing": self.closing and self.on,
                 "adding": self.adding, "ips": ips, "net": self.net_state(ips), "network": NET.get(self.ip),
                 "folders": self.folders(), "folder": folder, "phones": self._phones_public(),
@@ -2179,6 +2197,9 @@ class WifiReceiver:
             return not self.stop_event.is_set()
 
         try:
+            if time.time() - self.saved_at > 60:
+                for p in list(self.placers.values()):
+                    p.look_again()
             placer = self.placer_for(device)
             os.replace(part, staged)
             importclock.step("readback")
@@ -2204,7 +2225,7 @@ class WifiReceiver:
             self.received.append({"name": name, "outcome": r["outcome"], "path": r.get("path"), "size": size,
                                   "i": len(self.received), "kind": it.kind})
             self.ctl.detail = name
-        self.last_upload = time.time()
+        self.last_upload = self.saved_at = time.time()
         if r["outcome"] == "added" and self.on_stop is not None:  # (the app adds them to the library)
             ahead.add(self.lib, r["path"])
         return r

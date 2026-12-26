@@ -262,3 +262,9 @@ main.manage-tool:has(.ph-finale) > .tool-head, .tool-body:has(.ph-finale) .ph-he
 .ph-drive span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .ph-pick-tree h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
 .ph-pick-tree .row { margin: 14px 0 6px; align-items: center; }
+
+/* the switch at the foot of the page (always.js) */
+.ph-always { max-width: 960px; box-sizing: border-box; margin: 16px auto 0; padding: 14px 20px; }
+.ph-always-head { display: flex; align-items: center; gap: 6px; }
+.ph-always label { cursor: pointer; }
+.ph-always-say { margin-top: 4px; }
