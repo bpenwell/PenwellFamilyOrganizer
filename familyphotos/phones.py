@@ -34,6 +34,7 @@ import secrets
 import selectors
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -1494,6 +1495,7 @@ class WifiReceiver:
         self.last_upload = 0.0
         self.lock = threading.Lock()
         self.localsend = None  # what the LocalSend app sends to (localsend.py), once started
+        self.immich = None     # what the Immich app sends to (immich.py), once somebody picked it
         handler = type("PhoneHandler", (_PhoneHandler,), {"rx": self})
         for p in ([port] if port else [8766, 8767, 8768, 0]):
             try:
@@ -1524,6 +1526,18 @@ class WifiReceiver:
         except OSError:
             pass  # the phone page still works
         return self
+
+    def use_immich(self) -> None:
+        """Somebody picked the Immich app on the import page: receive from it too, beside LocalSend."""
+        from .immich import Immich
+
+        with self.lock:
+            if self.immich is None and self.on and not self.closing:
+                try:
+                    self.immich = Immich(self).start()
+                except (OSError, sqlite3.Error) as e:
+                    diag.record("Import with Immich", e)
+                    raise CantImport("Hand-Down Drive couldn't open a connection for Immich. Use LocalSend, or restart the app and try again.") from None
 
     def hello(self, device: str) -> None:
         """A phone reached this computer (its page, or LocalSend)."""
@@ -1557,6 +1571,8 @@ class WifiReceiver:
             pass
         if self.localsend is not None:
             self.localsend.stop()
+        if self.immich is not None:
+            self.immich.stop()
         self.finishing.wait(5)  # (whatever still waits there gives up at once)
         clean_staging(self.staging)  # half-sent files: the phone still has them
         with self.lock:  # the finished line in Activity: how many came in all together
@@ -1658,7 +1674,7 @@ class WifiReceiver:
         if busy:
             return False  # IDLE_STOP ends it if that phone never comes back
         # LocalSend says "finished" after every batch, and the next one may be being picked: only the phone page's Done is one
-        if phones and all(p["phase"] == "finished" and not p["session"].startswith("localsend-") for p in phones):
+        if phones and all(p["phase"] == "finished" and not p["session"].startswith(("localsend-", "immich-")) for p in phones):
             return True
         last = max([self.phone_seen, self.last_upload] + [p["since"] for p in phones])
         return t - last > self.BACKGROUND_IDLE
@@ -1771,9 +1787,13 @@ class WifiReceiver:
             k = 2 if all(b[2] for b in batches) else 0  # no sizes known: count files
             unit = "bytes" if k else "files"
             total = sum(b[k] for b in batches)
+            open_end = any(p.get("open") for p in sending)
             done = sum(max(b[k + 1], round(b[k] * p.get("_part", 0.0))) for b, p in zip(batches, sending))
             quiet = all(silent[p["session"]] > self.PHONE_STALE for p in sending)
             note = f"{who} went quiet, unlock it to carry on" if quiet else f"{min(files, sent + sum(here[p['session']] for p in sending) + 1):,} of {files:,}"
+            if open_end:
+                unit, done, total = "files", 0, 0
+                note = note if quiet else f"{sent:,} so far"
         elif busy:
             phases = {p["phase"] for p in busy}
             note = ("waiting for an answer on the phone (originals or copies)" if "held" in phases else
@@ -1876,6 +1896,7 @@ class WifiReceiver:
                 cur["again"] = dict(again)
             if "label" in data:
                 cur["label"] = str(data.get("label") or "")[:80]
+            cur["open"] = bool(data.get("open"))  # nobody knows how many are coming (Immich)
             cur["at"] = t
             if cur["_b"] is None:  # what it starts with (half-sent files carry on) wasn't sent just now
                 cur["_b"], cur["_t"] = cur.get("bytes_sent", 0), t
@@ -1911,7 +1932,7 @@ class WifiReceiver:
             files, done, size, sent = self._batch(p)
             out.append({k: p.get(k, 0) for k in self.NUMS} | {
                 "session": p["session"], "device": p["device"], "phase": p["phase"], "label": p.get("label", ""), "again": p.get("again", {}),
-                "for_s": round(t - p["since"]), "quiet_s": round(p["_quiet"]), "secs_left": p["_secs"],
+                "open": p.get("open", False), "for_s": round(t - p["since"]), "quiet_s": round(p["_quiet"]), "secs_left": p["_secs"],
                 "rate": round(p.get("rate", 0)), "pct": round(p.get("_part", 0.0) * 100, 1),
                 "batch_total": files, "batch_done": done, "batch_bytes": size, "batch_bytes_sent": sent,
                 "stale": p["phase"] in ("sending", "checking") and p["_quiet"] > self.PHONE_STALE})
@@ -1962,6 +1983,7 @@ class WifiReceiver:
                 "folders": self.folders(), "folder": folder, "phones": self._phones_public(),
                 "in_library": self.in_library, "scanning": self.scanning_now, "batch_waits": self.batch_waits, "settling": self.settling.status(), "trouble": self.trouble,
                 "localsend": self.localsend.status() if self.localsend else None,
+                "immich": self.immich.status() if self.immich and self.on else None,
                 "timing": importclock.words(importclock.find(self.timed)),
                 "idle_minutes_left": max(0, round((self.IDLE_STOP - (t - self.last_phone)) / 60))}
 
