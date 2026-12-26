@@ -228,7 +228,9 @@ def test_macs_never_hold_back_a_release_and_get_only_what_was_tested():
     assert 'part: ["1/2", "2/2"]' in jobs["mac_tests"]
     assert "grep -qv '^cancelled after 0 steps: '" in jobs["mac_again"]  # a test that failed isn't tried until it passes
     assert "!cancelled()" in jobs["mac_again"]   # a run replaced by a newer one doesn't start one more
-    assert '"v$version"' in _jobs(build)["version"]   # a change to the website only starts no Mac
+    version = _jobs(build)["version"]
+    assert '"$macs" -ge 2' in version and '"$busy" -gt 0' in version   # a change to the website only starts no Mac
+    assert "import familyphotos" not in version   # next_release.py has just rewritten that file: an import can give the version before
 
 
 @pytest.mark.parametrize("system, machine, want", [
