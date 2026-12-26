@@ -331,7 +331,7 @@ class Library:
                     c.execute("ALTER TABLE photos ADD COLUMN sha1 TEXT")
                     c.commit()
                 c.execute("CREATE INDEX IF NOT EXISTS ix_photos_sha1 ON photos(sha1)")
-                if not {"faces", "face_scans"} <= have:  # catalogs made before faces
+                if not {"faces", "face_scans", "person_refs"} <= have:  # catalogs made before faces, or before shared pictures of people
                     from .faces import ensure_schema
 
                     ensure_schema(c)

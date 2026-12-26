@@ -130,7 +130,15 @@ CREATE TABLE IF NOT EXISTS face_scans (
     source TEXT,                        -- original | preview | none
     scanned_at TEXT
 );
+CREATE TABLE IF NOT EXISTS person_refs ( -- pictures of somebody a relative shared (sharefile.py): a face to go by, in no photo here
+    id INTEGER PRIMARY KEY,
+    person TEXT NOT NULL,
+    embedding BLOB NOT NULL,
+    picture BLOB,
+    run TEXT NOT NULL                   -- the merge run it came with, which undo takes out again
+);
 """
+OWN_ENOUGH = 5  # with this many faces named by hand here, somebody's shared pictures aren't used: what was named here is the better guide
 
 
 def ensure_schema(c) -> None:
@@ -396,7 +404,31 @@ def _person_refs(lib: Library) -> dict[str, "np.ndarray"]:
             step = len(lst) / MAX_REFS
             lst = [lst[int(i * step)] for i in range(MAX_REFS)]
         out[name] = _matrix(lst)
+    spell = {n.lower(): n for n in out}
+    extra: dict[str, list] = {}
+    for r in lib.conn().execute("SELECT person, embedding FROM person_refs ORDER BY id"):
+        name = spell.get(r["person"].lower(), r["person"])
+        if name not in out or len(out[name]) < OWN_ENOUGH:
+            extra.setdefault(name, []).append(r)
+    for name, lst in extra.items():
+        X = _matrix(lst[:MAX_REFS])
+        out[name] = np.vstack([out[name], X]) if name in out else X
     return _trusted(lib, out)
+
+
+def add_ref(c, person: str, embedding, picture: bytes | None, run: str) -> bool:
+    """A shared picture of somebody. False when it's there already."""
+    data = embedding if isinstance(embedding, bytes) else np.asarray(embedding, dtype=np.float32).tobytes()
+    if c.execute("SELECT 1 FROM person_refs WHERE person=? COLLATE NOCASE AND embedding=?", (person, data)).fetchone():
+        return False
+    c.execute("INSERT INTO person_refs(person, embedding, picture, run) VALUES (?,?,?,?)", (person, data, picture, run))
+    return True
+
+
+def known_well(lib: Library) -> set[str]:
+    """Lower-case names of the people with enough faces named by hand here to go by."""
+    return {r[0].lower() for r in lib.conn().execute(
+        "SELECT person FROM faces WHERE person_source='user' AND status='ok' AND embedding IS NOT NULL GROUP BY person COLLATE NOCASE HAVING COUNT(*)>=?", (OWN_ENOUGH,))}
 
 
 def _closest(sims: "np.ndarray") -> "np.ndarray":
@@ -1507,6 +1539,7 @@ def rename_person(lib: Library, old: str, new: str) -> None:
     c = lib.conn()
     _edited(lib)
     c.execute("UPDATE faces SET person=? WHERE person=? COLLATE NOCASE", (new, old))
+    c.execute("UPDATE person_refs SET person=? WHERE person=? COLLATE NOCASE", (new, old))
     for r in c.execute("SELECT id, rejected FROM faces WHERE rejected IS NOT NULL").fetchall():
         parts = [new if x.lower() == old.lower() else x for x in r["rejected"].split("\n") if x]
         c.execute("UPDATE faces SET rejected=? WHERE id=?", ("\n".join(dict.fromkeys(parts)), r["id"]))
@@ -1527,7 +1560,7 @@ def answer(lib: Library, yes: bool) -> None:
 
 def has_data(lib: Library) -> bool:
     c = lib.conn()
-    return any(c.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in ("faces", "face_scans"))
+    return any(c.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in ("faces", "face_scans", "person_refs"))
 
 
 def delete_all(lib: Library) -> dict:
@@ -1550,9 +1583,10 @@ def delete_all(lib: Library) -> dict:
         gone = c.execute("DELETE FROM photo_tags WHERE source='face'").rowcount
         c.execute("DELETE FROM faces")
         c.execute("DELETE FROM face_scans")
+        c.execute("DELETE FROM person_refs")
         have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if "merge_undo" in have:  # what a merge noted about faces, to take them back
-            c.execute("DELETE FROM merge_undo WHERE op IN ('face','new_face','scan')")
+            c.execute("DELETE FROM merge_undo WHERE op IN ('face','new_face','scan','refs')")
         if "merge_differs" in have:
             c.execute("DELETE FROM merge_differs WHERE kind='face'")
         c.executemany("INSERT OR REPLACE INTO meta(key, value) VALUES (?,?)",
