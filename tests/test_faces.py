@@ -241,7 +241,11 @@ def test_real_models_load():
     assert eng.analyze(Image.new("RGB", (640, 480), (120, 120, 120))) == []
 
 
-def test_face_finding_keeps_opencv_under_the_processor_limit(lib, monkeypatch):
+def test_opencv_keeps_its_threads_while_tasks_use_it(lib, monkeypatch):
+    """Another number of threads throws away the ones a task is using: the app then ended without a word (on Linux)."""
+    import re
+    from pathlib import Path
+
     from familyphotos import jobs
 
     calls = []
@@ -254,11 +258,13 @@ def test_face_finding_keeps_opencv_under_the_processor_limit(lib, monkeypatch):
     monkeypatch.setattr(faces, "cv2", FakeCv2)
     monkeypatch.setattr(jobs, "CPUS", 8)
     monkeypatch.setattr(jobs, "_limit", 25)
+    faces._share_opencv()
+    assert calls == [2], "8 threads at 25% is 2 threads"
     run_faces(lib)
-    assert calls and calls[0] == 2, "8 threads at 25% is 2 threads for the detector"
-    assert not any(getattr(f, "_faces", False) for f in jobs._listeners), "the live listener is removed afterwards"
-    jobs._limit = None
-
+    jobs.set_cpu_limit(50)
+    assert calls == [2]
+    places = [p.name for p in Path(faces.__file__).parent.glob("*.py") for _ in re.findall(r"setNumThreads\(", p.read_text(encoding="utf-8"))]
+    assert places == ["faces.py"], "only _share_opencv may say it, before anything uses OpenCV"
 
 
 def test_family_edits_dont_wait_for_face_finding(lib):

@@ -558,50 +558,44 @@ class PrintedJob:
             if not download_models(said, self.stop):
                 return self._stopped()
             self.message = self.ctl.note = ""
-        cap = faces._cap_opencv_threads()
-        jobs._listeners.append(cap)
-        try:
-            eng = (self.engine_factory or engine)()
-            self._those_asked_for(c, eng)
-            self.state = "reading"
-            tried: set[int] = set()
+        eng = (self.engine_factory or engine)()
+        self._those_asked_for(c, eng)
+        self.state = "reading"
+        tried: set[int] = set()
 
-            def left(kind):
-                return [r for r in c.execute(f"SELECT {ROW}{TODO} ORDER BY p.folder, p.filename", (kind,)).fetchall() if r["id"] not in tried]
+        def left(kind):
+            return [r for r in c.execute(f"SELECT {ROW}{TODO} ORDER BY p.folder, p.filename", (kind,)).fetchall() if r["id"] not in tried]
 
-            looked = {"photos": 0, "videos": 0}
-            while not self.only:  # photos that came in meanwhile are looked at too
+        looked = {"photos": 0, "videos": 0}
+        while not self.only:  # photos that came in meanwhile are looked at too
+            if not self._go_on(c, eng):
+                return self._stopped()
+            todo = left("photo")
+            if not todo:
+                videos = left("video") if can_read_videos() else []
+                if not videos:
+                    if self.asked:
+                        continue
+                    break
+                self._now_for("videos", looked["videos"], looked["videos"] + len(videos))
+                tried.add(videos[0]["id"])
+                if self._look_through(c, eng, videos[0]) is None:
+                    return self._stopped()
+                looked["videos"] = self.done = self.done + 1
+                self.ctl.progress(self.done, self.total)
+                continue
+            self._now_for("photos", looked["photos"], looked["photos"])
+            tried |= {r["id"] for r in todo}
+            self.total += len(todo)
+            for r, img in jobs.prefetch(self._open, todo, self.ctl, workers=2, ahead=4):
                 if not self._go_on(c, eng):
                     return self._stopped()
-                todo = left("photo")
-                if not todo:
-                    videos = left("video") if can_read_videos() else []
-                    if not videos:
-                        if self.asked:
-                            continue
-                        break
-                    self._now_for("videos", looked["videos"], looked["videos"] + len(videos))
-                    tried.add(videos[0]["id"])
-                    if self._look_through(c, eng, videos[0]) is None:
-                        return self._stopped()
-                    looked["videos"] = self.done = self.done + 1
-                    self.ctl.progress(self.done, self.total)
-                    continue
-                self._now_for("photos", looked["photos"], looked["photos"])
-                tried |= {r["id"] for r in todo}
-                self.total += len(todo)
-                for r, img in jobs.prefetch(self._open, todo, self.ctl, workers=2, ahead=4):
-                    if not self._go_on(c, eng):
-                        return self._stopped()
-                    if img is not None:
-                        self._look(c, eng, r, img)
-                    looked["photos"] = self.done = self.done + 1
-                    self.ctl.progress(self.done, self.total)
-                if self.stop.is_set():
-                    return self._stopped()
-        finally:
-            if cap in jobs._listeners:  # (the face finder clears these too)
-                jobs._listeners.remove(cap)
+                if img is not None:
+                    self._look(c, eng, r, img)
+                looked["photos"] = self.done = self.done + 1
+                self.ctl.progress(self.done, self.total)
+            if self.stop.is_set():
+                return self._stopped()
         if self.stop.is_set():
             return self._stopped()
         if not self.only:
