@@ -4062,6 +4062,12 @@ function stuckLine(stuck) {
 function dupCard(g, keepMap, onPick, reload, fresh) {
   const card = h('div', { class: 'panel dup' + (DUP.picked.has(g.key) ? ' picked' : ''), 'data-key': g.key });
   const maxPx = Math.max(...g.items.map(mp));
+  // it was saved as "Not duplicates": off the page, and counted in the line that brings such sets back
+  const hideForGood = () => {
+    if (DUP.data) { DUP.data.groups = DUP.data.groups.filter((y) => y.key !== g.key); DUP.data.kept_all += 1; DUP.data.kept_keys[g.tier].push(g.key); }
+    const v = card.closest('.tool-body');
+    if (v && v._skip) v._skip(g.key); else card.remove();
+  };
   const render = () => {
     const keep = keepMap[g.key];
     const others = dupExtras(g, keep);
@@ -4088,13 +4094,14 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
           const r = await guard(() => api('/api/tags', { ids: others, date_from: keep }));
           if (r) { for (const x of g.items) if (x.id !== keep) { x.taken_at = kept.taken_at; x.date_source = 'user'; } g.dates_differ = false; render(); toast('They all have the same date now.'); }
         } }, 'Use the kept photo\'s date for all') : null,
+        g.kind === 'exact' || g.items.some((x) => x.part_of) ? null : h('button', { title: 'Not duplicates, but they belong together? Give them all the same tags, date, event or story.', onclick: () => tagTogether(g, {
+          hide: hideForGood, stay: fresh, back: () => { DUP.skipped.delete(g.key); return fresh(); },
+        }) }, `Tag ${g.items.length === 2 ? 'both' : `all ${g.items.length}`}`),
         h('button', { class: 'link', title: 'Hide it for now. It comes back the next time you open Duplicates.', onclick: () => {
           const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove();
         } }, 'Later'),
         h('button', { class: 'link', title: 'They are different photos. Hide this set for good.', onclick: async () => {
-          const x = await guard(() => api('/api/duplicates/keep-all', { keys: [g.key] }));
-          if (x && DUP.data) { DUP.data.groups = DUP.data.groups.filter((y) => y.key !== g.key); DUP.data.kept_all += 1; DUP.data.kept_keys[g.tier].push(g.key); }
-          if (x) { const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove(); toast('Kept all of them. This set won\'t show up again.'); }
+          if (await guard(() => api('/api/duplicates/keep-all', { keys: [g.key] }))) { hideForGood(); toast('Kept all of them. This set won\'t show up again.'); }
         } }, 'Not duplicates'),
         g.items.some((x) => x.part_of) ? null : h('button', { class: 'danger subtle', title: 'For photos you don\'t want at all, such as memes.',
           onclick: () => deleteFlow([{ ids: g.items.map((x) => x.id), keep_id: null }], reload, { intro: `All ${g.items.length} photos in this set go. None of them is kept.` }) }, `Archive or delete all ${g.items.length}`),
