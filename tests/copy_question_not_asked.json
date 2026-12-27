@@ -61,6 +61,8 @@
  ],
  "Changes what the app knows, never a family file (a date it changes moves an older file only after an answer: copycheck.hold)": [
   "/api/tags",
+  "/api/together",
+  "/api/together/undo",
   "/api/thumbnails/dates",
   "/api/merge/start",
   "/api/merge/settle",
