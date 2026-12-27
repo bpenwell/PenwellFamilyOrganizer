@@ -1930,7 +1930,7 @@ def _keep_receiving() -> None:
 def always_status(lib: Library) -> dict:
     rx = STATE.wifi
     on = always.on(lib)
-    listening = bool(on and rx and rx.on and rx.always and rx.immich and rx.lib.lib_dir == lib.lib_dir and rx.net_state() == "ok")
+    listening = bool(on and rx and rx.on and rx.always and rx.immich and not rx.immich.deaf() and rx.lib.lib_dir == lib.lib_dir and rx.net_state() == "ok")
     return {"on": on, "listening": listening, "trouble": always.trouble if on and not listening else ""}
 
 
