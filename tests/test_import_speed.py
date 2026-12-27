@@ -187,17 +187,12 @@ def test_time_is_shared_out_when_each_connection_waits_for_its_own_file(monkeypa
     assert r["share"] == {"wait": 13.0, "readback": 2.0, "gap": 1.0} and r["secs"] == 16.0 and r["at_once"] == 2
 
 
-def test_the_words_name_one_thing_or_none():
+def test_the_finish_screen_gets_the_pieces_of_its_bar():
     rec = {"id": "a", "at": 0, "files": 999, "bytes": 3_500_000_000, "at_once": 2, "secs": 200.0, "best": 40e6, "pauses": 0,
-           "share": {"wait": 140.0, "readback": 40.0, "settle": 20.0}, "after": {"reading": 90.0}}
-    w = importclock.words(rec)
-    assert w["line"] == "Saved in 3 minutes. Most of that was photos coming in over the Wi-Fi." and w["most"] == "wifi"
-    assert sum(r["part"] for r in w["rows"]) == 100 and [r["secs"] for r in w["after"]] == [90]
-    w = importclock.words({**rec, "share": {"gap": 90.0, "wait": 60.0, "readback": 50.0}})
-    assert w["line"].endswith("The biggest part was waiting for the phone to hand over the next photo.")
-    w = importclock.words({**rec, "share": {"gap": 70.0, "wait": 66.0, "readback": 64.0}})
-    assert w["line"].endswith("No single thing held it up.")
-    assert importclock.words(None) is None
+           "share": {"wait": 140.0, "readback": 40.0, "settle": 15.0, "gap": 5.0}, "after": {"reading": 90.0}}
+    assert importclock.words(rec) == {"secs": 200, "parts": [{"who": "wifi", "label": "Wi-Fi", "secs": 140}, {"who": "drive", "label": "Drive", "secs": 55}]}
+    assert {k for _, _, keys in importclock.PARTS for k in keys} == {*importclock.LANE, *importclock.DESK, "gap", "other"} - {"held", "tail"}  # nothing left out
+    assert importclock.words({**rec, "secs": 40.0}) is importclock.words(None) is None  # a quick one needs no graph
 
 
 def test_the_last_ones_are_kept_without_names(setup):  # noqa: F811
@@ -221,7 +216,7 @@ def test_a_real_batch_is_timed(wifi, tmp_path):  # noqa: F811
     r = importclock.find(rx.timed)
     assert r["bytes"] == sum(os.path.getsize(p) for p in app.files.values()) and r["at_once"] == 1
     assert "IMG_" not in importclock.report_lines()[0] and "iPhone" not in importclock.report_lines()[0]
-    assert rx.status()["timing"] is None or rx.status()["timing"]["line"]
+    assert rx.status()["timing"] is None  # over in a moment
     assert importclock.current() is None
 
 

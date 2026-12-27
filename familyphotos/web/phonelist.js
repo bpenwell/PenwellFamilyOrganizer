@@ -12,12 +12,12 @@ function phWhy(device, w) {
   const p = phOf(w, device), who = device || 'Your phone';
   if (p && p.why === 'away') {
     const net = phNetName(w);
-    return { title: `${who} seems to be on mobile data`, text: `Connect it to the same Wi-Fi as this computer${net ? ` (${net})` : ''}. Then open Immich again.`,
-      tip: 'It was on this Wi-Fi a moment ago, and doesn\'t answer here any more. If you see 5G or LTE at the top of its screen, it isn\'t on Wi-Fi. A phone that is off or out of the house looks the same from here.' };
+    return { title: `${who} seems to be on mobile data`, text: `Put it back on ${net || 'the same Wi-Fi as this computer'}, then open Immich.`,
+      tip: 'It was on this Wi-Fi a moment ago and doesn\'t answer any more. 5G or LTE at the top of its screen means it isn\'t on Wi-Fi.' };
   }
   if (p && p.why === 'icloud') {
-    return { title: `${who} seems to be waiting for photos kept in iCloud`, text: 'Only a few photos come in every five minutes. Free up space on the phone, and keep it on Wi-Fi with Immich open.',
-      tip: 'With "Optimize iPhone Storage" on, older photos are only in iCloud, and the phone downloads each one before it sends it. If that doesn\'t work, it tries the next one after five minutes.' };
+    return { title: `${who} seems to be waiting for photos kept in iCloud`, text: 'Free up space on the phone and keep Immich open.',
+      tip: 'Older photos can be only in iCloud. The phone downloads each one before it sends it.' };
   }
   return null;
 }
@@ -28,7 +28,7 @@ function phSignIn() {
   const say = (label) => { const v = h('code', { class: 'ph-type' }, '\u00a0'); return [h('div', { class: 'small muted' }, label), v]; };
   const url = say('Server Endpoint URL'), email = say('Email'), pass = say('Password');
   const name = h('input', { type: 'text', class: 'ph-whose', maxlength: 40, placeholder: 'For example, Mom', autocomplete: 'off', spellcheck: 'false' });
-  const whose = h('label', { class: 'ph-whose-row' }, h('span', {}, 'Whose phone is this?'), name);
+  const whose = h('label', { class: 'ph-whose-row' }, h('span', {}, 'Whose phone?'), name);
   const qr = h('img', { class: 'ph-in-qr', alt: 'QR code to open this sign-in on the phone', width: 132, height: 132 });
   const save = async () => {
     clearTimeout(timer);
@@ -40,8 +40,8 @@ function phSignIn() {
   name.oninput = () => { clearTimeout(timer); timer = setTimeout(save, 500); };
   name.onchange = save;
   name.onkeydown = (e) => { if (e.key === 'Enter') { e.stopPropagation(); save(); } };
-  const el = h('div', { class: 'ph-sign-in' }, whose, h('b', { class: 'ph-type-head' }, 'Type these into Immich'), url, email, pass,
-    h('div', { class: 'ph-in-code' }, qr, h('div', { class: 'small muted' }, 'Or point the phone\'s camera at this code, to copy them there instead of typing.')));
+  const el = h('div', { class: 'ph-sign-in' }, whose, h('b', { class: 'ph-type-head' }, 'Sign in to Immich'), url, email, pass,
+    h('div', { class: 'ph-in-code' }, qr, h('div', { class: 'small muted' }, 'Or scan to copy them')));
   return { el, name, draw(im, one) {
     const x = one || im;
     if (!x.password) return;
@@ -61,7 +61,7 @@ function phAddPhone(again) {
   const status = h('div', { class: 'ph-wifi-status', role: 'status' }, phWaiting());
   let open = true, known = null;
   const close = modal(again ? `Sign in ${again.name} again` : 'Add another phone',
-    h('div', { class: 'ph-add' }, h('p', { class: 'muted' }, again ? 'The phone that used this sign-in before is signed out once this one is in.' : 'Every phone gets a sign-in of its own, so the photos stay apart.'), form.el, status),
+    h('div', { class: 'ph-add' }, h('p', { class: 'muted' }, again ? 'The phone that used this sign-in before is signed out once this one is in.' : 'Every phone gets its own sign-in.'), form.el, status),
     (done) => [h('button', { onclick: done }, 'Close')], 'click-only', () => { open = false; });
   const look = async () => {
     if (!open) return;
@@ -74,7 +74,7 @@ function phAddPhone(again) {
       const come = again ? (one && !one.password ? one : null) : known && list.find((p) => !known.includes(p.id));
       if (come && form.el.isConnected) {
         put(form.el);
-        put(status, h('div', { class: 'ph-connected' }, h('span', {}, h('b', {}, `✓ ${come.name} is signed in.`), ' Choose your albums in Immich and turn on Enable Backup.')));
+        put(status, h('div', { class: 'ph-connected' }, h('span', {}, h('b', {}, `✓ ${come.name} is signed in.`), ' Choose albums in Immich and turn on Enable Backup.')));
         return;
       }
       known = known || list.map((p) => p.id);
@@ -88,7 +88,7 @@ function phAddPhone(again) {
 
 function phNamePhone(p, redraw) {
   const name = h('input', { type: 'text', class: 'ph-whose', maxlength: 40, value: p.named ? p.name : '', placeholder: 'For example, Mom', autocomplete: 'off' });
-  modal('Whose phone is this?', h('div', {}, name, h('p', { class: 'small muted' }, 'New photos from it get this name as a tag, so you can search for them.')),
+  modal('Whose phone is this?', h('div', {}, name, h('p', { class: 'small muted' }, 'New photos from it get this name as a tag.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async () => {
       if (!name.value.trim()) return;
       const w = await guard(() => api('/api/phones/wifi/immich/name', { id: p.id, name: name.value }));
@@ -110,10 +110,10 @@ function phPhoneList(host, w, redraw) {
   const key = JSON.stringify(list.map((p) => [p.id, p.name, p.named, phState(p), p.sent]));
   if (host.dataset.key === key) return;
   host.dataset.key = key;
-  put(host, h('b', { class: 'ph-type-head' }, list.length > 1 ? 'Phones signed in here' : 'Signed in here'),
+  put(host, h('b', { class: 'ph-type-head' }, list.length > 1 ? 'Your phones' : 'Your phone'),
     h('ul', { class: 'ph-phones' }, list.map((p) => h('li', { 'data-state': p.why || p.state },
       h('div', { class: 'ph-phone-row' }, h('b', {}, p.name), h('span', { class: 'small muted ph-phone-state' }, `${phState(p)}${p.sent ? ` · ${plural(p.sent, 'photo')} saved` : ''}`)),
-      h('div', { class: 'ph-phone-do small' }, h('button', { class: 'link', onclick: () => phNamePhone(p, redraw) }, p.named ? 'Rename' : 'Whose phone is this?'),
+      h('div', { class: 'ph-phone-do small' }, h('button', { class: 'link', onclick: () => phNamePhone(p, redraw) }, p.named ? 'Rename' : 'Name it'),
         h('button', { class: 'link', onclick: () => phAddPhone(p) }, 'Sign in again'), h('button', { class: 'link', onclick: () => phRemovePhone(p, redraw) }, 'Remove'))))),
     h('button', { class: 'ph-add-phone', onclick: () => phAddPhone() }, 'Add another phone'));
 }

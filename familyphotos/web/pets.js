@@ -62,7 +62,7 @@ function petStatus(v, r) {
     return box;
   }
   return put(box,
-    !sm.photos_checked ? h('div', {}, 'The app can look for the dogs and cats in your photos, so you can put a name to each one. ',
+    !sm.photos_checked ? h('div', {}, 'The app can look for the dogs and cats in your photos, so you can name them. ',
       infoTip('This happens on this computer. Your photos are never uploaded or changed. After the first time, new photos are checked by themselves.'))
       : h('div', {}, sm.pets ? `${petWord(sm.pets)} of dogs and cats: ${sm.named.toLocaleString()} named by you, ${sm.auto.toLocaleString()} recognized by the app` : `No dogs or cats found in ${plural(sm.photos_checked, 'photo')}.`),
     !r.support.models_ready && sm.photos_to_check ? h('div', { class: 'small muted' }, `The first time, it downloads a free pet finder (${r.support.download_mb} MB).`) : null,
@@ -208,7 +208,7 @@ async function renderPets(v) {
     r.pets.length ? [h('h2', {}, 'Your pets'), h('div', { class: 'panel people-list' }, h('table', { class: 'list' },
       h('tr', {}, ['', 'Name', 'Photos', 'Pictures', ''].map((x) => h('th', {}, x))), r.pets.map((p) => petRow(p, v))))] : null,
     r.total ? [h('h2', {}, `Name these pets (${plural(r.total, 'group')}) `,
-      infoTip('Pets of the same breed and color are hard to tell apart, so check each group before you name it. One pet can have several groups. Give them all the same name.')),
+      infoTip('Look-alike pets can be mixed up. One pet can have several groups. Give them all the same name.')),
     h('p', { class: 'muted small' }, 'Click a picture of a different pet to leave it out, then name the rest.'), box, more] : null,
     r.summary.loose ? h('div', { class: 'panel row', style: { marginTop: '12px' } }, h('span', {}, `${petWord(r.summary.loose)} without a group`),
       h('button', { onclick: () => petSorter(v, 'Pictures without a group', 'These look like no other pet the app found. Pick some and type a name.', '') }, 'Go through them…')) : null));

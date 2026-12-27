@@ -5,13 +5,13 @@ window.sameFoldersPanel = async function sameFoldersPanel(box) {
   const here = () => box.isConnected && S.tool === 'samefolders';
   const name = (p) => h('b', {}, p.split('/').pop());
   const where = (p) => h('span', { class: 'small muted same-where' }, p.replace(/\//g, ' › '));
-  const lead = 'Compare two folders, then keep their photos once. Only photos and videos that are exactly the same can go.';
+  const lead = 'Compare two folders and keep their photos once. Only exact copies can go.';
 
   const list = async () => {
     const r = await guard(() => api('/api/same-folders'));
     if (!r || !here()) return;
     if (r.job && (r.job.state === 'working' || r.job.state === 'paused' || r.job.state === 'waiting' || r.job.state === 'stopping')) { follow(); return; }
-    put(box, h('p', { class: 'org-lead' }, lead, infoTip('Both folders are read from start to end first, documents too.')),
+    put(box, h('p', { class: 'org-lead' }, lead),
       r.pairs.length ? null : h('p', { class: 'muted' }, 'No two folders hold the same photos.'),
       h('div', { class: 'same-list' }, r.pairs.map((p) => h('div', { class: 'same-pair' },
         h('div', { class: 'same-side' }, name(p.a), where(p.a), h('span', { class: 'small' }, plural(p.a_count, 'photo'))),

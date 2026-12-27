@@ -57,6 +57,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     a photo without a clear face is looked at turned too (docs/sideways-faces.md): boxes are in the photo as it is, `turns` puts a face upright; `photo_faces` gives them as shown
     naming is group-first (the family asked for it): `name_group` confirms the faces that were on screen and the rest that clearly belong, remembers the ones clicked away, and leaves the
     doubtful ones to the matching; `_trusted` keeps a wrongly confirmed face from teaching it; `_settle_groups` moves corrected faces to the right group after each check (`cluster_all` takes half a minute, so never per change)
+    somebody tagged on a photo without a face there gets "Find face" (`without_face`, `look_closer`, `add_face`; `findFace` in people.js): a closer look that only asks, or a box they draw. Such a face
+    (`faces.by_hand`) stays when faces are looked for again, and moves along when the file is cropped or turned (`file_cropped`, `file_turned`)
   * `pets.py` People › Pets (docs/pets.md): dogs and cats found (NanoDet, then YOLOX), told apart and named like faces, tag group `Pets` (source `pet`), never
     People. Off until asked for (`meta.pets_state`), models downloaded once, the job waits for every other one; the small pictures are in the table
     itself, so hiding and copies take them along; `web/pets.js` (also the pets beside an open photo: `viewerPets`). Every find gets two closer looks (`_sure`): hair, faces in a crowd
@@ -174,9 +176,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `foldernames.py` (a doubt or a range in one, "1970-1980 Farm", stays as written: `metadata.vague_date`, shown by the viewer as `date_said`) old folder names ("Fargo trip") stay on photos as tags (closest folder Events, outer ones Keywords, source `file`) when they're first sorted or come
     from another drive; `also_in` keeps the folder a photo that was here already had there (`file_changes` reason `also in`); `catch_up` once for older sorting
   * `phones.py` Import (was Import from phone, then Import photos). Another drive: `DriveSource`, folders ticked in the tree (`folderTree` in app.js, `/api/folders?path=`,
-    `/api/phones/pick`), kept as they were under `From other drives/<drive>/` until they're sorted. A phone, over the home Wi-Fi: "Whole albums" with the Immich app comes first (`immich.py`; the family asked for this), "Photos you pick" with the LocalSend app (`localsend.py`) is beside it; no cable
+    `/api/phones/pick`), kept as they were under `From other drives/<drive>/` until they're sorted. A phone, over the home Wi-Fi: "Whole albums" with the Immich app comes first (`immich.py`; the family asked for this), "Hand-picked" with the LocalSend app (`localsend.py`) is beside it; no cable
     and no shortcut (the family asked for both to go). A camera or memory card with a drive letter (`FolderSource`, DCIM) is
-    offered in one line only while it is plugged in.
+    offered in one line on Drive photos only while it is plugged in: the page for phones never offers another way in (the family asked for this). "This drive" there is Refresh.
     Every file is written into its month folder as it arrives and read back whole first (`check_saved`); sorting is only suggested. "Already here" needs the
     file on the drive (`Known.came_before`); ones deleted in the app are `removed`: left out, never called here.
     What's new (`classify`: per-phone ledger `phone_imports`, then `Known`: library incl. archived, HEICs a cable turned into JPGs (`_cable_copy`), photos deleted for good via
@@ -185,9 +187,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     .AAE together, then scans the new folders), `WifiReceiver` (second server on the LAN address, on while the page is
     open and, once a phone has connected, in the background until that phone is done: `_background_over`; `_sync_job`
     puts its progress in the job for the bottom bar; `arrived` gives the page previews of the photos that just came in).
-    Both screens show the same four steps (Connect the phone, Pick photos, Saving to the drive, Done; adding to the library isn't one: it goes on
+    Both screens show the same four steps (on the computer Connect, Pick, Save, Done; adding to the library isn't one: it goes on
     behind the finish screen and behind the next batch, `batch_waits`, so nobody waits for it between LocalSend's 999 at a time) from the
-    first moment (`phStepper` in phones.js) to the finish screen (`phFinale`, `#alldone` on the phone); `body.busy` on the phone hides all but its step.
+    first pick (`phStepper` in phones.js; the start has its own numbered list) to the finish screen (`phFinale`, `#alldone` on the phone); `body.busy` on the phone hides all but its step.
     The phone page (`PHONE_PAGE`, opened by the code) leads to LocalSend in the right store and asks `app` whether LocalSend has
     answered from this phone (a web page can't see which apps are installed, and LocalSend has no link that opens it);
     sending from the browser is a folded fallback: `check` + streamed `upload`, waits out a lost connection (`backOnline`) and only
@@ -203,6 +205,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `localsend.py` receives from the free LocalSend app (its protocol v2: announce, register, prepare-upload, upload, cancel)
     inside a `WifiReceiver`, for iPhone and Android. It sends the original files, so there is no setting to check. A phone that
     opened the phone page is let in; any other waits for `POST /api/phones/wifi/answer`. `apps` holds the phones whose LocalSend answered.
+    It shows this computer as "Hand-Down Drive - <library name>" (`name_for`) with one id for each computer (`fingerprint`), so two drives can be told apart.
     A group sent again counts each photo once (`_relisted`: in the batch that saved it, else in the newest one).
     `_report` feeds `phone_state`, so the progress card, bottom bar and finish screen are the same ones
   * `immich.py` receives from the free Immich phone app too (docs/import-with-immich.md), beside LocalSend and without its 999 limit, and the first choice on the import page: this computer answers the few
@@ -211,7 +214,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     Every phone has its own sign-in (`phonelogins.py`, `web/phonelist.js`): the password says which phone it is, is good for one phone and is kept in memory only; the keys and names are in `immich.sqlite`.
     `why` says why a phone is quiet: `away` (it stopped answering at its address) or `icloud` (a few photos every 5 minutes). A named phone's photos get its name as a tag (`filing.tag_phones`)
     The app always sends three files at a time and nothing here can change that; each waits until its photo was read back (docs/import-with-immich.md has the measurements)
-  * `always.py` Import › "Always receive from my phone" (`web/always.js`), off by default, kept per library in settings.json: `WifiReceiver.always` skips the ways an import ends by itself,
+  * `always.py` "Import new photos automatically" (`web/always.js`), a tick inside Whole albums and never with Hand-picked, off by default, kept per library in settings.json: `WifiReceiver.always` skips the ways an import ends by itself,
     `server._keep_receiving` starts it again (drive opened, import finished, other network). LocalSend stays quiet while the import page is closed (`resting`); Cancel and Stop turn it off
   * `finishing.py` what is done with a LocalSend file once it has arrived (write out, read back, place), beside the receiving:
     LocalSend has a fixed couple of files on their way and waits for each answer, so the answer comes on arrival, and the last
@@ -222,7 +225,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     others still arrive; the scan takes them (`take`) if the file is still the same. Nothing goes into the catalog from there; videos are left to the scan
   * `importclock.py` where the time of a LocalSend batch goes: every moment is given to what the import was waiting for (phone, Wi-Fi, a step at the drive),
     never thread time added up. `begin`/`step`/`end` do nothing outside an import. The last 10 in `import-times.json` (app data folder, counts and seconds
-    only), on the finish screen (`phTimes`) and in Report problem
+    only) and in Report problem; the finish screen has one bar of phone, Wi-Fi and drive, only from a minute up (`words`, `phTimes`; the family asked for no more than that)
   * `originals.py` for the browser fallback: did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)

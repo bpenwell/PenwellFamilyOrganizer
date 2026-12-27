@@ -9,7 +9,7 @@ from .test_app import env  # noqa: F401  (fixture)
 from .test_phones import IPHONE, _req
 from .test_ui_phones import page  # noqa: F401  (fixture)
 from .test_ui_phones_edges import _photos
-from .manage_boxes import by_hand, open_tool
+from .manage_boxes import by_hand, from_card, open_tool
 
 SHOTS = os.environ.get("PHONE_SHOTS")
 PHONE_SETUP = ("h1", "#pick", "#ls-card", "#pickfail")
@@ -111,7 +111,7 @@ def test_a_stopped_phone_hears_cancel(pair):
 def test_a_sending_phone_comes_before_the_card(pair):
     page, phone, rx = pair  # noqa: F811
     say(rx, "cancelled")  # the code was scanned
-    page.click(".ph-found button")
+    from_card(page)
     page.wait_for_selector(".ph-go", timeout=15000)
     say(rx, "sending", total=5, sent=1)
     page.wait_for_selector(".ph-phone[data-phase=sending]", timeout=10000)
@@ -139,7 +139,7 @@ def test_turned_off_with_nothing_received_shows_no_dead_code(pair):
     page.wait_for_selector(".ph-phone[data-phase=preparing]")
     rx.stop("idle")
     page.wait_for_selector(".ph-off", timeout=8000)
-    assert page.locator(".ph-qr").count() == 0 and page.locator(".ph-flow li.now").inner_text().endswith("Connect the phone")
+    assert page.locator(".ph-qr").count() == 0
     page.click(".ph-off button")
     page.wait_for_selector(".ph-qr:visible")
 

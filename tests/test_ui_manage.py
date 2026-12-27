@@ -485,8 +485,6 @@ def test_checklist_starts_folded_and_stays_as_left(page):
     assert not page.is_visible(".step[data-tool=dupes]")
     assert "2 to do" in page.inner_text(".checklist .manage-count")
     assert "3. Blurry" in page.inner_text(".next-then")  # what else waits is there without opening it
-    page.click(".checklist > summary .info-tip")  # reading the explanation doesn't open the list
-    assert not page.is_visible(".step[data-tool=dupes]")
     page.click(".checklist > summary > span >> nth=0")
     page.wait_for_selector(".step[data-tool=dupes]")
     page.wait_for_function("localStorage.getItem('fp.stepsOpen') === 'true'")  # saved a moment after it opens

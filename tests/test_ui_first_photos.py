@@ -185,7 +185,7 @@ def test_help_and_report_a_problem(web, tmp_path, monkeypatch):
     assert diag.SUPPORT_EMAIL in pg.inner_text(".help-dialog")
     assert pg.locator(".help-item summary").all_inner_texts()[:2] == ["Bring in photos from my phone", "Make room on my phone"]
     pg.click(".help-item summary >> nth=1")
-    assert pg.locator(".help-item .clear-steps li").count() == 5 and not pg.locator(".help-item .clear-steps button").count()
+    assert pg.locator(".help-item .clear-steps li").count() == 6 and not pg.locator(".help-item .clear-steps button").count()
     shot(pg, "help")
     pg.click(".help-dialog .actions button")
     pg.click(".drive button:text-is('Open')")
