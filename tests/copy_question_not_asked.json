@@ -68,6 +68,7 @@
   "/api/datefix/forget"
  ],
  "Changes what the app knows, never a family file": [
+  "/api/progress/enough",
   "/api/blurry/ok",
   "/api/thumbnails/keep",
   "/api/claude/cleanup",
