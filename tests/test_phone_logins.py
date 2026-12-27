@@ -199,7 +199,7 @@ def test_a_phone_that_never_answers_is_not_called_away(wifi, monkeypatch):  # no
 
 
 def test_knocking():
-    assert phonelogins.answers("127.0.0.1", 2)  # nothing listens there, and it says so
+    assert phonelogins.answers("127.0.0.1")  # nothing listens there, and it says so (Windows needs two seconds for that)
 
 
 def test_a_few_photos_every_five_minutes_is_icloud(rx, tmp_path):
