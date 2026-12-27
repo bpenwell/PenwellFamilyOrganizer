@@ -1,4 +1,6 @@
 """Faces in photos that lie on their side: found, shown and named like the others, also in photos checked before."""
+import re
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -198,8 +200,16 @@ def test_a_photo_turned_by_another_program_keeps_the_name(lib):  # noqa: F811
 def test_a_catalog_from_before_gets_the_new_columns(lib):  # noqa: F811
     run_faces(lib)
     c = lib.conn()
-    c.execute("ALTER TABLE faces DROP COLUMN turns")
-    c.execute("ALTER TABLE face_scans DROP COLUMN turned")
+    old = {}
+    for table, new in (("faces", "turns"), ("face_scans", "turned")):  # as the version before wrote them, comments and all
+        sql = c.execute("SELECT sql FROM sqlite_master WHERE name=?", (table,)).fetchone()[0]
+        old[table] = re.sub(rf",([^\n]*)\n *{new} INTEGER[^\n]*", r"\1", sql)
+        assert new not in old[table].split() and old[table].count("\n") == sql.count("\n") - 1
+        c.execute(f"DROP TABLE {table}")
+        c.execute(old[table])
+    assert "turns" not in {r[1] for r in c.execute("PRAGMA table_info(faces)")}
+    c.execute("INSERT INTO faces(photo_id, x, y, w, h) SELECT id, 0, 0, 1, 1 FROM photos WHERE path=?", (PHOTO,))
+    c.execute("INSERT INTO face_scans(photo_id, faces) SELECT id, 1 FROM photos WHERE path=?", (PHOTO,))
     c.commit()
     lib.close()
     again = Library(lib.drive_root, lib.lib_dir)
