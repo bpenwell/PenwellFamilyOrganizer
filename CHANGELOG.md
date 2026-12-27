@@ -9,6 +9,10 @@ Fixed: on Windows, the app could suddenly close by itself while it read the date
 - It could happen on any page, often soon after you opened a drive.
 - You don't need to do anything. Reading the dates goes on by itself after the update.
 
+Fixed: "Always receive from my phone" could disappear for a few seconds right after you ticked it.
+
+A name box you opened beside a photo stays open while the last name is being saved.
+
 ## 2.68.2 — 2026-12-27
 
 If the app ever closes by itself, it now keeps a note of what it was doing, so we can find out why.
