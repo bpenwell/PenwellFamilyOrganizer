@@ -222,6 +222,14 @@ html:not(.on-sale) .when-sale, html.on-sale .when-wait { display: none !importan
   .guide td::before { content: attr(data-l) ": "; font-weight: 700; }
 }
 
+/* the blog: its list, and the picture at the top of a post */
+.guide figure img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.guide .posts { list-style: none; padding: 0; margin: 34px 0 0; }
+.guide .posts li { margin: 0 0 44px; }
+.guide .posts img { display: block; width: 100%; height: auto; border-radius: 6px; }
+.guide .posts h2 { margin: 18px 0 6px; }
+.guide .posts p { margin: 0 0 6px; }
+
 /* the waitlist box: which computer or phone */
 fieldset { border: 0; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 legend { font: 600 16px var(--body); margin-bottom: 4px; padding: 0; }

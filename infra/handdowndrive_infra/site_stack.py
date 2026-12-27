@@ -46,7 +46,9 @@ LOCAL_ONLY_PAGES = ["mock-checkout.html", "dev-inbox.html"]
 GUIDES = ["guide-phone-photos-to-pc-without-cable.html",
           "guide-parents-photos.html", "guide-label-scanned-photos.html", "guide-copy-photos-with-names.html",
           "guide-picasa-alternative-windows.html"]
-PUBLIC_PAGES = ["", *GUIDES, "contact.html", "privacy.html", "terms.html", "refunds.html"]
+# the blog's list, then its posts (website/tools/make_blog.py writes the pages)
+BLOG = ["blog.html", *(f"blog-{p['slug']}.html" for p in json.loads((WEBSITE / "blog" / "posts.json").read_text("utf-8")))]
+PUBLIC_PAGES = ["", *GUIDES, *BLOG, "contact.html", "privacy.html", "terms.html", "refunds.html"]
 # CloudFront waits up to 60 s for the function (its most without a quota raise); the function gets a little more
 ORIGIN_READ_TIMEOUT = 60
 API_TIMEOUT = 70
