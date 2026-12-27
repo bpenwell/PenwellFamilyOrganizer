@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open your gift – Hand-Down Drive</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#fffaf0">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Hand-Down Drive</a>
+<nav><a class="keep" href="/#prices">Prices</a><a href="account">Your keys</a></nav></div></header>
+<main id="main" class="page">
+  <div class="narrow">
+    <form class="panel" id="gf-form">
+      <span class="kicker">A gift for you</span>
+      <h1>Open your gift</h1>
+      <p>Hand-Down Drive is an app that turns your family's photos into an album on your own computer. Your gift is a key that unlocks all of it. There's nothing to pay.</p>
+      <label for="gf-code">The code on your card</label>
+      <input id="gf-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="12 letters and numbers" required>
+      <label for="gf-email">Your email</label>
+      <input id="gf-email" type="email" autocomplete="email" required maxlength="254">
+      <p class="fine">Check it's right: we send your key to this address, and the code then belongs to it.</p>
+      <p class="fine">The app needs a computer with Windows 10 or 11, macOS 15 or newer, or 64-bit Linux. It doesn't run on a phone or tablet, but you can open your gift on one.</p>
+      <div class="go"><button class="btn" id="gf-go" type="submit">Open my gift</button></div>
+      <p class="msg" id="gf-msg" role="status"></p>
+    </form>
+    <div class="panel hidden" id="gf-done">
+      <span class="kicker">Your gift is open</span>
+      <h1 id="gf-title" tabindex="-1">Check your email</h1>
+      <p id="gf-text"></p>
+      <p><a class="btn" href="download" data-track="cta_clicked" data-track-cta="gift_download">Get Hand-Down Drive</a></p>
+    </div>
+    <p class="fine" style="margin-top:34px">Something not right? Write to <a href="mailto:ben@handdowndrive.com">ben@handdowndrive.com</a>.</p>
+  </div>
+</main>
+<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="/#guides">Guides</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
+<script src="analytics.js"></script>
+<script src="gift.js"></script>
+</body></html>

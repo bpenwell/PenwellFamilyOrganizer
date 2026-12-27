@@ -444,7 +444,7 @@ def rotate(lib: Library, pid: int, turns: int) -> dict:
                        "Photos on it can't be turned from the app.")
     if int(turns) % 4 == 0:
         raise CantCrop("Turn the photo first.")
-    from . import labels
+    from . import faces, labels
 
     c = lib.conn()
     ensure_schema(c)
@@ -458,6 +458,7 @@ def rotate(lib: Library, pid: int, turns: int) -> dict:
         raise CantCrop("The file isn't on this drive any more.")
     after, width, height, backup_rel, thumb = _change(lib, c, r, src, "rotate", {"rotate": int(turns) % 4},
                                                       lambda tmp: _save_rotated(src, tmp, int(turns)))
+    faces.file_turned(lib, pid, int(turns), r["quick_hash"])
     return {"rotated": True, "width": width, "height": height, "backup": backup_rel, "thumb": thumb,
             "path": after["path"], "filename": after["filename"]}
 

@@ -115,7 +115,7 @@ def waiting(order):
 
 
 def order_line(o):
-    what = f"{o['upgrade']} to {o['tier']}" if o.get("upgrade") else " + ".join(x for x in (o.get("drive"), o.get("tier")) if x)
+    what = f"{o['upgrade']} to {o['tier']}" if o.get("upgrade") else " + ".join(x for x in (o.get("drive"), o.get("tier")) if x) + (" gift" if o.get("gift") else "")
     cents = o.get("amount_paid") if o.get("amount_paid") is not None else o.get("amount") or 0
     status = o.get("status", "?") + (f", drive {o['ship_status']}" if o.get("ship_status") else "")
     missing = f"  EMAIL NOT SENT: {', '.join(o['emails_left'])}" if o.get("emails_left") else ""
@@ -127,8 +127,16 @@ def address(order):
     return emails._address(order) + (f"\n  phone {phone}" if phone else "")
 
 
-def print_order(o):
+def opened_by(data, order):
+    """Who opened a gift: "" while nobody has."""
+    return (data["orders"].get("gift_" + str(order.get("gift_code"))) or {}).get("to", "")
+
+
+def print_order(o, data=None):
     print(order_line(o))
+    if o.get("gift") and data:
+        to = opened_by(data, o)
+        print(f"  a gift, {f'opened by {to}' if '@' in to else 'stopped before anyone opened it' if to else 'not opened yet'}")
     if o.get("payment_intent"):
         print(f"  payment {o['payment_intent']}")
     if o.get("drive"):
@@ -157,11 +165,12 @@ def find(data, what):
     if "@" in what:
         email = what.lower()
         users = [data["users"][email]] if email in data["users"] else []
-        return users, [o for o in all_orders(data) if o.get("email") == email]
-    link = data["orders"].get("pi_" + what)   # payments are kept as pi_<payment id>, pointing at their order
+        return users, [o for o in all_orders(data) if email in (o.get("email"), opened_by(data, o))]
+    link = (data["orders"].get("pi_" + what)   # payments are kept as pi_<payment id>, pointing at their order
+            or data["orders"].get("gift_" + re.sub(r"[^A-Z0-9]", "", what.upper())))   # and gifts as gift_<the code on the card>
     oid = link["order"] if link and link.get("status") == "link" else what
     orders = [o for o in all_orders(data) if what in (o.get("payment_intent"), o.get("stripe_session")) or o["id"] == oid]
-    users = [data["users"][o["email"]] for o in orders if o["email"] in data["users"]]
+    users = [data["users"][e] for o in orders for e in (o["email"], opened_by(data, o)) if e in data["users"]]
     if not orders:
         users = [u for u in data["users"].values() if any(lic["id"] == what for lic in u.get("licences", []))]
     return users, orders
@@ -214,7 +223,10 @@ def key_mails(app, user):
         if user["role"] == "member":
             out.append((user["email"], *emails.invite(app.s, user["owner"], lic["key"], app._link(user))))
         else:
-            out.append((user["email"], *emails.welcome(app.s, app._tier(lic["tier"]), lic["key"], app._link(user))))
+            gift = bool((app.store.get_order(lic.get("order") or "") or {}).get("gift"))
+            text = emails.given(app.s, app._tier(lic["tier"]), lic["key"], app._link(user), gift=True) if gift else \
+                emails.welcome(app.s, app._tier(lic["tier"]), lic["key"], app._link(user))
+            out.append((user["email"], *text))
     return out
 
 
@@ -227,7 +239,7 @@ def resend(app, what):
         user = app.store.get_user(auth.normalize_email(what))
         mails = key_mails(app, user) if user else []
         if not mails:
-            raise Stop("No working key for that address. `find` shows its orders; a drive email goes by order id.")
+            raise Stop("No working key for that address. `find` shows its orders; a drive email or a gift card goes by order id.")
         if ask([f"send {len(mails)} email(s) with the same key as before"], shown(mails)):
             for m in mails:
                 send(app, *m)
@@ -237,11 +249,16 @@ def resend(app, what):
     works = any(order["id"] in (lic.get("order"), *lic.get("upgrades", [])) and not lic.get("revoked") for lic in user.get("licences", []))
     if order.get("ship_status") == "shipped" and not works:
         raise Stop("That drive has left already: `shipped` with the same tracking number emails it again.")
-    names = (["drive"] if waiting(order) else []) + (["upgraded" if order.get("upgrade") else "key"] if works and not order.get("unused") else [])
+    to = app._key_email(order) if order.get("gift") else ""
+    names = (["drive"] if waiting(order) else []) + (["upgraded" if order.get("upgrade") else "key"] if works and not order.get("gift") and not order.get("unused") else []) \
+        + (["gift"] if order.get("gift") and not to else [])
+    if to and not names:
+        raise Stop(f"That gift was opened by {to}. `resend {to}` sends them their key again.")
     if not names and not order.get("emails_left"):
         raise Stop("The key from that order was taken back, so there is nothing to send.")
     left = sorted({*names, *(order.get("emails_left") or [])})
     say = {"drive": f"send {order['email']} the drive confirmation again", "key": f"send {order['email']} the key again",
+           "gift": f"send {order['email']} the gift card again",
            "upgraded": f"tell {order['email']} again that their key is a Family key now",
            "upgrade_unused": f"tell {order['email']} that this payment is going back (that email never went out)",
            "refund_due": "tell whoever handles orders to refund this payment (that email never went out)",
@@ -298,12 +315,15 @@ def change_email(app, old, new):
             app._issue(moved, app._tier(lic["tier"]), lic["role"], by=lic.get("by", ""), order=lic.get("order", ""))
             old_one = next(x for x in moved["licences"] if x["id"] == lic["id"])   # a refund must find the new one
             moved["licences"][-1].update({k: old_one.pop(k) for k in ("was", "upgrades") if k in old_one})
+    gifts = [o for o in orders if o.get("gift_code") and o["status"] == "fulfilled" and not app._key_email(o)]
+    opened = [o for o in ((store.get_order(lic["order"]) for lic in live if lic.get("order"))) if o and o.get("gift_code")]
     drives = [o for o in orders if waiting(o) and not o.get("tier")]   # a drive with a key: the key's email says it all
     members = (user or {}).get("members", [])
     steps = ([f"make {len(live)} new key(s) for {new} and stop the old ones"] if live else []) \
         + ([f"keep {len(members)} family key(s) working, now under {new}"] if members else []) \
         + ([f"tell the family plan of {user['owner']} about the new address"] if user and user["role"] == "member" else []) \
         + ([f"move {len(orders)} order(s) to {new}"] if orders else []) \
+        + ([f"send {len(gifts)} gift card(s) that nobody opened yet to {new}"] if gifts else []) \
         + ([f"email {new}"] if live or drives else [])
     print(f"{old} -> {new}. Only do this when you're sure who is asking (SUPPORT.md, Wrong email).")
     if not ask(steps):
@@ -313,6 +333,8 @@ def change_email(app, old, new):
         raise Stop(f"{new} was just used by somebody else. Nothing was changed.")
     for o in orders:
         store.put_order({**o, "email": new})
+    for o in opened:   # a refund looks here for who has the key
+        store.put_order({**store.get_order("gift_" + o["gift_code"]), "to": new})
     for m in members:
         mu = store.get_user(m)
         if mu and mu.get("owner") == old:
@@ -335,6 +357,9 @@ def change_email(app, old, new):
         print("Moved.")
         if live:
             send(app, new, *moved_email(app, moved))
+    for o in gifts:
+        tier, drive = app._order_parts(o)
+        send(app, new, *emails.gift_card(app.s, tier, drive, o))
     for o in drives:
         tier, drive = app._order_parts(o)
         send(app, new, *emails.drive_ordered(app.s, drive, tier, {**o, "email": new}))
@@ -618,9 +643,9 @@ def run(a):
         for u in users:
             print_user(u)
         for o in orders:
-            print_order(o)
+            print_order(o, data)
         if not users and not orders:
-            raise Stop("Nothing found. The exact email address, order id (ord_…), Stripe payment id (pi_…) or key id works.")
+            raise Stop("Nothing found. The exact email address, order id (ord_…), Stripe payment id (pi_…), key id or gift code works.")
 
 
 if __name__ == "__main__":

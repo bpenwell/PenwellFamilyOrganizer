@@ -3,6 +3,7 @@
 One DynamoDB table, keys pk/sk:
   USER#<email>  / ACCOUNT   an owner (bought a licence) or a member (invited by an owner)
   ORDER#<id>    / ORDER     a checkout: pending, then fulfilled once (the webhook can arrive twice)
+  ORDER#gift_<code> / ORDER a gift card's code: which order it is for, and who opened it (`to`)
   LICENCES      / REVOKED   ids of licence keys the family took back (a string set)
   AIUSE#<id>    / <YYYY-MM> cloud tagging requests one licence key made that month (a number)
   SHARES#<email> / SHARES   who in the family told this person that they shared people (never what): gone once answered, or after
@@ -47,6 +48,7 @@ class Store:
     def get_order(self, order_id): raise NotImplementedError
     def put_order(self, order): raise NotImplementedError
     def claim_order(self, order_id): raise NotImplementedError   # pending -> fulfilled, True once
+    def claim_gift(self, code, to): raise NotImplementedError    # the code is `to`'s from now on; False if it is someone else's
     def add_revoked(self, licence_id): raise NotImplementedError
     def revoked(self): raise NotImplementedError                 # sorted list of licence ids
     def join_waitlist(self, entry): raise NotImplementedError    # {platform, email, wants, ...}: False if already on it (new wants are added)
@@ -157,6 +159,15 @@ class MemoryStore(Store):
             if not o or o.get("status") != "pending":
                 return False
             o.update(status="fulfilled", claimed_at=int(time.time()))
+            self._saved()
+            return True
+
+    def claim_gift(self, code, to):
+        with self._lock:
+            g = self.orders.get("gift_" + code)
+            if not g or g.get("to", to) != to:
+                return False
+            g["to"] = to
             self._saved()
             return True
 
@@ -321,6 +332,18 @@ class DynamoStore(Store):
                                    ConditionExpression="#s = :p",
                                    ExpressionAttributeNames={"#s": "status"},
                                    ExpressionAttributeValues={":f": "fulfilled", ":p": "pending", ":t": int(time.time())})
+            return True
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
+
+    def claim_gift(self, code, to):
+        from botocore.exceptions import ClientError
+        try:   # two people with the same card at the same moment: one of them gets it
+            self.table.update_item(Key={"pk": f"ORDER#gift_{code}", "sk": "ORDER"}, UpdateExpression="SET #t = :t",
+                                   ConditionExpression="attribute_exists(pk) AND (attribute_not_exists(#t) OR #t = :t)",
+                                   ExpressionAttributeNames={"#t": "to"}, ExpressionAttributeValues={":t": to})
             return True
         except ClientError as e:
             if e.response["Error"]["Code"] == "ConditionalCheckFailedException":

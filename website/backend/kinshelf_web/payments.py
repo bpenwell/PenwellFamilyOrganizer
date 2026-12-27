@@ -39,7 +39,7 @@ class PaymentRefused(PaymentError):
 class MockPayments:
     name = "mock"
 
-    def checkout(self, order_id, tier, email, site_url, drive=None, owner=False, upgrade=None):
+    def checkout(self, order_id, tier, email, site_url, drive=None, owner=False, gift=False, upgrade=None):
         return {"url": "/mock-checkout.html?session=" + urllib.parse.quote(order_id)}
 
 
@@ -83,7 +83,7 @@ class StripePayments:
         except (urllib.error.URLError, TimeoutError) as e:
             raise PaymentError(str(e)) from None
 
-    def session_params(self, order_id, tier, email, site_url, drive=None, upgrade=None):
+    def session_params(self, order_id, tier, email, site_url, drive=None, gift=False, upgrade=None):
         """A key (tier), a drive we ship, or both: one line each, the key's line less the bundle discount. `upgrade` {from, name, cents}:
         a key they have moves up to `tier`, on the same Stripe product, for only that much."""
         if not self.s.stripe_secret_key or not (tier or drive):
@@ -103,8 +103,9 @@ class StripePayments:
             off = int(shop.get("bundle_discount_cents", 0)) if drive else 0
             prices.append({"currency": currency, "product": product, "unit_amount": int(upgrade["cents"]) if upgrade else int(tier["price_cents"]) - off})
         lines = [{"price_data": pr, "quantity": 1} for pr in prices]
-        meta = {"order": order_id, "tier": tier["id"] if tier else "", "drive": drive["id"] if drive else ""}
-        what = " + ".join(x for x in (drive and drive["name"], tier and tier["name"]) if x)
+        meta = {"order": order_id, "tier": tier["id"] if tier else "", "drive": drive["id"] if drive else "",
+                **({"gift": "yes"} if gift else {})}
+        what = " + ".join(x for x in (drive and drive["name"], tier and tier["name"]) if x) + (" (gift)" if gift else "")
         if upgrade:
             meta["upgrade"] = upgrade["from"]
             what = f"{upgrade['name']} to {tier['name']}"
@@ -129,9 +130,9 @@ class StripePayments:
             "expires_at": int(time.time()) + CHECKOUT_OPEN,
             "allow_promotion_codes": self.s.stripe_promo_codes and not upgrade,   # a code is for a first key; this is already the difference
             "custom_text": {"submit": {"message": (
-                (f"This moves your {upgrade['name']} key to {tier['name']}. Your key keeps working, and we email you right after paying. "
-                 if upgrade else "Your product key arrives by email right after paying. " if tier else "")
-                + ("You're buying a licence to use Hand-Down Drive, "
+                ((f"This moves your {upgrade['name']} key to {tier['name']}. Your key keeps working, and we email you right after paying. " if upgrade else
+                  "Your gift card arrives by email right after paying, for you to print. Nothing is sent to anyone else. " if gift else
+                  "Your product key arrives by email right after paying. ") + "You're buying a licence to use Hand-Down Drive, "
                  "not ownership of the software. " if tier else "")
                 + "For now we sell to buyers in the United States only. "
                 + ("Your drive ships within about a week, and we email you when it does. " if drive else "")
@@ -156,8 +157,8 @@ class StripePayments:
             p["automatic_tax"] = {"enabled": True}
         return p
 
-    def checkout(self, order_id, tier, email, site_url, drive=None, owner=False, upgrade=None):
-        params = self.session_params(order_id, tier, email, site_url, drive=drive, upgrade=upgrade)
+    def checkout(self, order_id, tier, email, site_url, drive=None, owner=False, gift=False, upgrade=None):
+        params = self.session_params(order_id, tier, email, site_url, drive=drive, gift=gift, upgrade=upgrade)
         if owner:
             params["cancel_url"] = f"{site_url}/numbers"
             params.pop("automatic_tax", None)   # nothing is sold; Stripe refuses the page where Stripe Tax isn't set up (test mode)

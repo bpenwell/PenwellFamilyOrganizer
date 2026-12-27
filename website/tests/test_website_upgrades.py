@@ -263,3 +263,24 @@ def test_the_owners_tool_knows_upgrades(shop, monkeypatch, capsys):
     live = [x for x in u["licences"] if not x.get("revoked")]
     assert (u["tier"], u["invites_allowed"], [x["tier"] for x in live]) == ("personal", 0, ["personal"])
     assert re.match(r"KS1\.", live[0]["key"])
+
+
+def test_an_opened_gift_can_move_up_and_its_refund_reaches_the_right_people(shop):
+    """The buyer paid for the gift, the person who opened it for the move to Family."""
+    jo = "jo@example.com"
+    gift = shop.pay(shop.call("POST", "/api/checkout", {"tier": "personal", "email": ANN, "gift": True})[1]["session"])
+    assert shop.call("POST", "/api/upgrade", email=ANN)[0] in (401, 409)   # the buyer has no key of their own
+    code = shop.store.get_order(gift)["gift_code"]
+    assert shop.call("POST", "/api/gift/open", {"code": code, "email": jo})[0] == 200
+    st, out = shop.call("POST", "/api/upgrade", email=jo)
+    assert st == 200
+    up = shop.pay(out["session"], email=jo)
+    u = shop.store.get_user(jo)
+    assert (u["tier"], u["invites_allowed"]) == ("family", 4)
+    shop.refund(gift)
+    u = shop.store.get_user(jo)
+    assert (u["tier"], u["invites_allowed"]) == (None, 0) and not shop.works(u["licences"][0]["key"])
+    assert "$30" not in shop.mails()[-1]["text"]
+    assert "You paid $30" in shop.mails(jo)[-1]["text"]
+    due = shop.mails(OWNER)[-1]["text"]
+    assert jo in due and ANN not in due and "pi_" + up in due
