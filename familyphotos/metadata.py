@@ -134,8 +134,12 @@ _FILENAME_DT = re.compile(
 _FOLDER_YEAR = re.compile(r"(?<!\d)(19[0-9]\d|20[0-4]\d)(?!\d)")
 
 
+# "DSC_1959_1024.jpg", a small copy that iPhoto made: photo number 1959, 1024 dots wide. Not October 24, 1959
+WIDTH_IN_NAME = re.compile(r"[-_ ]1024(?:x\d{3,4})?(?: ?\(\d+\)| copy)?$", re.I)
+
+
 def date_from_filename(name: str) -> str | None:
-    base = os.path.splitext(os.path.basename(name))[0]
+    base = WIDTH_IN_NAME.sub("", os.path.splitext(os.path.basename(name))[0])
     m = _FILENAME_DT.search(base)
     if not m:
         d = named_date(base)  # "07-04-1994.jpg", "July 4 1994 beach.jpg": a whole day, nothing less

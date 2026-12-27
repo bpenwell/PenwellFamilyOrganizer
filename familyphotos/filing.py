@@ -144,12 +144,13 @@ def follow_dates(lib: Library, ids: list[int]) -> list[str]:
     return out
 
 
-NAMES_VERSION = "1"  # raise it when metadata.named_date learns another way to write a date
+NAMES_VERSION = "2"  # raise it when metadata.named_date learns another way to write a date (2: the 1024 of a small copy isn't October 24)
 
 
 def names_again(lib: Library) -> int:
     """Once after an update that reads more dates from names: photos without a sure date whose file or folder is named after one
-    ("July 4 1994.jpg", "1994-07 Lake") get it, and those under "Date unknown" are queued to move out of there."""
+    ("July 4 1994.jpg", "1994-07 Lake") get it, and those under "Date unknown" are queued to move out of there. Photos whose number
+    and width were taken for a date ("DSC_1959_1024.jpg") get the next best one, and move along with it."""
     c = lib.conn()
     ensure_schema(c, lib.db_path)
     if lib.meta_get("names_read", "") == NAMES_VERSION:
@@ -168,8 +169,17 @@ def names_again(lib: Library) -> int:
             taken, source = metadata._iso_day(*day) if day else None, "folder"
         if taken and taken <= latest and (taken, source) != (r["taken_at"], r["date_source"]):
             found.append((taken, source, r["id"]))
+    misread = []
+    for r in c.execute("SELECT p.id, p.path, p.taken_at, COALESCE(o.orig_path, p.path) orig_path FROM photos p LEFT JOIN origins o ON o.photo_id=p.id"
+                       " WHERE p.date_source='filename' AND p.taken_at LIKE '____-10-24T%' AND p.status NOT IN ('missing','archived')").fetchall():
+        stem = os.path.splitext(r["orig_path"].rpartition("/")[2])[0]
+        if metadata.WIDTH_IN_NAME.search(stem) and metadata.date_from_filename(r["orig_path"]) != r["taken_at"]:
+            info = metadata.read_metadata(lib.abs_path(r["path"]), r["orig_path"])  # the folder it was in first: now it's in one named after the wrong year
+            if info["taken_at"]:
+                misread.append((info["taken_at"], info["date_source"], r["id"]))
+    found += misread
     for taken, source, pid in found:
-        c.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=? AND date_source IN ('folder','suspect','file')", (taken, source, pid))
+        c.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=? AND date_source IN ('folder','suspect','file','filename')", (taken, source, pid))
     c.commit()
     if found:
         from .scanner import _event_span
@@ -181,7 +191,7 @@ def names_again(lib: Library) -> int:
     o = {**reorganize.default_options(), **(reorganize.saved_options(lib) or {})}
     unknown = f"{o['dest']}/{reorganize.NO_DATE}/".lower()
     follow_dates(lib, [r[0] for r in c.execute("SELECT id, path FROM photos WHERE status NOT IN ('missing','archived')").fetchall()
-                       if r[1].lower().startswith(unknown)])
+                       if r[1].lower().startswith(unknown)] + [pid for _, _, pid in misread])
     lib.meta_set("names_read", NAMES_VERSION)
     return len(found)
 

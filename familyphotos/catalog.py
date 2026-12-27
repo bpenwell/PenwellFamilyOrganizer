@@ -352,6 +352,11 @@ class Library:
                     from .printed import ensure_schema as _printed_schema
 
                     _printed_schema(c)
+                if "early_ok" not in have:  # "the date is right" for a photo from before somebody in it was born
+                    from .tooearly import ensure_schema as _early_schema
+
+                    _early_schema(c)
+                    c.commit()
                 from .people import ensure_schema as _people_schema  # details and relationships (v2.3)
 
                 _people_schema(c)

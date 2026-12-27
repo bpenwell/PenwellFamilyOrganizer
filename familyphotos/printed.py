@@ -27,7 +27,7 @@ from datetime import date
 
 from PIL import Image, ImageOps
 
-from . import datefix, diag, faces, jobs, metadata, paths
+from . import datefix, diag, faces, jobs, metadata, paths, tooearly
 from .catalog import Library, now
 
 np, cv2 = faces.np, faces.cv2
@@ -342,7 +342,7 @@ def of_photo(lib: Library, pid: int, eng=None) -> dict:
         dates, more = (found.dates, found.more) if found else ([], [])
     else:
         dates, more = [x for x in (r["date"], r["other"]) if x], (r["more"] or "").split(",") if r["more"] else []
-    return {"state": "found" if dates else "none", "dates": [{"date": x, "label": datefix.describe_typed(x)} for x in dates],
+    return {"state": "found" if dates else "none", "dates": [{"date": x, "label": datefix.describe_typed(x), "early": [p["name"] for p in tooearly.who(c, pid, x)]} for x in dates],
             "more": [{"date": x, "label": datefix.describe_typed(x)} for x in more]}
 
 
@@ -373,16 +373,20 @@ def waiting(lib: Library) -> int:
     return lib.conn().execute("SELECT COUNT(*)" + WAITING).fetchone()[0]
 
 
-def _sure(r) -> bool:
-    """Ticked from the start. Not when it was hard to read, can be read two ways, isn't the only date on a photo (a tape often has several
+def _sure(r, early=()) -> bool:
+    """Ticked from the start. Not when somebody in it wasn't born yet (`early`), it was hard to read, can be read two ways, isn't the only date on a photo (a tape often has several
     days), or is the January 1 of a camera whose clock was never set."""
-    return r["score"] >= SURE_SCORE and not r["other"] and (not r["more"] or r["kind"] == "video") and "-01-01" not in f"{r['date']},{r['more'] or ''}"
+    return not early and r["score"] >= SURE_SCORE and not r["other"] and (not r["more"] or r["kind"] == "video") and "-01-01" not in f"{r['date']},{r['more'] or ''}"
 
 
 def to_answer(lib: Library, limit: int = 60) -> list[dict]:
-    return [{**{k: r[k] for k in ("id", "filename", "path", "thumb", "kind", "taken_at", "date", "other", "more")}, "label": datefix.describe_typed(r["date"]),
-             "more_labels": [datefix.describe_typed(x) for x in (r["more"] or "").split(",") if x], "sure": _sure(r)} for r in lib.conn().execute(
-        f"SELECT p.id, p.filename, p.path, p.thumb, p.kind, p.taken_at, d.date, d.other, d.more, d.score{WAITING} ORDER BY p.folder, p.filename LIMIT ?", (limit,))]
+    c, out = lib.conn(), []
+    for r in c.execute(f"SELECT p.id, p.filename, p.path, p.thumb, p.kind, p.taken_at, d.date, d.other, d.more, d.score{WAITING}"
+                       " ORDER BY p.folder, p.filename LIMIT ?", (limit,)).fetchall():
+        early = [x["name"] for x in tooearly.who(c, r["id"], r["date"])]
+        out.append({**{k: r[k] for k in ("id", "filename", "path", "thumb", "kind", "taken_at", "date", "other", "more")}, "label": datefix.describe_typed(r["date"]),
+                    "more_labels": [datefix.describe_typed(x) for x in (r["more"] or "").split(",") if x], "early": early, "sure": _sure(r, early)})
+    return out
 
 
 def accept(lib: Library, ids=None) -> list[int]:
@@ -390,7 +394,7 @@ def accept(lib: Library, ids=None) -> list[int]:
     c = lib.conn()
     rows = c.execute("SELECT p.id, p.kind, d.date, d.other, d.more, d.score" + WAITING).fetchall()
     want = None if ids is None else {int(i) for i in ids}
-    rows = [r for r in rows if (_sure(r) if want is None else r["id"] in want)]
+    rows = [r for r in rows if (_sure(r, tooearly.who(c, r["id"], r["date"])) if want is None else r["id"] in want)]
     done = [r["id"] for r in rows]
     prev = datefix.before(lib, done)
     c.executemany("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", [(r["date"] + "T12:00:00", r["id"]) for r in rows])

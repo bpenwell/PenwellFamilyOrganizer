@@ -111,6 +111,8 @@
   "/api/pets/ignore",
   "/api/pets/rename",
   "/api/pets/delete",
+  "/api/early/use",
+  "/api/early/ok",
   "/api/printed/scan",
   "/api/printed/cancel",
   "/api/printed/read",

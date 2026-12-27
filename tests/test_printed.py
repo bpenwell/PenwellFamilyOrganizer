@@ -154,7 +154,7 @@ def test_pages(base, monkeypatch):  # noqa: F811
     lib = srv_mod.STATE.lib  # noqa: F811
     pid = lib.conn().execute("SELECT id FROM photos WHERE date_source='exif' AND kind='photo'").fetchone()[0]
     st, body, _ = call(base, "/api/printed/read", {"id": pid})  # Fix the date works on any photo, also one with a sure date
-    assert st == 200 and json.loads(body) == {"state": "found", "dates": [{"date": "1998-06-22", "label": "June 22, 1998"}], "more": []}
+    assert st == 200 and json.loads(body) == {"state": "found", "dates": [{"date": "1998-06-22", "label": "June 22, 1998", "early": []}], "more": []}
     st, pic, _ = call(base, f"/printed/{pid}?v=1")
     assert st == 200 and Image.open(io.BytesIO(pic)).format == "JPEG"
     assert json.loads(call(base, "/api/printed")[1])["waiting"] == 0  # but a sure date is never offered another in the list

@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, always, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, toolpics, transcribe, updater, vault, videos)
+               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -1141,6 +1141,11 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
     except Exception:
         out["printed"] = 0
     try:
+        out["early"] = tooearly.waiting(lib)
+    except Exception as e:  # noqa: BLE001
+        out["early"] = 0
+        diag.record("Looking for dates before somebody was born", e)
+    try:
         out["second_copy"] = copycheck.summary(lib) if licensing.unlocked_for(lib) else None
     except Exception as e:  # noqa: BLE001
         out["second_copy"] = None
@@ -2069,9 +2074,10 @@ def photo_detail(pid: int) -> dict:
         for t in out["tags"]:
             if t["grp"] == "People" and t["status"] != "rejected":
                 p = c.execute("SELECT birth_date FROM people WHERE name=? COLLATE NOCASE", (t["name"],)).fetchone()
-                if p and p["birth_date"]:
+                if p and p["birth_date"] and _age_on(p["birth_date"], r["taken_at"]) >= 0:
                     ages.append({"name": t["name"], "age": _age_on(p["birth_date"], r["taken_at"])})
     out["ages"] = ages
+    out["early"] = tooearly.on_page(c, pid, r["taken_at"])  # who wasn't born yet: its date can't be right
     from . import safety
 
     out["part_of"] = safety.breaks(r["folder"] or "") if r["status"] != "archived" else None
@@ -2548,6 +2554,20 @@ def printed_action(path: str, body: dict) -> dict:
     raise ApiError(404, "Unknown request.")
 
 
+def early_action(path: str, body: dict) -> dict:
+    lib = STATE.require_organize()
+    if path == "/api/early/ok":
+        return {"changed": tooearly.date_is_right(lib, body.get("ids") or [])}
+    if path == "/api/early/use":
+        try:
+            ids = tooearly.use(lib, body.get("items") or [])
+        except (ValueError, KeyError, TypeError) as e:
+            raise ApiError(400, str(e) if isinstance(e, ValueError) else "Pick the photos first.")
+        moving, waits = _dates_changed(lib, ids) if ids else (0, 0)
+        return {"ids": ids, "changed": len(ids), "moving": moving, "waits": waits}
+    raise ApiError(404, "Unknown request.")
+
+
 def pets_page(offset: int = 0) -> dict:
     lib = STATE.require_lib()
     if offset:
@@ -2663,7 +2683,7 @@ def date_suggestions(pid: int) -> dict:
     if not me:
         raise ApiError(404, "Photo not found.")
     cols = "id, path, filename, taken_at, date_source, thumb"
-    out, seen = [], {pid}
+    out, seen, born = [], {pid}, tooearly.born(c, pid)
 
     def add(rows, why):
         for r in rows:
@@ -2671,6 +2691,8 @@ def date_suggestions(pid: int) -> dict:
                 continue
             if r["date_source"] in metadata.UNCERTAIN_SOURCES and r["taken_at"][:10] == (me["taken_at"] or "")[:10]:
                 continue  # the same guess this photo already has: nothing to copy
+            if any(tooearly.before_birth(r["taken_at"], p["birth_date"]) for p in born):
+                continue  # somebody in this photo wasn't born yet
             seen.add(r["id"])
             d = dict(r)
             d["why"] = why
@@ -3024,7 +3046,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/date-parse":  # the Fix the date dialog's "Saves as" line, while typing
             try:
                 d, *more = datefix.parse_typed_dates((params.get("q") or [""])[0])
-                return self._json({"date": d, "label": datefix.describe_typed(d), "more": [datefix.describe_typed(x) for x in more]})
+                pid = (params.get("id") or [""])[0]  # one photo: say so when somebody in it wasn't born yet
+                early = tooearly.who(STATE.require_lib().conn(), int(pid), d) if pid.isdigit() and not more else []
+                return self._json({"date": d, "label": datefix.describe_typed(d), "more": [datefix.describe_typed(x) for x in more], "early": early})
             except ValueError as e:
                 return self._json({"error": str(e)})
         if path == "/api/thumbnails":
@@ -3296,6 +3320,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"faces": faces.alike_faces(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
         if path == "/api/faces/alike":
             return self._json({"ids": faces.alike(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
+        if path == "/api/early":
+            return self._json(tooearly.listing(STATE.require_lib()))
         if path == "/api/printed":
             return self._json(printed_page())
         if path == "/api/pets":
@@ -3815,6 +3841,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path.startswith("/api/faces/"):
             return self._json(faces_action(path, body))
+        if path.startswith("/api/early/"):
+            return self._json(early_action(path, body))
         if path.startswith("/api/printed/"):
             return self._json(printed_action(path, body))
         if path == "/api/pets/scan":

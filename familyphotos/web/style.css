@@ -253,6 +253,9 @@ button.danger:hover { filter: brightness(1.08); }
 .pd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; max-height: 62vh; overflow: auto; }
 .pd-tile { display: grid; gap: 6px; align-content: start; justify-items: start; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .pd-tile.on { border-color: var(--accent); }
+.early-panel .pd-grid { max-height: 70vh; }
+.early-line { margin-top: 4px; }
+.early-doubt { border-left: 3px solid var(--warn, var(--accent)); padding-left: 10px; }
 .pd-more { gap: 14px; }
 .pd-more button { padding: 0; }
 .pd-tile .fd-pic { width: 100%; height: 130px; }
