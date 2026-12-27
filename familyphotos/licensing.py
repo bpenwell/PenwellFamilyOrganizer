@@ -517,6 +517,7 @@ def _free_naming(path: str, body: dict) -> bool:
 
 
 _FREE_NAMING = ("/api/faces/name", "/api/faces/confirm", "/api/faces/not", "/api/faces/ignore", "/api/faces/unknown",
+                "/api/faces/stranger",
                 "/api/faces/match")
 
 

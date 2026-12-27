@@ -536,7 +536,7 @@ def something_to_add(s, d, pairs, person) -> set[int]:
             if old is None or by_hand and (old[0] != "user" or old[1] != status):
                 out.add(sid)
     faces_here: dict[int, list] = {}
-    for f in d.execute("SELECT photo_id, x, y, w, h, person, person_source, status, rejected FROM faces"):
+    for f in d.execute("SELECT photo_id, x, y, w, h, person, person_source, status, match, rejected FROM faces"):
         if f["photo_id"] in here:
             faces_here.setdefault(f["photo_id"], []).append(f)
     for f in s.execute("SELECT photo_id, x, y, w, h, person, person_source, status, rejected FROM faces"
@@ -552,7 +552,7 @@ def something_to_add(s, d, pairs, person) -> set[int]:
             old = faces._same_spot(faces_here.get(pid, []), _box(f))
             if old is None:
                 add = bool(name)
-            elif old["person_source"] == "user" or old["status"] != "ok":
+            elif _settled(old):
                 add = bool(name) and (old["person"] or "").lower() != name.lower()
             else:
                 add = bool(name) or f["status"] == "ignored" or bool(no - faces._rejected(old))
@@ -683,7 +683,9 @@ class _Writer:
                     name = None
                 if name:
                     self.tag_id("People", name)
-                vals = {"photo_id": pid, **{k: f[k] for k in ("x", "y", "w", "h", "score", "embedding", "status", "solo")}, "person": name,
+                # a stranger to them can be family here: that face is still open
+                vals = {"photo_id": pid, **{k: f[k] for k in ("x", "y", "w", "h", "score", "embedding", "solo")},
+                        "status": "ignored" if f["status"] == "ignored" else "ok", "person": name,
                         "person_source": f["person_source"] if name else None, "match": f["match"] if name else None,
                         "rejected": "\n".join(sorted(no)) or None, "updated_at": now()}
                 fid = d.execute(f"INSERT INTO faces({', '.join(vals)}) VALUES ({', '.join('?' * len(vals))})", list(vals.values())).lastrowid
@@ -693,7 +695,7 @@ class _Writer:
                 if pic:
                     self.crops.append((str(fid), pic))
                 continue
-            if old["person_source"] == "user" or old["status"] != "ok":
+            if _settled(old):
                 if by_hand and (old["person"] or "").lower() != name.lower():
                     self.differs(pid, "face", f"{old['id']}/{name}", face=old["id"], name=name)
                 continue
@@ -705,7 +707,7 @@ class _Writer:
                     self.differs(pid, "face", f"{old['id']}/{name}", face=old["id"], name=name)
                 else:
                     self.tag_id("People", name)
-                    new.update(person=name, person_source="user")
+                    new.update(person=name, person_source="user", status="ok")
             elif f["status"] == "ignored" and old["person_source"] != "auto":
                 new["status"] = "ignored"
             no = {x for x in no if x.lower() not in said_no and x.lower() != (new["person"] or "").lower()}
@@ -717,7 +719,7 @@ class _Writer:
             d.execute("UPDATE faces SET person=?, person_source=?, rejected=?, status=?, match=?, unknown=?, cluster_id=?, updated_at=? WHERE id=?",
                       (*(new[k] for k in FACE), None if named else old["match"], 0 if named else old["unknown"],
                        None if named or new["status"] != "ok" else old["cluster_id"], now(), old["id"]))
-            self.undo("face", pid, face=old["id"], before=[old[k] for k in FACE], after=[new[k] for k in FACE], unknown=old["unknown"])
+            self.undo("face", pid, face=old["id"], before=[*(old[k] for k in FACE[:3]), "ignored" if old["status"] == "ignored" else "ok"], after=[new[k] for k in FACE], unknown=old["unknown"])
             self.n["faces"] += named
         if fresh:  # looked at on the other drive already; if that was an earlier version of the file it's looked at again here
             up_to_date = scan is not None and (scan["quick_hash"] or "") == (s["quick_hash"] or "")
@@ -1114,6 +1116,11 @@ def _undo_one(lib: Library, c, op: str, pid: int | None, x: dict, gone_faces: li
     return True
 
 
+def _settled(f) -> bool:
+    """Did somebody here say who this face is, or that nobody needs to name it? A stranger the app found by look is still open."""
+    return f["person_source"] == "user" or f["status"] == "ignored" or f["status"] == "stranger" and f["match"] is None
+
+
 def _in_use(c, name: str) -> bool:
     """Has somebody here named a face or a photo like this?"""
     return bool(c.execute("SELECT 1 FROM faces WHERE person=? COLLATE NOCASE AND person_source='user' UNION ALL SELECT 1 FROM photo_tags pt"
@@ -1136,7 +1143,7 @@ def differences(lib: Library, limit: int = 60) -> dict:
             f = c.execute("SELECT person, person_source, status FROM faces WHERE id=? AND photo_id=?", (x["face"], r["photo_id"])).fetchone()
             if f is None or f["person_source"] == "user" and (f["person"] or "").lower() == x["name"].lower():
                 continue
-            mine = f["person"] if f["person_source"] in ("user", "auto") else f"Not {x['name']}" if f["status"] == "ok" else "Nobody to name"
+            mine = f["person"] if f["person_source"] in ("user", "auto") else f"Not {x['name']}" if f["status"] == "ok" else "A stranger" if f["status"] == "stranger" else "Nobody to name"
             e.update(face=x["face"], mine=mine, theirs=x["name"])
         elif r["kind"] == "date":
             if r["date_source"] != "user" or r["taken_at"] == x["taken_at"]:

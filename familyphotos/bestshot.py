@@ -208,20 +208,26 @@ def level_sql(c) -> str:
     """SQL for photo `p`: YES, MAYBE or NO, there is somebody in it, or NOT_YET looked at. Needs `ensure_schema`.
 
     A name on the photo or a clear face is a yes. A face the finder was less sure of (a rusty bolt, a pattern on a hull)
-    has to be backed by the person model."""
-    found = "0"
+    has to be backed by the person model.
+
+    Strangers (`faces.set_stranger`) don't count as somebody. The person model can't say whom it saw, though, so where it is sure the
+    photo stays a maybe, and so does one whose stranger was only found by look: whole pages are deleted by a "no"."""
+    found = stranger = by_look = "0"
     named = ("EXISTS (SELECT 1 FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=p.id"
              " AND t.grp='People' AND pt.status!='rejected')")
     if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='faces'").fetchone():
         found = "EXISTS (SELECT 1 FROM faces f WHERE f.photo_id=p.id AND f.status='ok')"
+        stranger = "EXISTS (SELECT 1 FROM faces f WHERE f.photo_id=p.id AND f.status='stranger')"
+        by_look = "EXISTS (SELECT 1 FROM faces f WHERE f.photo_id=p.id AND f.status='stranger' AND f.match IS NOT NULL)"
         named += (" OR EXISTS (SELECT 1 FROM faces f WHERE f.photo_id=p.id AND f.status='ok'"
                   f" AND (f.person_source IN ('user','auto') OR COALESCE(f.score, 1) >= {FACE_SURE}))")
     return (f"(CASE WHEN {named} THEN {YES} ELSE COALESCE((SELECT CASE"
             f" WHEN ph.body IS NULL THEN {MAYBE}"  # its picture couldn't be read
+            f" WHEN {stranger} AND NOT {found} THEN CASE WHEN ph.body >= {BODY_SURE} OR {by_look} THEN {MAYBE} ELSE {NO} END"
             f" WHEN ph.body >= {BODY_SURE} OR (ph.body >= {BODY_BACKS} AND {found}) THEN {YES}"
             f" WHEN ph.body >= {BODY_MAYBE} OR ph.face >= {FACE_MAYBE} OR {found} THEN {MAYBE} ELSE {NO} END"
             f" FROM people_hint ph WHERE ph.photo_id=p.id AND ph.v={HINT_VERSION}),"
-            f" CASE WHEN {found} THEN {YES} ELSE {NOT_YET if can_see_people() else NO} END) END)")
+            f" CASE WHEN {found} THEN {YES} ELSE {NOT_YET if can_see_people() else f'CASE WHEN {stranger} THEN {MAYBE} ELSE {NO} END'} END) END)")
 
 
 def people_levels(c, ids: list[int]) -> dict[int, int]:

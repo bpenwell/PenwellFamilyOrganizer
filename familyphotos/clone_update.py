@@ -356,18 +356,18 @@ class _Carry:
     def _faces(self) -> None:
         """Faces found before the copy was made have the same number on both: their names follow, too."""
         here = {r["id"]: r for r in self.s.execute(
-            "SELECT id, photo_id, x, y, person, person_source, match, status, unknown FROM faces")}
-        for f in self.d.execute("SELECT id, photo_id, x, y, person, person_source, status, unknown, updated_at"
+            "SELECT id, photo_id, x, y, person, person_source, match, status, unknown, familiar FROM faces")}
+        for f in self.d.execute("SELECT id, photo_id, x, y, person, person_source, status, unknown, familiar, updated_at"
                                 " FROM faces").fetchall():
             r = here.get(f["id"])
             if not r or self.pairs.get(f["photo_id"]) != r["photo_id"] or (f["x"], f["y"]) != (r["x"], r["y"]) \
                     or self.theirs(f["updated_at"]):
                 continue
-            if (f["person"], f["person_source"], f["status"], f["unknown"]) != (
-                    r["person"], r["person_source"], r["status"], r["unknown"]):
-                self.d.execute("UPDATE faces SET person=?, person_source=?, match=?, status=?, unknown=?,"
+            if (f["person"], f["person_source"], f["status"], f["unknown"], f["familiar"]) != (
+                    r["person"], r["person_source"], r["status"], r["unknown"], r["familiar"]):
+                self.d.execute("UPDATE faces SET person=?, person_source=?, match=?, status=?, unknown=?, familiar=?,"
                                " cluster_id=CASE WHEN ? IS NULL THEN cluster_id END WHERE id=?",
-                               (r["person"], r["person_source"], r["match"], r["status"], r["unknown"], r["person"], f["id"]))
+                               (r["person"], r["person_source"], r["match"], r["status"], r["unknown"], r["familiar"], r["person"], f["id"]))
 
     def _people(self) -> None:
         """Birth dates, nicknames and details, only where the copy has none."""

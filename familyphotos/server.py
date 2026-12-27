@@ -2457,6 +2457,8 @@ def faces_action(path: str, body: dict) -> dict:
             out = faces.ignore(lib, ids)
         elif path == "/api/faces/unknown":
             out = faces.set_unknown(lib, ids)
+        elif path == "/api/faces/stranger":
+            out = faces.not_stranger(lib, ids) if body.get("undo") else faces.set_stranger(lib, ids, body.get("rest") or [])
         else:
             raise ApiError(404, "Unknown API.")
     except ValueError as e:
@@ -3398,7 +3400,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/faces/unsorted":
             return self._json(faces.unsorted_faces(STATE.require_lib(), int((params.get("offset") or ["0"])[0]),
                                                    unknown=(params.get("unknown") or [""])[0] == "1",
-                                                   background=(params.get("background") or [""])[0] == "1"))
+                                                   background=(params.get("background") or [""])[0] == "1",
+                                                   strangers=(params.get("strangers") or [""])[0] == "1"))
         if path == "/api/faces/alike" and (params.get("full") or [""])[0] == "1":
             return self._json({"faces": faces.alike_faces(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
         if path == "/api/faces/alike":

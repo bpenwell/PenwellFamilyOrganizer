@@ -54,6 +54,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `delete_all` ("Delete all face data", People › Options, free without a key) wipes the face codes, small pictures, spare and damaged catalogs; names given by hand stay as tags
     people only in the background (`background_flags`: size beside the biggest face, edge, unclear; `faces.background`, reworked when `BG_RULE` changes) get no
     group and no guess unless `set_show_background`; a "no" also rules out look-alikes of that face (`_ruled_out`) and ends the guessing on it
+    strangers (`set_stranger`, `status='stranger'`): somebody nobody needs to name. Out of every list, count and question that says `status='ok'`; `match` is empty when somebody said it, and only those are
+    compared with: each check sets the same stranger aside in other photos (`STRANGER_SIM`, never a face as much like somebody named, or while a name on the photo waits for its face), and takes it back when the
+    stranger was undone. `familiar` keeps one that was brought back from being set aside again. Whoever is a stranger to a relative stays open here (`merge.py`)
     naming is group-first (the family asked for it): `name_group` confirms the faces that were on screen and the rest that clearly belong, remembers the ones clicked away, and leaves the
     doubtful ones to the matching; `_trusted` keeps a wrongly confirmed face from teaching it; `_settle_groups` moves corrected faces to the right group after each check (`cluster_all` takes half a minute, so never per change)
   * `pets.py` People › Pets (docs/pets.md): dogs and cats found (NanoDet, then YOLOX), told apart and named like faces, tag group `Pets` (source `pet`), never
