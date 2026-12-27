@@ -351,3 +351,30 @@ def test_the_local_site_works_from_the_command_line(tmp_path, monkeypatch, capsy
     monkeypatch.setattr("builtins.input", lambda p="": "yes")
     assert orders.main(["resend", ANN, "--local"]) == 0
     assert len(list((tmp_path / ".local" / "outbox").glob("*.json"))) == 2
+
+
+# ---- gifts
+
+def test_a_gift_is_found_sent_again_and_moved(shop, capsys):
+    oid = shop.buy(tier="personal", gift=True)
+    code = shop.store.get_order(oid)["gift_code"]
+    shop.run("--local", "find", code)
+    assert "not opened yet" in capsys.readouterr().out
+    sent = len(shop.mail())
+    shop.run("--local", "resend", oid)
+    assert len(shop.mail()) == sent + 1 and code in shop.mail()[-1]["text"]
+    shop.run("--local", "change-email", ANN, NEW)   # the buyer, before it's opened: the card goes along
+    assert shop.mail()[-1]["to"] == NEW and code in shop.mail()[-1]["text"]
+    shop.post("/api/gift/open", {"code": code, "email": KID})
+    capsys.readouterr()
+    shop.run("--local", "find", KID)
+    out = capsys.readouterr().out
+    assert oid in out and f"opened by {KID}" in out
+    sent = len(shop.mail())
+    shop.run("--local", "resend", oid)
+    assert len(shop.mail()) == sent and f"resend {KID}" in capsys.readouterr().out
+    shop.run("--local", "resend", KID)
+    assert "It was a gift" in shop.mail()[-1]["text"]
+    shop.run("--local", "change-email", KID, "kid2@example.com")   # a refund still finds the key
+    shop.post("/api/mock/refund", {"session": oid})
+    assert all(lic["revoked"] for lic in shop.store.get_user("kid2@example.com")["licences"])

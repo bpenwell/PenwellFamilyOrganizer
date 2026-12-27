@@ -242,9 +242,17 @@
       <noscript><p>Prices need JavaScript to load. Or write to <a href="mailto:ben@handdowndrive.com">ben@handdowndrive.com</a> and we'll send them.</p></noscript>
     </div>
 
+    <div class="gift when-sale" id="gift">
+      <h3>Is it a gift?</h3>
+      <p>We email you a card to print, with room for a note. Nothing is sent to the other person: you give them the card when you like, and they open it on their computer with the code on it.</p>
+      <p>They need a computer with Windows 10 or 11, macOS 15 or newer, or 64-bit Linux. The app doesn't run on a phone or tablet.</p>
+      <div class="go" id="gift-buttons"></div>
+    </div>
+
     <div class="promise">
       <h3>Full refund within 30 days, for any reason</h3>
       <p>If it doesn't work with your phone, or isn't right for your family, ask for your money back within 30 days of paying for a key, or of a drive arriving. If you changed your mind about a drive, you pay to send it back.
+        For a key you give as a gift, the 30 days also start when you pay, not when the gift is opened.
         Bringing in phone photos needs a key, so you can't try that part first. <a href="refunds">How refunds work</a></p>
     </div>
     <p class="note">Sold in the United States for now. Family members you send a key to can be anywhere. Sales tax is added at checkout where it applies.</p>
@@ -273,6 +281,7 @@
     <details><summary>Why does Windows say it "protected your PC", or a Mac say it can't check the app?</summary><p>Because the app is new and isn't signed yet, so your computer can't tell who made it. Only download it from the link on this site. On Windows, click "More info" and "Run anyway". On a Mac, click "Done", then open System Settings, Privacy &amp; Security, and click "Open Anyway". The <a href="download">download page</a> has every step. Some Windows PCs don't offer that and can't open the app: those in Windows S mode, which only open programs from Microsoft's store, and those with Smart App Control on, which block new programs like this one.<span class="when-sale"> So try it free on your computer before you buy a key or a drive.</span></p></details>
     <details><summary>What does my family need to open their copy?</summary><p>The drive you copied for them and a computer. On Windows or Linux they plug it in and double-click Hand-Down Drive, if you put the app for their computer on the drive. On a Mac they <a href="download">download the app free</a> first, and the drive has to be in the exFAT format. They don't need a key or an account, and they'll see the names and stories you added. Names you add later show up once you plug their drive into your computer and bring the copy up to date. To add their own, they need a key, and Family includes four to give away.</p></details>
     <details><summary>How do family keys work?</summary><p>Family is five keys: one for you and four to give away. Your email has a link to your keys page. Type a relative's email there and we send them their own key, no password needed. A key doesn't include any photos, so give them a copy of the drive too. You can take a key back and give it to someone else.</p></details>
+    <details class="when-sale"><summary>Can I give a key as a gift?</summary><p>Yes. Tick "This is a gift" when you order. We email you a card to print, with room for a note, and nothing goes to the other person. They type the code from the card and their own email at handdowndrive.com/gift, and their key goes to them. The card has no end date, but the 30 days for a refund start the day you pay. They need a computer with Windows 10 or 11, macOS 15 or newer, or 64-bit Linux.</p></details>
     <details><summary>Can I get my money back?</summary><p><span class="when-wait">Yes. Once it's on sale, ask</span><span class="when-sale">Yes. Ask</span> within 30 days of paying for a key, or of a drive arriving. If a drive is broken or stops working in that time, we replace it or refund you, and pay the postage. If you just changed your mind about a drive, you pay the return postage.</p></details>
     <details><summary>Which drive do you send, and what am I paying for?</summary><p>A new Seagate Portable 2 TB, model STGX2000400. You can find the same drive for less in a store. Our price also covers setting it up, your key, shipping in the United States and 30-day returns. It ships within about a week, and your key comes by email right after you pay.</p></details>
     <details><summary>What's on a drive you ship?</summary><p>The Windows app and a page that says how to start. For a Mac or Linux, <a href="download">download the app free</a> and pick the drive in it: the drive works on all three. Copy your photos onto it. If you already use Hand-Down Drive on another drive, use "Copy drive" in the app to bring everything over, with its names, tags and stories. Photos you've hidden stay behind, and archived ones do too unless you tick them.</p></details>
@@ -321,9 +330,11 @@
     <h3 class="dlg-title" id="buy-title">Where should we send your key?</h3>
     <label for="buy-email">Your email</label>
     <input id="buy-email" type="email" autocomplete="email" required>
+    <label class="tick"><input id="buy-gift" type="checkbox"> This is a gift for someone else</label>
     <p class="fine" id="buy-note"></p>
-    <p class="fine" id="buy-licence">One payment. You're buying a licence to use Hand-Down Drive (see the <a href="terms" target="_blank" rel="noopener">terms</a>). Full refund within 30 days.</p>
-    <p class="fine">Haven't opened the app on your computer yet? <a href="download" target="_blank" rel="noopener" data-track="cta_clicked" data-track-cta="try_first_order">Try it free first</a>. A few computers can't open it.</p>
+    <p class="fine hidden" id="buy-needs"><b>They need a computer</b> with Windows 10 or 11, macOS 15 or newer, or 64-bit Linux. The app doesn't run on a phone or tablet.</p>
+    <p class="fine" id="buy-licence">One payment. You're buying a licence to use Hand-Down Drive (see the <a href="terms" target="_blank" rel="noopener">terms</a>). <span id="buy-refund">Full refund within 30 days.</span></p>
+    <p class="fine" id="buy-try">Haven't opened the app on your computer yet? <a href="download" target="_blank" rel="noopener" data-track="cta_clicked" data-track-cta="try_first_order">Try it free first</a>. A few computers can't open it.</p>
     <div class="go"><button class="btn" id="buy-go" type="submit">Continue to payment</button></div>
     <p class="msg" id="buy-msg" role="status"></p>
   </form>

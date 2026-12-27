@@ -69,6 +69,13 @@ Is it whole (from `KS1` to the end, one long line)? Does `find` say TAKEN BACK (
 > Please copy the whole key, from KS1 to the very end; it's long, and it's easy to miss the last part. The **Copy my key** button on
 > handdowndrive.com/account gets all of it.
 
+### A gift: lost card, wrong email, "can I still get a refund?"
+
+`find <the buyer's email, or the code>` says whether it was opened, and by whom. Lost the card: `resend <order id>` emails it to the buyer again. Opened with a mistyped
+email: `change-email <wrong> <right>`. Don't tell the buyer the email it was opened with. The 30 days start the day they paid, and only the buyer can ask.
+
+> I've sent your gift card again. Open the link in that email, add a note if you like, and print it. The code on it has no end date.
+
 ### Refund
 
 Refund in Stripe › Payments › the payment › Refund. A full refund stops the key and emails them by itself. Part of an order: see
