@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, always, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tooearly, toolpics, transcribe, updater, vault, videos)
+               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -40,6 +40,7 @@ class AppState:
         self.posters = None
         self.looks = None
         self.sharp = None
+        self.tones = None
         self.doc_looks = None  # doclook.Looks: pictures of the documents
         self.keeper = None  # snapshots.Keeper
         self.bestshot = None
@@ -361,7 +362,7 @@ def _start_keeper(lib: Library) -> None:
 def close_library() -> None:
     """Stop everything that works on the open library and let go of its drive."""
     with STATE.lock:
-        for job in (STATE.warmer, STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening, STATE.keeper):
+        for job in (STATE.warmer, STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.tones, STATE.bestshot, STATE.sharpening, STATE.keeper):
             if job:
                 job.stop.set()
         _stop_comparing()
@@ -898,6 +899,21 @@ def blurry_list(lib: Library, params: dict, sharper: set | None = None) -> dict:
 
 def thumbs_seen(lib: Library) -> dict:
     return _cached(lib, "thumbs", "look", lambda: toolpics.look(lib))
+
+
+def thumbs_colors(lib: Library, seen: dict, again: bool = False, everything: bool = False) -> dict:
+    """How far the colors of the thumbnails are (tones.py). What wasn't measured yet is begun when the page opens; after a stop, or when
+    it didn't work, only when somebody asks (`again`). `everything`: every photo in the library, for "Plain photos"."""
+    with STATE.lock:
+        job = STATE.tones if STATE.tones and STATE.tones.lib.lib_dir == lib.lib_dir else None
+        if not (job and job.thread.is_alive()):
+            todo = tones.missing(lib, None if everything else seen["why"].keys() - _leaving(lib))
+            if todo and (again or not job or job.state == "done" or everything and not job.everything):
+                job = STATE.tones = tones.Measurer(lib, todo, everything).start()
+            elif not todo:
+                return {"state": "done"}
+        st = job.ctl.status()
+        return {"state": st["state"], "done": job.done, "total": job.total, "eta_seconds": st["eta_seconds"]}
 
 
 def thumbs_dates(lib: Library) -> dict:
@@ -3128,7 +3144,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/thumbnails":
             lib = STATE.require_lib()
             gone, seen = _leaving(lib), thumbs_seen(lib)  # asked before and after: one may have gone while the list was made
-            return self._json(toolpics.listing(lib, seen, {**params, "leaving": gone | _leaving(lib)}))
+            colors = thumbs_colors(lib, seen, "again" in params, params.get("group") == ["plain"])  # before the list: what is done by now is in it
+            return self._json({**toolpics.listing(lib, seen, {**params, "leaving": gone | _leaving(lib)}), "measuring": colors})
         if path == "/api/sharpen":
             return self._json({"setup": STATE.sharpen_setup.status(),
                                "job": STATE.sharpening.status() if STATE.sharpening else None})
@@ -4416,7 +4433,7 @@ def _busy_writing() -> bool:
     # background helpers that fill in previews, look hashes and sharpness scores row by row ("starting" ones only read,
     # or wait for the one before them)
     return any(getattr(job, "state", None) == "working" for job in (
-        STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER)) or bool(STATE.pets and STATE.pets.active and STATE.pets.ctl.status()["state"] == "working") or bool(
+        STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.tones, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER)) or bool(STATE.pets and STATE.pets.active and STATE.pets.ctl.status()["state"] == "working") or bool(
         STATE.printed and STATE.printed.active and STATE.printed.ctl.status()["state"] == "working")
 
 
@@ -4693,7 +4710,7 @@ def restart_into(new_exe: str) -> None:
         if STATE.warmer:
             STATE.warmer.stop.set()
             STATE.warmer = None
-        for job in (STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.bestshot, STATE.sharpening, STATE.keeper):
+        for job in (STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.tones, STATE.bestshot, STATE.sharpening, STATE.keeper):
             if job:
                 job.stop.set()
         if STATE.transcribe:
