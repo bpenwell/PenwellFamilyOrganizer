@@ -2,6 +2,19 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.72.0 — 2026-12-27
+
+You can now name a dog or cat right beside an open photo, and far fewer pictures without a pet show up under Pets.
+
+- Open a photo: each pet the app found is listed below the faces, with a box for its name.
+- Pets in sideways and upside down photos are found more often.
+- The app looks through your photos for pets once more by itself. Names you gave are kept.
+
+You can now find the screenshots among your photos, and keep them or clear them out together.
+
+- Open Manage › Clean up › Screenshots. Each picture says why it's listed.
+- "Clear all" asks first. It leaves out pictures you used, such as ones with a story, a heart or a tag.
+
 ## 2.71.2 — 2026-12-27
 
 Fixed: under "Family and friends" in a person's details, the box for the name was too narrow to read. It now has a line of its own.
