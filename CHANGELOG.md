@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.66.0 — 2026-12-27
+
+You can now give Surprise me a theme: photos from this day in earlier years, your favorites, or one event at a time.
+
+- Click a name or an event under the photo to see more of the same.
+- Press Slideshow and lean back: the buttons go away until you move the mouse.
+
 ## 2.65.1 — 2026-12-26
 
 Fixed: cancelling an import from Immich looked as if every photo had come in.

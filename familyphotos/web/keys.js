@@ -24,7 +24,7 @@
     ['Surprise me', [
       [['Space'], 'Another random photo'],
       [['←'], 'The one before'],
-      [['p'], 'Shuffle play: a new photo every few seconds'],
+      [['p'], 'Slideshow: a new photo every few seconds'],
       [['f'], 'Make it a favorite (or not)'],
       [['d'], 'Every photo from that day'],
       [['i'], 'Open the photo\'s own page'],
