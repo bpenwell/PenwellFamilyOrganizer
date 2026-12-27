@@ -10,6 +10,10 @@ Routes (all JSON):
   GET  /api/ready                       may sales open: Stripe live, email to everyone (website/open_sales_check.py)
   POST /api/checkout                    (403 until tiers.json says sales_open) {tier, drive, email} -> {url}: Stripe Checkout (or the mock page). A key,
                                         a drive we set up and ship, or both (tiers.json "drives")
+                                        `gift`: the buyer gets a card with a code instead of the key
+  POST /api/gift                        {code} -> {plan, keys, state}: what a gift card's code is for
+  POST /api/gift/open                   {code, email} the person who got the card: their key goes to this email. Before this,
+                                        nobody but the buyer hears from us
   GET  /api/checkout/status?session=    is the order paid yet (the thank-you page polls this)
   POST /api/stripe/webhook              Stripe: paid -> keys by email; refunded / dispute lost -> key revoked
   POST /api/mock/complete               {session} local testing only: "pay" a mock checkout
@@ -61,6 +65,9 @@ LINK_GAP = 10 * 60        # at most one keys-page link email per 10 minutes per 
 RESEND_GAP = 10 * 60
 SHARE_DAYS = 30           # "Mia shared 12 people with you" waits this long for an answer
 INVITES_A_DAY = 20        # family key emails per buyer per day: giving and taking back in a loop can't send endless mail
+GIFT_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # none that look alike on paper
+GIFT_LENGTH = 12
+GIFT_STOPPED = "-"        # instead of an email: refunded before anyone opened it
 GRANT_TIME = 90           # seconds: a claimed order with no key after this was cut off halfway (the function stops at 70)
 
 
@@ -104,6 +111,8 @@ class App:
             ("GET", "/api/ready"): self.ready,
             ("POST", "/api/checkout"): self.checkout,
             ("GET", "/api/checkout/status"): self.checkout_status,
+            ("POST", "/api/gift"): self.gift,
+            ("POST", "/api/gift/open"): self.open_gift,
             ("POST", "/api/stripe/webhook"): self.stripe_webhook,
             ("POST", "/api/mock/complete"): self.mock_complete,
             ("POST", "/api/mock/refund"): self.mock_refund,
@@ -132,6 +141,7 @@ class App:
         }
         self.waitlist_limit = waitlist.RateLimit()
         self.unlock_limit = waitlist.RateLimit()
+        self.gift_limit = waitlist.RateLimit(limit=30)
         self.numbers = numbers.Numbers(self)
         self.routes.update(self.numbers.routes())
 
@@ -280,13 +290,14 @@ class App:
             raise ApiError(409, f"The {drive['name']} is sold out right now. Nothing was charged.")
         if drive and not tier and self.s.tiers["drives"].get("needs_key"):
             raise ApiError(400, "Every drive comes with a key. Pick Personal or Family.")
-        return self.start_checkout(tier, drive, auth.careful_email(body.get("email")), self.numbers.ref_of(req, body.get("ref")))
+        return self.start_checkout(tier, drive, auth.careful_email(body.get("email")), self.numbers.ref_of(req, body.get("ref")),
+                                   gift=body.get("gift") is True and tier is not None)
 
-    def start_checkout(self, tier, drive, email, ref, owner=False):
+    def start_checkout(self, tier, drive, email, ref, owner=False, gift=False):
         """The payment page for an order. `owner`: the owner trying it out from the numbers page, also while sales are closed."""
         oid = new_order_id()
         try:
-            out = self.pay.checkout(oid, tier, email, self.s.site_url, drive=drive, owner=owner)
+            out = self.pay.checkout(oid, tier, email, self.s.site_url, drive=drive, owner=owner, gift=gift)
         except PaymentError as e:
             print(f"CHECKOUT FAILED: {tier and tier['id']} {drive and drive['id']}: {e}", flush=True)
             raise ApiError(502, "The payment page couldn't open. Nothing was charged. Please try again in a minute."
@@ -294,7 +305,7 @@ class App:
         self.store.put_order({"id": oid, "status": "pending", "tier": tier["id"] if tier else None,
                               "drive": drive["id"] if drive else None, "email": email,
                               "amount": self._price(tier, drive), "created_at": int(time.time()),
-                              "live": self._live_money(), "ref": ref,
+                              "live": self._live_money(), "ref": ref, **({"gift": True} if gift else {}),
                               **({"stripe_session": out["stripe_session"]} if "stripe_session" in out else {})})
         return {"url": out["url"], "session": oid}
 
@@ -310,6 +321,7 @@ class App:
         return {"status": o["status"], "tier": o["tier"], "drive": o.get("drive"), "email": f"{name[:2]}…@{domain}",
                 "amount": o.get("amount"), "currency": self.s.tiers["currency"],
                 "presale": bool(self.s.tiers.get("presale")), "emailed": not o.get("emails_left"),
+                "gift": bool(o.get("gift")),
                 "family_keys": self._tier(o["tier"])["invites"] if o["tier"] else 0}
 
     def stripe_webhook(self, req):
@@ -405,7 +417,9 @@ class App:
         """Refunded or charged back: revoke the key this order made. If that was the buyer's last key,
         the family keys they gave are revoked too and the plan ends."""
         tier, drive = self._order_parts(order)
-        user = self.store.get_user(order["email"]) if tier else None
+        if order.get("gift_code"):
+            self.store.claim_gift(order["gift_code"], GIFT_STOPPED)   # not opened yet: now nobody can
+        user = self.store.get_user(self._key_email(order)) if tier else None
         if user:   # first the keys: if anything after this fails, Stripe's next try finds them already stopped
             for lic in user.get("licences", []):
                 if lic.get("order") == order["id"]:
@@ -486,29 +500,105 @@ class App:
         tier, drive = self._order_parts(order)
         user = self.store.get_user(order["email"])
         repeat = bool(user and user["role"] == "owner")
-        left = (["drive"] if drive else []) + (["ship"] if drive else []) + (["key"] if tier else [])
+        left = (["drive"] if drive else []) + (["ship"] if drive else []) + (["gift" if order.get("gift") else "key"] if tier else [])
         if drive:
             order["ship_status"] = "to_set_up"
-        if tier and not any(lic.get("order") == order["id"] for lic in (user or {}).get("licences", [])):
-            if user and user["role"] == "member":
-                # a family member bought their own: leave the old family (its key goes back to that family)
-                self._detach(user)
-                self._revoke_all(user)
-                user.update(role="owner", tier=None, invites_allowed=0, members=[])
-                user.pop("owner", None)
-            if user:
+        if tier and order.get("gift"):   # the key is made when the card's code is typed in, for the person who does
+            if not order.get("gift_code"):
+                order["gift_code"] = "".join(secrets.choice(GIFT_LETTERS) for _ in range(GIFT_LENGTH))
+            self.store.put_order({"id": "gift_" + order["gift_code"], "status": "link", "order": order["id"]})
+        elif tier:
+            if self._give_key(order, tier, order["email"]):
                 order["added"] = True   # an earlier key is on this email: "was added" instead of a welcome
-            else:
-                user = self._new_user(order["email"], "owner", tier=tier["id"], invites_allowed=tier["invites"],
-                                      members=[])
-            user.setdefault("orders", []).append(order["id"])
-            self._issue(user, tier, "owner", order=order["id"])
-            self._fit_plan(user)   # keeps the bigger plan, and adds up the family keys
-            self.store.put_user(user)
         order["emails_left"] = left
         order.setdefault("paid_at", int(time.time()))
         self.store.put_order(order)
         self._track_sale(order, tier, drive, repeat=repeat)
+
+    def _give_key(self, order, tier, email):
+        """The key of an order, made once, for this email. True: they had an account here already."""
+        user = self.store.get_user(email)
+        if any(lic.get("order") == order["id"] for lic in (user or {}).get("licences", [])):
+            return False
+        had = bool(user)
+        if user and user["role"] == "member":
+            # a family member with a key of their own: leave the old family (its key goes back to that family)
+            self._detach(user)
+            self._revoke_all(user)
+            user.update(role="owner", tier=None, invites_allowed=0, members=[])
+            user.pop("owner", None)
+        if not user:
+            user = self._new_user(email, "owner", tier=tier["id"], invites_allowed=tier["invites"], members=[])
+        user.setdefault("orders", []).append(order["id"])
+        self._issue(user, tier, "owner", order=order["id"])
+        self._fit_plan(user)   # keeps the bigger plan, and adds up the family keys
+        self.store.put_user(user)
+        return had
+
+    # ---- a key as a gift ----
+    # The buyer gets a card with a code. The key is made when somebody types that code and their own email on /gift, so the
+    # buyer decides when the other person hears of it, and we never ask who it is for.
+    def _key_email(self, order):
+        """Who has the key of an order: the buyer, or whoever opened the gift ("" while nobody has)."""
+        if not order.get("gift"):
+            return order["email"]
+        link = self.store.get_order("gift_" + order["gift_code"]) if order.get("gift_code") else None
+        return (link or {}).get("to", "")
+
+    def _gift_order(self, req, body):
+        """(order, who opened it) for the code on a card."""
+        if not self.gift_limit.allow(waitlist.client_ip(req.headers)):
+            raise ApiError(429, "That's a lot of tries. Wait 10 minutes, then try again.")
+        code = "".join(c for c in str(body.get("code") or "").upper() if c.isalnum())
+        link = self.store.get_order("gift_" + code) if len(code) == GIFT_LENGTH else None
+        order = self.store.get_order(link["order"]) if link else None
+        if not order or order.get("gift_code") != code:
+            # not a 404: CloudFront puts the site's "not found" page in place of those, and these words would be lost
+            raise ApiError(409, f"We don't know that code. Check it against the card: it has {GIFT_LENGTH} letters and numbers.")
+        return order, link.get("to", "")
+
+    def gift(self, req):
+        order, to = self._gift_order(req, req.json())
+        tier = self._tier(order["tier"])
+        return {"plan": tier["name"], "keys": tier["invites"] + 1, "drive": bool(order.get("drive")), "code": emails.gift_code(order["gift_code"]),
+                "state": "stopped" if order["status"] != "fulfilled" else "opened" if to else "ready"}
+
+    def open_gift(self, req):
+        body = req.json()
+        order, to = self._gift_order(req, body)
+        email = auth.careful_email(body.get("email"), "Your key goes to this address.")
+        stopped = ApiError(409, "This gift doesn't work any more. Please ask the person who gave it to you.")
+        if order["status"] != "fulfilled":
+            raise stopped
+        if to and to != email:
+            raise ApiError(409, "This gift was already opened with another email address. If that wasn't you, write to us.")
+        tier, user = self._tier(order["tier"]), self.store.get_user(email)
+        mine = next((lic for lic in (user or {}).get("licences", []) if lic.get("order") == order["id"]), None)
+        if mine and mine.get("revoked"):
+            raise stopped
+        if not mine and self._live_key(user) and not tier["invites"]:
+            raise ApiError(409, "That email already has a working key, so this gift wouldn't add anything. The card still works: "
+                                "use another email, or pass it on to someone else.")
+        if mine and user.get("key_sent", 0) + RESEND_GAP > time.time():
+            return {"ok": True, "email": email}   # sent a moment ago
+        if not self.store.once_every("gift:" + order["id"], 20):   # pressed twice: one key, one email
+            raise ApiError(429, "We're opening your gift. Wait half a minute, then try again.")
+        if not self.store.claim_gift(order["gift_code"], email):
+            raise ApiError(409, "This gift was opened a moment ago with another email address.")
+        self._give_key(order, tier, email)
+        user = self.store.get_user(email)
+        key = next(lic["key"] for lic in user["licences"] if lic.get("order") == order["id"])
+        if not mine and order.get("ref") != numbers.OWN and not self.numbers.ours(req):
+            self.analytics.capture("gift_opened", licence.new_id(), {"tier": tier["id"]})   # a throwaway id: no email
+        try:
+            self.mail.send(email, *emails.given(self.s, tier, key, self._link(user), gift=True))
+        except Exception:
+            traceback.print_exc()
+            raise ApiError(503, "Your gift is open and your key is ready, but the email didn't go out. Wait half a minute, then "
+                                "press the button again.")
+        user["key_sent"] = int(time.time())
+        self.store.put_user(user)
+        return {"ok": True, "email": email}
 
     def give_key(self, email, tier_id, pcs=None):
         """A key nobody pays for (the owner, a tester, a gift). It works like a bought one: keys page, unlocking by email,
@@ -543,6 +633,8 @@ class App:
                     self.mail.send(order["email"], *emails.drive_ordered(self.s, drive, tier, order))
                 elif name == "ship":
                     self._tell_shipper(*emails.drive_to_ship(self.s, drive, tier, order))
+                elif name == "gift":
+                    self.mail.send(order["email"], *emails.gift_card(self.s, tier, drive, order))
                 elif name == "key":
                     user = self.store.get_user(order["email"]) or {}
                     lic = next((x for x in user.get("licences", []) if x.get("order") == order["id"]), None)
@@ -557,7 +649,7 @@ class App:
                     user = self.store.get_user(order["email"]) or {}
                     works = tier and any(not x.get("revoked") for x in user.get("licences", []))   # paid twice, say
                     self.mail.send(order["email"], *emails.refunded(
-                        self.s, tier, drive, link=self._link(user) if works else None, family_keys=user.get("invites_allowed", 0)))
+                        self.s, tier, drive, link=self._link(user) if works else None, gift=bool(order.get("gift")), family_keys=user.get("invites_allowed", 0)))
             except Exception as e:
                 failed = e
                 print(f"order {order['id']}: the {name} email wasn't sent: {type(e).__name__}: {e}", flush=True)
@@ -580,7 +672,7 @@ class App:
         self.analytics.capture("order_fulfilled", order["id"], {
             "tier": tier["id"] if tier else None, "drive": drive["id"] if drive else None, "revenue": cents / 100, "currency": self.s.tiers["currency"].upper(),
             "presale": bool(self.s.tiers.get("presale")), "repeat_buyer": repeat, "payments": self.pay.name,
-            "live": order.get("live") is True, "ref": order.get("ref") or None})
+            "live": order.get("live") is True, "ref": order.get("ref") or None, "gift": bool(order.get("gift"))})
 
     def _detach(self, member):
         owner = self.store.get_user(member.get("owner", ""))

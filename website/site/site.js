@@ -22,8 +22,8 @@ function orderCents(drive, tier) {
 const orderName = (drive, tier) => [drive && drive.name, tier && `${tier.name} key`].filter(Boolean).join(" + ");
 
 // One button for every order: buys once sales are open, joins the waitlist for exactly that choice before.
-function orderButton(cls, label, drive, tier) {
-  const ids = `data-drive="${esc(drive ? drive.id : "")}" data-tier="${esc(tier ? tier.id : "")}"`;
+function orderButton(cls, label, drive, tier, gift) {
+  const ids = `data-drive="${esc(drive ? drive.id : "")}" data-tier="${esc(tier ? tier.id : "")}"${gift ? " data-gift" : ""}`;
   if (selling && drive && drive.sold_out) return `<button class="${cls}" type="button" disabled>Sold out right now</button>`;
   if (selling) return `<button class="${cls}" type="button" data-order ${ids}>${label}</button>`;
   return `<button class="${cls}" type="button" data-waitlist="" data-where="${drive ? "drives" : "pricing"}" data-want="${esc([drive && drive.id, tier && tier.id].filter(Boolean).join(","))}"`
@@ -67,6 +67,7 @@ async function loadTiers() {
   tiers = data.tiers; currency = data.currency; shop = data.drives;
   showDrives();
   $("#tiers").innerHTML = tiers.map((t) => tierCard(t, data.presale)).join("");
+  $("#gift-buttons").innerHTML = tiers.map((t) => orderButton("btn ghost", `Give ${esc(t.name)} · ${esc(price(t.price_cents))}`, null, t, true)).join("");
   $("#hero-key").textContent = `${selling ? "" : "planned at "}${price(leadTier().price_cents)} once`;
   $("#key-cost").textContent = `From ${price(Math.min(...tiers.map((t) => t.price_cents)))}, paid once`;
   $("#choose-key").textContent = `From ${price(Math.min(...tiers.map((t) => t.price_cents)))}, once`;
@@ -200,24 +201,39 @@ function savedChoice() {
   try {
     const c = JSON.parse(sessionStorage.getItem(CHOICE)) || {};
     const d = driveOf(c.drive), t = tierOf(c.tier);
-    return t && (c.drive ? d && !d.sold_out : true) ? [d, t] : null;
+    return t && (c.drive ? d && !d.sold_out : true) ? [d, t, c.gift === true] : null;
   } catch (e) { return null; }
 }
 function showUnfinished() {
   const c = selling && savedChoice(), box = $("#unfinished");
   box.classList.toggle("hidden", !c);
   if (!c) return;
-  box.innerHTML = `<p><b>Your choice is still here:</b> ${esc(orderName(...c))}, ${esc(price(orderCents(...c)))}</p>
+  box.innerHTML = `<p><b>Your choice is still here:</b> ${esc(orderName(...c))}${c[2] ? ", as a gift" : ""}, ${esc(price(orderCents(...c)))}</p>
     ${orderButton("btn", "Continue to payment", ...c)}<button class="linkish" type="button" data-forget>Never mind</button>`;
 }
 
-function openBuy(id, driveId) {
+// What the order box says: where the key goes, or for a gift, that only the buyer hears from us.
+function sayGift() {
+  const gift = $("#buy-gift").checked, d = chosenDrive;
+  $("#buy-title").textContent = gift ? "Where should we send the gift card?" : "Where should we send your key?";
+  $("#buy-note").textContent = gift
+    ? "After you pay, we email you a card to print, with room for a note. We don't write to the other person. You give them the card when you like."
+      + (d ? " The next page asks where to ship the drive: your address, or theirs." : "")
+    : "Check it's right: your key goes to this address after you pay." + (d ? " The next page asks where to ship the drive." : "");
+  $("#buy-refund").textContent = !gift ? "Full refund within 30 days."
+    : `Full refund within 30 days. For the key, they start the day you pay, not the day the gift is opened.${d ? " For the drive, they start the day it arrives." : ""}`;
+  $("#buy-needs").classList.toggle("hidden", !gift);
+  $("#buy-try").classList.toggle("hidden", gift);
+}
+$("#buy-gift").addEventListener("change", sayGift);
+
+function openBuy(id, driveId, gift) {
   chosen = tierOf(id); chosenDrive = driveOf(driveId);
   if (!chosen) return;
   const cents = orderCents(chosenDrive, chosen);
   $("#buy-tier").textContent = `${orderName(chosenDrive, chosen)} · ${price(cents)} once`;
-  $("#buy-note").textContent = "Check it's right: your key goes to this address after you pay."
-    + (chosenDrive ? " The next page asks where to ship the drive." : "");
+  $("#buy-gift").checked = !!gift;
+  sayGift();
   $("#buy-msg").textContent = "";
   $("#buy-msg").className = "msg";
   $("#buy-go").disabled = false;
@@ -228,7 +244,7 @@ function openBuy(id, driveId) {
 
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-order]");
-  if (b) openBuy(b.dataset.tier, b.dataset.drive);
+  if (b) openBuy(b.dataset.tier, b.dataset.drive, "gift" in b.dataset);
   if (e.target.closest("[data-forget]")) { sessionStorage.setItem(CHOICE, JSON.stringify({ ref: cameFrom() })); showUnfinished(); }
   if (e.target.closest("[data-close]")) $("#buy").close();
 });
@@ -251,11 +267,11 @@ $("#buy-form").addEventListener("submit", async (e) => {
   const go = $("#buy-go"), msg = $("#buy-msg");
   go.disabled = true; msg.className = "msg"; msg.textContent = "Opening payment…";
   try {
-    const ref = cameFrom();
-    const data = await post("/api/checkout", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value, ref });
+    const ref = cameFrom(), gift = $("#buy-gift").checked;
+    const data = await post("/api/checkout", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value, ref, gift });
     const cents = orderCents(chosenDrive, chosen);
-    try { sessionStorage.setItem(CHOICE, JSON.stringify({ drive: chosenDrive && chosenDrive.id, tier: chosen && chosen.id, ref })); } catch (e) { /* no storage: nothing to come back to */ }
-    kTrack("checkout_started", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase(),
+    try { sessionStorage.setItem(CHOICE, JSON.stringify({ drive: chosenDrive && chosenDrive.id, tier: chosen && chosen.id, ref, gift })); } catch (e) { /* no storage: nothing to come back to */ }
+    kTrack("checkout_started", { gift, tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase(),
       payments: data.url && data.url.startsWith("https://checkout.stripe.com") ? "stripe" : "mock" });
     location.href = data.url;   // Stripe's checkout page (locally: the pretend card page)
   } catch (err) {

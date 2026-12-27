@@ -24,7 +24,7 @@ import json
 import re
 import threading
 
-from . import jobs, lineage, safety, tones
+from . import jobs, lineage, safety, screenshots, tones
 from .catalog import Library
 from .metadata import UNCERTAIN_SOURCES
 
@@ -89,19 +89,21 @@ def found(lib: Library) -> dict[int, tuple[str, bool]]:
     """Every picture there is a reason for: id -> (why, sure). Only the catalog is read."""
     c = lib.conn()
     ensure_schema(c)
-    out = {}
+    out, shots = {}, screenshots.shots(lib)
     for n, r in enumerate(c.execute(
             "SELECT p.id, p.path, o.orig_path, p.width, p.height, p.lat, p.date_source, p.taken_at,"
             " COALESCE(p.camera_make, p.camera_model, '') AS camera"
             f" FROM photos p LEFT JOIN origins o ON o.photo_id=p.id WHERE {LIVE} AND p.width > 0 AND p.height > 0"
             f" AND (MAX(p.width, p.height) <= {SMALL} OR p.path LIKE '%output/%' OR o.orig_path LIKE '%output/%' OR p.filename LIKE 'albumart%')")):
+        if n % 500 == 0:
+            jobs.breathe()
+        if r["id"] in shots:  # it has a page of its own
+            continue
         known = r["lat"] is not None or _sure_date(r)
         for path in (r["orig_path"], r["path"]):
             got = path and judge(path, r["width"], r["height"], bool(r["camera"]), known)
             if got and (r["id"] not in out or got[1] and not out[r["id"]][1]):
                 out[r["id"]] = got
-        if n % 500 == 0:
-            jobs.breathe()
     return out
 
 
@@ -295,7 +297,7 @@ def listing(lib: Library, seen: dict, params: dict) -> dict:
     if one("all") == "1":
         return {"ids": every, "dates": dates}
     group = one("group") if one("group") in ("check", "plain") else "sure"
-    plain = tones.plain(lib) - seen["group"].keys() - leaving
+    plain = tones.plain(lib) - seen["group"].keys() - screenshots.shots(lib) - leaving
     full_kept = plain & kept(lib) if plain else set()
     if group == "plain":
         ids = sorted(full_kept if one("kept") == "1" else plain - full_kept)

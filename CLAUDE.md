@@ -54,11 +54,13 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `delete_all` ("Delete all face data", People › Options, free without a key) wipes the face codes, small pictures, spare and damaged catalogs; names given by hand stay as tags
     people only in the background (`background_flags`: size beside the biggest face, edge, unclear; `faces.background`, reworked when `BG_RULE` changes) get no
     group and no guess unless `set_show_background`; a "no" also rules out look-alikes of that face (`_ruled_out`) and ends the guessing on it
+    a photo without a clear face is looked at turned too (docs/sideways-faces.md): boxes are in the photo as it is, `turns` puts a face upright; `photo_faces` gives them as shown
     naming is group-first (the family asked for it): `name_group` confirms the faces that were on screen and the rest that clearly belong, remembers the ones clicked away, and leaves the
     doubtful ones to the matching; `_trusted` keeps a wrongly confirmed face from teaching it; `_settle_groups` moves corrected faces to the right group after each check (`cluster_all` takes half a minute, so never per change)
   * `pets.py` People › Pets (docs/pets.md): dogs and cats found (NanoDet, then YOLOX), told apart and named like faces, tag group `Pets` (source `pet`), never
     People. Off until asked for (`meta.pets_state`), models downloaded once, the job waits for every other one; the small pictures are in the table
-    itself, so hiding and copies take them along; `web/pets.js`
+    itself, so hiding and copies take them along; `web/pets.js` (also the pets beside an open photo: `viewerPets`). Every find gets two closer looks (`_sure`): hair, faces in a crowd
+    and ultrasounds look like pets from afar. Raising `LOOK` has every photo looked at again by itself; what the family said stays
   * `printed.py` dates printed on the picture (docs/printed-dates.md): two text readers (PP-OCRv6, downloaded once) read them on this computer. Only a suggestion, in
     `printed_dates`: Fix the date offers it for the open photo, Manage › Dates lists them (`accept` makes an ordinary fixed date, with undo). The job looks only at photos
     without a sure date, off until asked for (`meta.printed_state`), then new photos by themselves, waiting for every other job; `web/printed.js`
@@ -233,6 +235,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `bestshot.py` a job over the duplicate sets and blurry photos: first whether there is somebody in each (docs/people-in-photos.md: `people_hint` keeps the numbers, `level_sql`
     makes yes, maybe, no or not checked yet of them; the family clears whole pages by it, so an unsure one is never called "No people"), then which look-alike is the best shot
   * `blur.py` sharpness score from each preview, Manage › Blurry and filter; "it's fine" marks (`photos.blur_ok`)
+  * `screenshots.py` Manage › Screenshots (`web/screenshots.js`): `judge` lists a picture only for a reason the page shows (`shot` 2 surely: the phone's note
+    in the file, its name or its first folder, no camera; 1 maybe: a PNG the size of a phone screen in `SCREENS`). `RULES` up = everything is judged again from the catalog;
+    the note is read once per file (`shot_note`, `Finder`); `shot_ok` is what somebody kept. "Clear all" is `clearable`: sure ones nobody used (`toolpics.held`).
+    One picture, one list: Thumbnails and Plain photos leave out everything listed here (`shots`), kept or not
   * `toolpics.py` Manage › Thumbnails (`web/toolpics.js`): small pictures other programs made, each for a reason (`WHY`: folder, name, Apple library, album cover, a script's output folder), judged by where
     it was first (`lineage.origins`). "Clear all" leaves out what the family used (`held`: named face or pet, story, heart, own tag or date), thumbnails with no full-size photo here (`full_size`, group
     `check`) and stills that may show a printed date (`_waiting`, until printed.py found none or somebody answered). `_full_again` remembers which
@@ -258,7 +264,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     index `ix_photos_documents` (write `kind='document'` as a literal or it isn't used); the Photos tab always sends `nodocs=1` (`search.hide_kinds`) and a search says how many match. `open_here` opens one in this
     computer's program, by id only. Documents are in no event, and their names never go to AI tags.
     An import from another drive brings them only when "Include documents" is ticked (`phones.new_documents`, body `documents: true`), into `phones.DOC_DEST`, never beside photos: a folder with documents keeps its photos from being sorted
-  * `web/manage.js` the Manage hub: the checklist `STEPS` (duplicates and blurry first, asked for by the family; folded at the start, fixed order and numbers, every box counted). `server.manage_summary` answers at once: comparing photos
+  * `web/manage.js` the Manage hub: the checklist `STEPS` (screenshots, duplicates and blurry first, asked for by the family; folded at the start, fixed order and numbers, every box counted). `server.manage_summary` answers at once: comparing photos
     runs on its own thread (`_Compare`, a job with time left), what isn't final is in `still`, what broke in `failed`; never call a step done while it is in either
   * the bar at the bottom (`renderWorkbar` in app.js, `WORK.jobs`) is one bar shared between the tasks under way, each with its own piece and name; how many fit goes by the window.
     One bar at a time (the family asked for this): while the import page shows an import, the bottom bar leaves it and every other task out. A bar that doesn't know how far it is
