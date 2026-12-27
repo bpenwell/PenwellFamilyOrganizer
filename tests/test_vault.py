@@ -37,12 +37,22 @@ def _post(base, path, body):  # noqa: F811
 
 
 def _drive_bytes(root):
-    """Everything on the drive, as one blob, to look for leftovers."""
+    """Everything on the drive, as one blob, to look for leftovers. Windows keeps others out of a catalog while a
+    background job saves to it, so such a file is asked for again until it can be read."""
+    def read(p):
+        for _ in range(200):
+            try:
+                with open(p, "rb") as f:
+                    return f.read()
+            except PermissionError:
+                time.sleep(0.05)
+        with open(p, "rb") as f:
+            return f.read()
+
     out = b""
     for p in glob.glob(os.path.join(root, "**", "*"), recursive=True):
         if os.path.isfile(p):
-            with open(p, "rb") as f:
-                out += f.read()
+            out += read(p)
     return out
 
 

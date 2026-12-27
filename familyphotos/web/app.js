@@ -2496,6 +2496,7 @@ async function renderViewer(quick) {
   const tagEl = (t) => photoTagChip(it, t, renderViewer, org); // photoedit.js: click renames, ✓ keeps, × removes
   const ageLine = d.ages.length ? d.ages.map((a) => `${a.name} ${a.age}`).join(', ') : null;
   const backTo = again ? infoPlace(info) : null;
+  const typing = again && typeof faceTyping === 'function' ? faceTyping(info) : null;  // a name box they're in stays open
   const slower = again ? [...info.querySelectorAll('.similar, .transcript')] : [];  // asked for again below: the old ones hold their place
   put(info, 
     h('div', { class: 'vhead' }, h('h2', { style: { margin: 0 } }, d.date_said ? d.date_said.when : fmtDate(d.taken_at, true)), closeX()),
@@ -2561,9 +2562,10 @@ async function renderViewer(quick) {
       org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Exact copies'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null);
   if (it.kind === 'photo' && org && !d.archived && d.status !== 'damaged') addRotate(v, it, media, d);
-  if (typeof viewerFaces === 'function' && it.kind === 'photo') viewerFaces(it, d, info, media);
+  if (typeof viewerFaces === 'function' && it.kind === 'photo') viewerFaces(it, d, info, media, typing);
   add(info, slower);
   if (backTo) backTo();
+  if (typing) faceTypingOn(info, typing);
   if (it.kind === 'photo') sharp.then(() => { if (still() && v._stage === stage) similarPanel(it, info); });
   if (it.kind === 'video') {
     const tb = await transcriptBox(it, media);

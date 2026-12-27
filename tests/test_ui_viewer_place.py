@@ -18,7 +18,7 @@ WATCH = """id => {
 }"""
 
 
-def _crowd(page, n=14):  # noqa: F811
+def _crowd(page, n=24):  # noqa: F811
     """A photo with many faces, all guesses, opened in the viewer and scrolled down to the last ones."""
     from familyphotos import server as srv_mod
 
@@ -30,7 +30,7 @@ def _crowd(page, n=14):  # noqa: F811
     one = dict(zip(cols, c.execute(f"SELECT {','.join(cols)} FROM faces WHERE photo_id=? AND status='ok'", (pid,)).fetchone()))
     c.execute("DELETE FROM faces WHERE photo_id=?", (pid,))
     for i in range(n):
-        one.update(x=0.02 + i * 0.065, w=0.06, person=f"Cousin {i + 1}", person_source="suggested", match=0.45)
+        one.update(x=0.02 + i * 0.9 / n, w=0.03, person=f"Cousin {i + 1}", person_source="suggested", match=0.45)
         c.execute(f"INSERT INTO faces({','.join(cols)}) VALUES({','.join('?' * len(cols))})", [one[k] for k in cols])
     c.commit()
     ids = [r[0] for r in c.execute("SELECT id FROM faces WHERE photo_id=? ORDER BY x", (pid,))]
@@ -49,7 +49,7 @@ def _done(page):  # noqa: F811
     page.wait_for_function("!savesOn() && !SAVES.match")
     page.wait_for_load_state("networkidle")
     page.wait_for_timeout(300)
-    return page.evaluate("__stop()")
+    return page.evaluate("window.__stop ? __stop() : []")
 
 
 def test_the_list_stays_put_while_names_are_confirmed_and_changed(page):  # noqa: F811
@@ -59,6 +59,8 @@ def test_the_list_stays_put_while_names_are_confirmed_and_changed(page):  # noqa
       i.scrollTop += document.querySelector(`.vface[data-face="${id}"]`).getBoundingClientRect().top - i.getBoundingClientRect().top - 40; }""", above)
     page.wait_for_timeout(100)
     assert page.evaluate("document.querySelector('.viewer .info').scrollTop") > 300
+    # room below, or the list has to move when the bar at the bottom closes
+    assert page.evaluate("(i => i.scrollHeight - i.clientHeight - i.scrollTop)(document.querySelector('.viewer .info'))") > 100
     page.evaluate(WATCH, above)
 
     _face(page, mine).locator("button:text-is('Yes')").click()
@@ -87,9 +89,32 @@ def test_the_very_end_of_the_list_stays_too(page):  # noqa: F811
     page.wait_for_timeout(100)
     page.evaluate(WATCH, ids[-2])
     _face(page, ids[-1]).locator("button:text-is('Yes')").click()
-    page.wait_for_selector(".viewer .info .tag:has-text('Cousin 14')")
+    page.wait_for_selector(".viewer .info .tag:has-text('Cousin 24')")
     seen = _done(page)
     assert min(top for top, _ in seen) > 300
+    assert not page.errors
+
+
+def test_an_open_name_box_outlives_a_redraw(page):  # noqa: F811
+    """The answer to the face before arrives while they are at the next one: what they opened and typed stays, unsaved."""
+    _lib, _pid, ids = _crowd(page, 4)
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if r.url.endswith("/api/faces/name") else None)
+    _face(page, ids[1]).locator("button:has-text('Someone else')").click()
+    for typed in ("", "Grandma R"):
+        page.keyboard.type(typed)
+        page.evaluate("document.querySelector('.viewer .info .viewer-faces').id = 'old'")
+        page.evaluate("renderViewer()")
+        page.wait_for_selector(".viewer .info .viewer-faces:not(#old)")
+        box = _face(page, ids[1]).locator("input")
+        assert box.input_value() == typed
+        assert box.evaluate("el => el === document.activeElement")
+    page.keyboard.type("ose")
+    assert not asked
+    page.keyboard.press("Enter")
+    page.wait_for_selector(f'.vface[data-face="{ids[1]}"]:has-text("Grandma Rose")')
+    _done(page)
+    assert len(asked) == 1
     assert not page.errors
 
 
