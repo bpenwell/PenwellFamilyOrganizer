@@ -30,14 +30,24 @@ function orderButton(cls, label, drive, tier) {
     + ` data-want-name="${esc(orderName(drive, tier))}">${label}</button>`;
 }
 
+// A price for a while (tiers.json "deal"): the server takes it off by itself, and always says what it costs after
+const dealLine = (t) => `${t.deal.name} through ${t.deal.last_day}, then ${price(t.deal.then_cents)}`;
+function showDeal() {
+  const t = selling && tiers.find((x) => x.deal), box = $("#deal");
+  box.classList.toggle("hidden", !t);
+  if (!t) return;
+  $("#deal-text").textContent = `${t.deal.name}: the ${t.name} key is ${price(t.price_cents)} through ${t.deal.last_day}, then ${price(t.deal.then_cents)}. `
+    + `For you and ${t.invites} relatives, paid once.`;
+}
+
 function tierCard(t, presale) {
-  const was = t.list_price_cents > t.price_cents ? `<span class="was">${esc(price(t.list_price_cents))}</span>` : "";
+  const was = !t.deal && t.list_price_cents > t.price_cents ? `<span class="was">${esc(price(t.list_price_cents))}</span>` : "";
   return `
     <div class="tier${t.featured ? " featured" : ""}">
       ${t.featured ? '<span class="flag">For the family</span>' : ""}
       <h3>${esc(t.name)} key</h3>
       <div class="price">${esc(price(t.price_cents))}${was}</div>
-      <div class="once">${presale ? "Launch price, paid once" : "Paid once, no subscription"}</div>
+      <div class="once">${t.deal ? `${esc(dealLine(t))}. Paid once` : presale ? "Launch price, paid once" : "Paid once, no subscription"}</div>
       <span class="seats">${t.seats === 1 ? "1 key" : `${t.seats} keys: you + ${t.invites} relatives`}</span>
       <p>${esc(t.blurb || "")}</p>
       <ul>${(t.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
@@ -65,6 +75,7 @@ async function loadTiers() {
   selling = data.sales_open === true;
   document.documentElement.classList.toggle("on-sale", selling);
   tiers = data.tiers; currency = data.currency; shop = data.drives;
+  showDeal();
   showDrives();
   $("#tiers").innerHTML = tiers.map((t) => tierCard(t, data.presale)).join("");
   $("#hero-key").textContent = `${selling ? "" : "planned at "}${price(leadTier().price_cents)} once`;
@@ -83,9 +94,9 @@ async function loadTiers() {
 let moved = false;
 for (const ev of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(ev, () => { moved = true; }, { once: true, passive: true });
 
-// The drive that leads the page, and the key it is priced with first: the cheapest way to get everything
+// The drive that leads the page, and the key it is priced with first: the cheapest way to get everything (the bigger key when both cost the same)
 const leadDrive = () => (shop && (shop.options || []).find((d) => d.featured)) || (shop && (shop.options || [])[0]) || null;
-const leadTier = () => tiers.reduce((a, b) => (b.price_cents < a.price_cents ? b : a));
+const leadTier = () => tiers.reduce((a, b) => (b.price_cents <= a.price_cents ? b : a));
 
 // Five years of cloud against our own drive with a key. The cloud row is a 2 TB plan, so only a 2 TB drive is compared.
 function showReceipt() {
@@ -96,7 +107,7 @@ function showReceipt() {
   $("#receipt-ours").textContent = price(all);
   $("#receipt-second").textContent = `about ${price(second)}`;   // one drive is not a backup, so the fair total has two
   $("#receipt-total").textContent = both;
-  $("#receipt-own").textContent = `Already have two drives? Then you only need a key: ${tiers.map((x) => price(x.price_cents)).join(" or ")}.`;
+  $("#receipt-own").textContent = `Already have two drives? Then you only need a key: ${[...new Set(tiers.map((x) => price(x.price_cents)))].join(" or ")}.`;
   $("#receipt").setAttribute("aria-label", `Five years of a 2 terabyte cloud plan costs about 600 dollars. Our 2 terabyte drive with a ${t.name} key costs ${price(all)}, and another drive for the second copy about ${price(second)}: ${both} in all, once.`);
   $("#cloud-line").textContent = `We sell one with a key. With another drive for the second copy, it costs as much as about ${Math.round((all + second) / 999)} months of a 2 TB cloud plan.`;
 }
@@ -214,6 +225,7 @@ function showUnfinished() {
 function openBuy(id, driveId) {
   chosen = tierOf(id); chosenDrive = driveOf(driveId);
   if (!chosen) return;
+  if (chosen.deal && Date.now() / 1000 >= chosen.deal.ends) { location.reload(); return; }   // left open since before the deal ended
   const cents = orderCents(chosenDrive, chosen);
   $("#buy-tier").textContent = `${orderName(chosenDrive, chosen)} · ${price(cents)} once`;
   $("#buy-note").textContent = "Check it's right: your key goes to this address after you pay."

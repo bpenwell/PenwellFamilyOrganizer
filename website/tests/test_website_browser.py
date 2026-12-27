@@ -291,3 +291,21 @@ def test_the_mac_files_come_from_the_newest_release_that_has_them(shop):
     page.goto(url + "/download")
     page.wait_for_selector('[data-file=mac_intel][href*="/v2/"]')
     assert [a.get_attribute("href").split("/")[-2] for a in page.locator("[data-file]:visible").all()] == ["v2", "v2"]
+
+
+def test_the_deal_says_what_it_costs_after_and_goes_away(shop):
+    import time
+    from datetime import datetime
+    app, page, url = shop
+    app.s.tiers["deal"] = {"tier": "family", "name": "Launch price", "price_cents": 3900, "last_day": "January 10",
+                           "ends": datetime.fromtimestamp(time.time() + 3600).astimezone().isoformat()}
+    page.goto(url)
+    page.wait_for_selector("#deal:not(.hidden)")
+    assert "$39 through January 10, then $69" in page.inner_text("#deal")
+    assert "$39 through" not in page.inner_text("#tiers") and "then $69" in page.inner_text("#tiers")
+    assert page.query_selector("#tiers .was") is None   # never a crossed-out price
+    assert "a key: $39." in page.text_content("#receipt-own")
+    app.s.tiers["deal"] = None
+    page.goto(url)
+    page.wait_for_selector("#tiers [data-order]")
+    assert not page.is_visible("#deal") and "$69" in page.inner_text("#tiers")
