@@ -37,6 +37,7 @@ function infoTip(text, label = 'What is this?') {
 // The steps' own pictures: drawn alike, so they stay clear at any size (letters and signs looked thin, and a ✓ as the
 // picture of a step read as "done")
 const STEP_ART = {
+  screenshots: '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M10 7h4M10 10h4M10 13h2.500"/><path d="M11.500 18.500h1"/>',
   dupes: '<rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 4h11a2 2 0 0 1 2 2v11"/><path d="m3.5 17 3.5-3.5 3 3 2-2 3.5 3.5"/>',
   blurry: '<path d="M12 3.5s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11Z"/><path d="M9.5 15a2.7 2.7 0 0 0 2.5 2.6"/>',
   naming: '<circle cx="9.5" cy="8.5" r="3.7"/><path d="M3 20a6.5 6.5 0 0 1 9.5-5.8"/><path d="m14 20 .5-2.6 5-5 2.1 2.1-5 5L14 20Z"/>',
@@ -57,36 +58,41 @@ const toolByKey = (k) => TOOLS.find((t) => t.key === k);
 const openToolStep = (k) => () => { S.view = 'manage'; S.tool = k; renderView(); watchJobs(); };
 
 // The steps, in the order that saves the most work on a new drive (the family asked for this order): clear the
-// copies and blurry photos first, so there is less to name and check after, then the people, the AI's questions, and
+// screenshots, copies and blurry photos first, so there is less to name and check after, then the people, the AI's questions, and
 // the file chores. left(m): what's still to do (null while it isn't known, undefined when the step doesn't apply to
 // this library). A step whose count is still being worked out is never done, and says what the app is doing.
 const STEPS = [
+  { key: 'screenshots', tool: true, first: true, title: 'Screenshots',
+    idle: 'No screenshots found.',
+    why: 'Clear out old chats, maps and receipts. Keep the ones you want.',
+    tip: 'Pictures of a phone or computer screen, found by their name, their folder or a note the phone leaves in the file.',
+    left: (m) => m.screenshots ?? null },
   { key: 'dupes', tool: true, first: true, title: 'Duplicates',
     why: 'Clear out extra copies. Every one you clear is one less photo to name and tag.',
     tip: 'Exact copies: the same file in more than one place. Nearly identical: the same picture with a small change in the file, such as the date. Look-alikes: smaller or edited versions, and shots taken moments apart.',
     left: (m) => m.dupes ?? null },
   { key: 'blurry', tool: true, first: true, title: 'Blurry',
     why: 'Look through blurry photos. Keep the ones that matter and set the rest aside.',
-    tip: 'Photos that look out of focus. Keep the ones that matter (or make a sharpened copy), and archive the rest. Marking one "it\'s fine" takes it off the list.',
+    tip: 'You can also make a sharpened copy. "It\'s fine" takes a photo off the list.',
     left: (m) => m.blurry ?? null },
   // while faces aren't turned on in this library, the step says so: "Look for faces" on its page starts it
   { key: 'naming', page: 'people', title: 'People',
     why: 'Type a name once, and the app looks for that person in your other photos.',
-    tip: 'The app looks for faces on this computer. Nothing is uploaded. Faces that look alike are grouped together. A guess is a face the app thinks it knows, waiting for your yes or no.',
+    tip: 'Nothing is uploaded. A guess is a face waiting for your yes or no.',
     left: (m) => (!('dupes' in m) ? null : m.faces_off ? 1 : m.faces_groups == null ? undefined : m.faces_groups + (m.faces_guesses || 0)),
     line: (n, m) => m.faces_off ? 'Faces aren\'t turned on yet' : [m.faces_groups ? plural(m.faces_groups, 'group') + ' to name' : '', m.faces_guesses ? plural(m.faces_guesses, 'guess', 'guesses') + ' to check' : ''].filter(Boolean).join(' · '),
     open: () => { S.sub = null; openTab('people'); } },
   { key: 'events', page: 'events', title: 'Events',
     idle: 'Nothing yet. AI tags find these.',
     why: 'Check the names the AI gave your events. A good name makes the day easy to find again.',
-    tip: 'AI tags give events a name. When the AI isn\'t sure of a name or a place, the event waits here for you to confirm or fix.',
+    tip: 'Events the AI wasn\'t sure about wait here.',
     left: (m) => m.events_review ?? null,
     line: (n) => `${plural(n, 'event')} to confirm`,
     open: () => { S.eventsStatus = 'review'; openTab('events'); } },
   { key: 'review', place: 'review', page: 'review', title: 'AI suggestions',
     idle: 'Nothing yet. AI tags find these.',
     why: 'A yes or no for each tag, one at a time or many at once.',
-    tip: 'When the AI isn\'t sure of a place, an event or a thing, the tag waits here. Keep it, remove it or rename it. Nothing changes until you answer.',
+    tip: 'Nothing changes until you answer.',
     left: () => S.lib.stats.review || 0,
     line: (n) => `${plural(n, 'tag')} the AI wasn't sure about`,
     open: () => openTab('review') },
@@ -98,7 +104,7 @@ const STEPS = [
   // only when there are some: most drives have none
   { key: 'thumbs', tool: true, optional: true, title: 'Thumbnails',
     why: 'Clear out small pictures that other programs made from your photos and videos.',
-    tip: 'Photo libraries, music players and other programs save small copies for themselves. They came along when your folders were added. Nothing goes without asking.',
+    tip: 'They came along with your folders. Nothing goes without asking.',
     left: (m) => m.thumbs ?? null },
   // only when it has something waiting
   { key: 'deleted', tool: true, optional: true, title: 'Deleted folder',
@@ -132,6 +138,7 @@ const STILL_WORDS = {
   scan: ['Reading your photos', 'The steps fill in when all of them are read.'],
   compare: ['Comparing your photos to find copies', ''],
   looks: ['Getting your photos ready to compare', ''],
+  shots: ['Looking for screenshots', 'They show up here as they\'re found.'],
   sharp: ['Looking for blurry photos', 'They show up here as they\'re found.'],
   faces: ['Looking for faces', 'They show up here as they\'re found.'],
 };
@@ -339,7 +346,7 @@ function manageHub(v) {
     const list = empty ? null : h('details', { class: 'checklist', open: box.querySelector('.checklist') ? box.querySelector('.checklist').open : PREF.get('stepsOpen', false) },
       h('summary', {}, h('span', {}, 'Your checklist'),
         h('span', { class: 'muted small manage-count' }, [`${done} done`, todo ? `${todo} to do` : '', idle ? `${idle} nothing yet` : ''].filter(Boolean).join(' · ')),
-        infoTip('The box above always has your next step. Open this list to see every step, or to do one out of turn.')),
+        null),
       h('div', { class: 'tool-cards steps' }, steps.map((st, i) => stepRow(st, m, i))));
     if (list) list.addEventListener('toggle', () => PREF.set('stepsOpen', list.open));
     put(box,

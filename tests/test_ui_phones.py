@@ -13,7 +13,7 @@ from familyphotos.catalog import Library
 from .sample_drive import _img
 from .test_app import env, scan  # noqa: F401  (fixture and helpers)
 from .test_phones import IPHONE, _card, _req
-from .manage_boxes import by_hand, open_import, open_tool
+from .manage_boxes import by_hand, from_card, open_drives, open_import, open_tool
 
 if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
     import playwright.sync_api as playwright
@@ -64,13 +64,15 @@ def page(env, tmp_path, monkeypatch):  # noqa: F811
             job.stop.set()
 
 
-SETUP = (".ph-qr", ".ph-how", ".ph-lead", ".ph-found", ".ph-help", ".ph-finish")
+SETUP = (".ph-qr", ".ph-how", ".ph-lead", ".ph-always-place", ".ph-help", ".ph-finish")
 
 
 def test_import_from_a_card_sorts_them_and_shows_their_year(page):
     open_tool(page, "phones")
-    by_hand(page)  # the phone is the way in; a card that's plugged in gets one line
-    assert page.locator(".ph-found").inner_text().endswith("Found card. Import from it")
+    by_hand(page)
+    assert page.locator(".ph-found").count() == 0  # the phone's page is about the phone
+    open_drives(page)  # a card that's plugged in gets one line here
+    assert page.locator(".ph-found").inner_text().endswith("card Import from this card")
     page.click(".ph-found button")
     page.wait_for_selector(".ph-go", timeout=15000)
     assert "4 new" in page.locator(".ph-summary").inner_text()
@@ -84,8 +86,7 @@ def test_import_from_a_card_sorts_them_and_shows_their_year(page):
     assert "4 photos saved to your drive" in page.locator(".ph-done-title").inner_text()
     assert os.path.exists(os.path.join(page.drive, "Photos", "2024", "July", "IMG_0001.JPG"))
     assert not os.path.exists(os.path.join(page.drive, "From phones", "Sam's camera"))
-    page.click(".ph-year:has-text('2024')")
-    page.wait_for_selector(".chip:has-text('Year 2024')")
+    page.click(".ph-see:enabled")  # one year, so no list of years: See them opens the same photos
     page.wait_for_function("() => document.querySelectorAll('.cell').length >= 2")
     assert not page.errors, page.errors
 
@@ -97,8 +98,8 @@ def test_the_steps_show_at_once_and_a_noticed_phone_ticks_the_first(page):
     held = []
     page.route("**/api/phones", lambda r: held.append(r))
     open_tool(page, "phones")
-    page.wait_for_selector(".ph-flow li.now:has-text('Connect the phone')")
-    assert page.locator(".ph-flow li").count() == 4 and page.locator(".ph-how li").count() == 3
+    page.wait_for_selector(".ph-how")
+    assert page.locator(".ph-flow:visible").count() == 0 and page.locator(".ph-how li").count() == 4  # one numbered list, not two
     assert page.locator(".ph-type-box").is_visible() and "Immich" in page.inner_text(".ph-how")  # whole albums come first
     page.click(".ph-apps [data-app=localsend]")  # already works, too
     assert page.locator(".ph-qr-frame").is_visible() and page.locator(".ph-qr").count() == 0
@@ -111,7 +112,7 @@ def test_the_steps_show_at_once_and_a_noticed_phone_ticks_the_first(page):
         page.set_viewport_size({"width": w, "height": 800})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), w
     srv_mod.STATE.wifi.localsend.seen = time.time()  # LocalSend was opened on a phone
-    page.wait_for_selector(".ph-flow li.now:has-text('Pick photos')", timeout=8000)
+    page.wait_for_selector(".ph-connected", timeout=8000)
     assert "is here!" in page.locator(".ph-wifi-status").inner_text() and page.locator(".ph-how li.done").count() == 2
     srv_mod.STATE.wifi.localsend.seen = 0  # a nap doesn't take the ticks back
     page.wait_for_timeout(2000)
@@ -120,7 +121,7 @@ def test_the_steps_show_at_once_and_a_noticed_phone_ticks_the_first(page):
 
 
 def test_a_card_put_in_and_taken_out(page, tmp_path):
-    open_tool(page, "phones")
+    open_drives(page)
     page.wait_for_selector(".ph-found")
     dcim, away = str(tmp_path / "card" / "DCIM"), str(tmp_path / "card" / "elsewhere")
     os.rename(dcim, away)
@@ -130,7 +131,7 @@ def test_a_card_put_in_and_taken_out(page, tmp_path):
     page.wait_for_selector(".ph-go", timeout=15000)
     os.rename(dcim, away)
     page.wait_for_selector("#toast.on:has-text('taken out')", timeout=10000)
-    by_hand(page)
+    page.wait_for_selector(".ph-pick")
     assert page.locator(".ph-found").count() == 0 and page.locator(".ph-go").count() == 0
     os.rename(away, dcim)
     page.click(".ph-found button", timeout=10000)  # opened again from the header, the page starts with the phone
@@ -167,7 +168,7 @@ def test_header_button_and_wifi_import(page, tmp_path):
     assert "1 photo saved to your drive" in page.locator(".ph-done-title").inner_text()
     assert not rx.on
     # sorted by itself into its year, and not left behind in From phones as well
-    page.wait_for_selector(".ph-year:has-text('2025')", timeout=20000)
+    page.wait_for_selector(".ph-see:enabled", timeout=20000)
     found = [os.path.relpath(os.path.join(d, n), page.drive).replace(os.sep, "/") for d, _, names in os.walk(page.drive)
              for n in names if "IMG_7000" in n and "_PhotoLibrary" not in d]
     assert len(found) == 1 and "/2025/" in found[0] and not found[0].startswith("From phones/"), found
@@ -186,8 +187,8 @@ def test_an_import_under_way_takes_over_the_page(page):
     _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s1", "phase": "preparing"}))
     page.wait_for_selector(".ph-focus-view .ph-phone[data-phase=preparing]", timeout=10000)
     text = page.locator(".ph-focus-view").inner_text()
-    assert "iPhone is getting the photos ready to send" in text and "so far" in text and "Nothing is stuck" in text
-    assert page.locator(".ph-flow li.now").inner_text().endswith("Pick photos")
+    assert "iPhone is getting the photos ready to send" in text and "so far" in text and "Keep the phone unlocked" in text
+    assert page.locator(".ph-flow li.now").inner_text().endswith("Pick")
     assert page.locator(".ph-flow li.done").count() == 1
     for gone in SETUP:
         assert not page.locator(gone).first.is_visible(), gone
@@ -196,7 +197,7 @@ def test_an_import_under_way_takes_over_the_page(page):
     _req(rx, "POST", f"/{rx.token}/state", json.dumps({"session": "s1", "phase": "sending", "total": 10, "sent": 4,
                                                        "bytes_total": 1000, "bytes_sent": 400}))
     page.wait_for_selector(".ph-focus-view .ph-phone[data-phase=sending]", timeout=10000)
-    assert page.locator(".ph-flow li.now").inner_text().endswith("Saving to the drive")
+    assert page.locator(".ph-flow li.now").inner_text().endswith("Save")
     assert "Receiving 5 of 10" in page.locator(".ph-focus-view").inner_text()
     assert page.locator(".ph-recv-list").count() == 0
     assert not page.errors, page.errors
@@ -226,25 +227,25 @@ def test_every_stage_shows_the_steps_and_only_cancel(page):
             page.screenshot(path=os.path.join(os.environ["PHONE_SHOTS"], f"flow-{phase}.png"))
 
     say("choosing")
-    workflow("choosing", "Pick photos")
+    workflow("choosing", "Pick")
     say("cancelled")  # the picker was closed without picking: back to the code
     page.wait_for_selector(".ph-qr:visible")
     assert not page.locator(".ph-cancel").is_visible()
     say("picker_failed")
-    workflow("picker_failed", "Pick photos")
+    workflow("picker_failed", "Pick")
     say("preparing")
-    workflow("preparing", "Pick photos")
+    workflow("preparing", "Pick")
     say("checking", total=10)
-    workflow("checking", "Saving to the drive")
+    workflow("checking", "Save")
     say("held", total=10)
-    workflow("held", "Saving to the drive")
+    workflow("held", "Save")
     say("sending", total=10, sent=4, bytes_total=1000, bytes_sent=400)
-    workflow("sending", "Saving to the drive")
+    workflow("sending", "Save")
     assert page.locator(".ph-qr-again").count() == 0
     rx.phones["s1"]["at"] -= 60  # gone quiet: the code to open the page again is right there
     page.wait_for_selector(".ph-phone.stale .ph-qr-again:visible", timeout=8000)
     say("stopped", unsent=6)
-    workflow("stopped", "Saving to the drive")
+    workflow("stopped", "Save")
     page.wait_for_function("() => document.querySelector('.ph-phone-stopped .ph-qr-again').naturalWidth > 0")
     assert not page.errors, page.errors
 
@@ -261,7 +262,7 @@ def test_cancel_before_anything_came_in_starts_over(page):
     page.click(".ph-cancel")
     page.wait_for_selector(".ph-qr:visible", timeout=10000)
     assert not rx.on and srv_mod.STATE.wifi is not rx and srv_mod.STATE.wifi.on
-    assert page.locator(".ph-finale").count() == 0 and page.locator(".ph-flow li.now").inner_text().endswith("Connect the phone")
+    assert page.locator(".ph-finale").count() == 0 and page.locator(".ph-flow li.now").inner_text().endswith("Connect")
     assert not page.errors, page.errors
 
 
@@ -382,24 +383,26 @@ def test_wifi_page_names_the_network_and_helps_when_no_phone_comes(page, monkeyp
     _open_wifi(page)
     by_hand(page)
     assert "Sample Wi-Fi" in page.locator(".ph-how").inner_text()
-    assert "Watching for your phone" in page.locator(".ph-none").inner_text()
+    assert "Waiting for your phone" in page.locator(".ph-none").inner_text()
     assert not page.is_visible(".ph-help-body")
-    page.wait_for_selector(".ph-help-body", timeout=10000)  # nobody came: the help opens by itself
+    page.wait_for_selector(".ph-no-phone:has-text('Is it on Sample Wi-Fi')", timeout=10000)
+    assert not page.is_visible(".ph-help-body")  # the family asked for this: it never opens by itself
+    page.click(".ph-help summary")
     text = page.locator(".ph-help-body").inner_text()
-    for part in ("Same Wi-Fi", "Sample Wi-Fi", "Local Network", "Guest", "VPN", "hotspot", "Public"):
+    for part in ("Same Wi-Fi", "Sample Wi-Fi", "Local Network", "guest", "VPN", "hotspot", "Public"):
         assert part in text
     url = srv_mod.STATE.wifi.url
     page.click(".ph-help .ph-check")
-    page.wait_for_selector(":text('The code is still good')")
+    page.wait_for_selector(":text('Ready on this side')")
     assert srv_mod.STATE.wifi.url == url
-    page.click(".ph-help summary")  # closed by hand: it stays closed
+    page.click(".ph-help summary")
     page.wait_for_timeout(2500)
     assert not page.is_visible(".ph-help-body")
     srv_mod.STATE.wifi.ip = "192.168.7.7"  # the computer moved to another Wi-Fi: a new code by itself
     page.wait_for_function("u => { const e = document.querySelector('.ph-url'); return e && e.dataset.url && e.dataset.url !== u; }", arg=url, timeout=10000)
     _req(srv_mod.STATE.wifi, "GET", f"/{srv_mod.STATE.wifi.token}/")
     page.wait_for_selector(".ph-connected", timeout=10000)
-    assert page.locator(".ph-how li.done").count() == 1 and page.locator(".ph-flow li.now").inner_text().endswith("Pick photos")
+    assert page.locator(".ph-how li.done").count() == 1
     assert not page.errors, page.errors
 
 

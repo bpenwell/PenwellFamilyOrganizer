@@ -46,7 +46,7 @@ def test_iphone_steps_come_first_and_a_scanned_phone_just_sends(pair, tmp_path):
     app = App(rx)
     app.post("register", app.info)
     page.wait_for_selector(".ph-connected:has-text('Pick your photos in LocalSend')")
-    assert page.locator(".ph-how li.done").count() == 2 and page.locator(".ph-flow li.now").inner_text().endswith("Pick photos")
+    assert page.locator(".ph-how li.done").count() == 2
     _shot(page, "pc-localsend")
     _shot(phone, "phone-localsend")
     t, out = _send(app, _photos(tmp_path, 3))
@@ -118,7 +118,7 @@ def test_while_photos_come_in_it_says_to_keep_localsend_open_and_stay_on_the_wif
     assert app.upload(got, "id0")[0] == 200
     page.wait_for_selector(".ph-stay:visible", timeout=8000)
     _shot(page, "pc-localsend-sending")
-    assert page.inner_text(".ph-focus-foot .ph-stay").startswith("Keep LocalSend open and stay on this Wi-Fi until it's done.")
+    assert page.inner_text(".ph-focus-foot .ph-stay").startswith("Keep LocalSend open on your phone.")
     assert "rest of Hand-Down Drive meanwhile" in page.get_attribute(".ph-stay .info-tip", "data-tip")
     for fid in ("id1", "id2"):
         assert app.upload(got, fid)[0] == 200
@@ -127,7 +127,7 @@ def test_while_photos_come_in_it_says_to_keep_localsend_open_and_stay_on_the_wif
     # a phone that sends from its browser doesn't have LocalSend to keep open
     rx.phone_state({"session": "web", "phase": "sending", "total": 9, "sent": 1, "bytes_total": 900, "bytes_sent": 100}, "iPhone")
     page.wait_for_selector(".ph-stay:visible", timeout=8000)
-    assert "Wi-Fi" in page.inner_text(".ph-stay") and "LocalSend" not in page.inner_text(".ph-stay")
+    assert "Keep the page open" in page.inner_text(".ph-stay") and "LocalSend" not in page.inner_text(".ph-stay")
     assert not page.errors, page.errors
 
 
@@ -154,10 +154,8 @@ def test_the_next_batch_doesnt_wait_for_the_library(pair, tmp_path, monkeypatch)
         t.join(20)
         page.wait_for_selector(".ph-finale", timeout=5000)
         assert page.inner_text(".ph-done-title") == "3 photos saved to your drive"
-        assert "Ready for the next batch" in page.inner_text(".ph-next") and "Hand-Down Drive" in page.inner_text(".ph-next")
+        assert "More to send? Pick them in LocalSend." in page.inner_text(".ph-next-line")
         assert "Adding them to your library" in page.inner_text(".ph-adding") and page.locator(".ph-see").is_disabled()
-        assert "until you've made a second copy" in page.inner_text(".ph-keep") and page.locator(".ph-clear").is_disabled()
-        assert "close this page" not in page.inner_text(".ph-safe")
         assert rx.in_library == 0
         _shot(page, "pc-batch-1-saved")
         _, got = app.prepare(_photos(tmp_path, 4, 8300))
@@ -265,7 +263,7 @@ def _five_of_eight(page, rx, tmp_path, monkeypatch):  # noqa: F811
 def _all_in(page):  # noqa: F811
     page.wait_for_selector(".ph-done-title:text('8 photos checked, 7 new ones saved to your drive')", timeout=8000)
     assert "didn't copy" not in page.inner_text(".ph-finale") and page.locator(".ph-errors, .ph-not-here, .partly").count() == 0
-    assert "Ready for the next batch" in page.inner_text(".ph-next")
+    assert "More to send?" in page.inner_text(".ph-next-line")
     assert not page.errors, page.errors
 
 

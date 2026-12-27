@@ -70,13 +70,13 @@ function allFlow(tier, groups, keep, after) {
       DUP.show !== 'all' ? h('p', {}, `Only the sets under “${show[1]}” are part of this.`) : null,
       (p.people || p.maybe) && DUP.show === 'all' ? h('p', { class: 'small muted' }, p.people ? `${plural(p.people, 'set')} ${p.people === 1 ? 'has' : 'have'} people in the photos. ` : '',
         p.maybe ? `${plural(p.maybe, 'set')} may have people in the photos.` : '',
-        infoTip('To leave those out, close this and pick “No people” under Show. Then only the sets without people are part of it.')) : null,
+        infoTip('To leave those out, close this and pick “No people” under Show.')) : null,
       p.never ? h('p', { class: 'small muted' }, `${plural(p.never, 'more photo')} ${p.never === 1 ? 'stays, because it is in a folder' : 'stay, because they are in folders'} the app leaves alone.`) : null,
       p.documents ? h('label', { class: 'dup-all-docs' }, h('input', { type: 'checkbox', checked: documents, onchange: (e) => { documents = e.target.checked; draw(); body.querySelector('.dup-all-docs input').focus(); } }),
         ` Also ${p.documents === 1 ? '1 photo that sits' : `${p.documents.toLocaleString()} photos that sit`} beside documents`,
-        infoTip('Somebody may have put them there on purpose, for example for school or work. They stay unless you tick this.')) : null,
+        infoTip('They may belong to school or work papers.')) : null,
       h('p', {}, h('b', {}, 'Archive'), ' sets them aside on this drive. You can put them all back. ', h('b', {}, 'Delete for good'), ' removes them from the drive. That can\'t be undone.',
-        infoTip('Either way, their tags, stories and best date go to the photo you keep. Archiving doesn\'t free up space, because the files stay on this drive.')),
+        infoTip('Tags, stories and the best date go to the photo you keep. Archiving doesn\'t free up space.')),
       p.n ? copyLine(p.sets.flatMap((s) => s.ids)) : null);
     if (!modalBox()) return;
     title().textContent = `Archive or delete all ${ALL_WORDS[tier](p.n)}?`;

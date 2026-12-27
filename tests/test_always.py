@@ -1,4 +1,4 @@
-"""Import › "Always receive from my phone" (always.py): on while the app is open, off until somebody turns it on."""
+"""Import › "Import new photos automatically" (always.py): on while the app is open, off until somebody turns it on."""
 import os
 import time
 

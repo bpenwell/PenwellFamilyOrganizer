@@ -6,7 +6,7 @@ give that space back, and an iPhone's may hand over smaller copies instead of th
 that. LocalSend cleans up after itself, and an app can be removed. (A Live Photo arrives as its still photo only.)
 
 This is the receiving half of the LocalSend protocol v2 (github.com/localsend/protocol), nothing else of it:
-* `announce`: every few seconds a small message to the home network says "Hand-Down Drive is here" with the address
+* `announce`: every few seconds a small message to the home network says "Hand-Down Drive - <library> is here" with the address
   and port, so it shows under Nearby devices. The phone answers with `register`.
 * `prepare-upload`: the list of picked files. The first time a phone asks, someone at the computer has to say yes
   (`answer`), unless that phone opened the phone page before (`let_in`: it scanned the code); LocalSend waits
@@ -33,7 +33,7 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
-from . import importclock, platforms
+from . import importclock, paths, platforms
 
 GROUP, PORT = "224.0.0.167", 53317  # where LocalSend listens for announcements
 HTTP_PORT = 53318                    # ours, so LocalSend can be open on this computer too (the announcement names it)
@@ -41,6 +41,26 @@ API = "/api/localsend/v2/"
 ALIAS = "Hand-Down Drive"
 MAX_LIST = 8_000_000     # bytes of a file list (a few thousand photos)
 MAX_FILES = 5000
+
+
+def name_for(lib) -> str:
+    """What the phone lists this computer as: with the library's name, because two drives can be open on two computers."""
+    own = " ".join(str((lib.info or {}).get("name") or "").split())[:40].strip()
+    return f"{ALIAS} - {own}" if own else ALIAS
+
+
+def fingerprint() -> str:
+    """How LocalSend knows a device again: one for this computer, kept in settings.json. A new one at every start would look like another
+    device to a phone that has LocalSend open."""
+    s = paths.settings()
+    kept = s.get("localsend_id")
+    if not (isinstance(kept, str) and len(kept) == 64):
+        kept = s["localsend_id"] = secrets.token_hex(32)
+        try:
+            paths.save_settings(s)
+        except OSError:
+            pass  # good for this import
+    return kept
 
 
 class LocalSend:
@@ -52,7 +72,7 @@ class LocalSend:
         from . import phones
 
         self.rx = rx
-        self.fingerprint = secrets.token_hex(32)
+        self.name, self.fingerprint = name_for(rx.lib), fingerprint()
         self.lock = threading.Lock()
         self.saved = threading.Condition(self.lock)  # a file that arrived was checked
         self.seen = 0.0                         # a phone with LocalSend open last answered the announcement
@@ -87,7 +107,7 @@ class LocalSend:
         self.server.server_close()
 
     def info(self) -> dict:
-        return {"alias": ALIAS, "version": "2.1", "deviceModel": platforms.name(), "deviceType": "desktop",
+        return {"alias": self.name, "version": "2.1", "deviceModel": platforms.name(), "deviceType": "desktop",
                 "fingerprint": self.fingerprint, "port": self.port, "protocol": "http", "download": False}
 
     def _announce(self) -> None:
@@ -116,7 +136,7 @@ class LocalSend:
     def status(self) -> dict:
         with self.lock:
             a = self.ask
-            return {"port": self.port, "nearby": time.time() - self.seen < 15,
+            return {"port": self.port, "name": self.name, "nearby": time.time() - self.seen < 15,
                     "ask": {**{k: a[k] for k in ("id", "who", "device", "total", "new", "removed")}, "other": a.get("other", 0)} if a and a["answer"] is None else None}
 
     def answer(self, ask_id: str, yes: bool) -> bool:

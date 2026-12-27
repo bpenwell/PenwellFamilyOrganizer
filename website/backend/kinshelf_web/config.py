@@ -1,7 +1,9 @@
 """Settings from environment variables, and the prices from tiers.json."""
 import json
 import os
+import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 DEFAULT_PRODUCTS = {"personal": "kinshelf_personal", "family": "kinshelf_family",  # stripe_setup.py
@@ -15,6 +17,21 @@ def load_tiers(path=None):
     for t in data["tiers"]:
         t["seats"] = 1 + int(t.get("invites", 0))
         t.setdefault("list_price_cents", t["price_cents"])
+    return apply_deal(data)
+
+
+def apply_deal(data, now=None):
+    """Puts the deal in tiers.json on its key while it lasts, and the usual price back after. Asked again for every
+    request, because the function on AWS can stay up for days after it read the file."""
+    deal = data.get("deal") or {}
+    ends = datetime.fromisoformat(deal["ends"].replace("Z", "+00:00")).timestamp() if deal else 0
+    on = (time.time() if now is None else now) < ends
+    for t in data["tiers"]:
+        t.pop("deal", None)
+        t["price_cents"] = t.setdefault("usual_cents", t["price_cents"])
+        if on and t["id"] == deal["tier"]:
+            t["deal"] = {"name": deal["name"], "last_day": deal["last_day"], "ends": int(ends), "then_cents": t["price_cents"]}
+            t["price_cents"] = int(deal["price_cents"])
     return data
 
 

@@ -301,7 +301,7 @@ window.viewVault = async function viewVault(v) {
   if (!st || S.view !== 'vault') return;
   VAULT.status = st;
   const again = () => { if (S.view === 'vault' && v.isConnected) keepScroll(() => window.viewVault(v)); };
-  const about = h('details', { class: 'vault-about' }, h('summary', {}, 'How hiding keeps photos out of copies of the drive'),
+  const about = h('details', { class: 'vault-about' }, h('summary', {}, 'How hiding works'),
     h('ul', { class: 'small' },
       h('li', {}, 'A hidden photo is locked on this drive with strong encryption (AES-256). Its preview, name, date, tags and stories are locked with it.'),
       h('li', {}, 'A copy you make without the app holds only the locked version. It can\'t be opened without the passcode or the recovery code.'),
@@ -312,7 +312,7 @@ window.viewVault = async function viewVault(v) {
   if (st.cant) { put(v, h('main', { class: 'content vault-view' }, head(), h('p', { class: 'warn' }, st.cant), about)); return; }
   if (!st.set_up) {
     put(v, h('main', { class: 'content vault-view' }, head(),
-      h('p', {}, 'Keep photos to yourself. They stay on this drive, locked with your passcode, and never go into a copy you hand down.'),
+      h('p', {}, 'Photos only you can open, with a passcode. They never go into a copy you hand down.'),
       h('p', { class: 'muted' }, 'To hide photos, open one or pick some on the Photos tab, then press Hide.'),
       h('button', { class: 'primary', onclick: async () => { if (await vaultSetupDialog()) again(); } }, 'Set a passcode'),
       about));

@@ -111,6 +111,7 @@ def test_no_tab_without_documents(page, app_url):  # noqa: F811
     c = srv_mod.STATE.lib.conn()
     c.execute("UPDATE photos SET status='missing' WHERE kind='document'")
     c.commit()
+    srv_mod._summary_last.clear()  # changed behind the app's back: while a check still runs, the counts are kept for a moment
     page.reload()
     page.wait_for_selector("#tabs")
     assert not page.locator("#tabs [data-tab=documents]").is_visible()

@@ -72,7 +72,7 @@ window.labelsPanel = async function labelsPanel(box) {
   };
 
   put(box,
-    h('p', { class: 'org-lead' }, 'Only family folders are in your library, in AI tags and in copies you hand down. The others stay on the drive as they are.'),
+    h('p', { class: 'org-lead' }, 'Only family folders are in your library, AI tags and copies you hand down.'),
     first.busy ? h('p', { class: 'small warn' }, first.busy) : null,
     h('div', { class: 'panel' },
       h('ul', { class: 'lab-key small' },

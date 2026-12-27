@@ -46,6 +46,11 @@ h3 { font-size: 24px; }
 @media (max-width: 480px) { .brand { font-size: 18px; gap: 8px; } .brand img { width: 34px; height: 34px; } .bar .wrap { gap: 10px; } .bar nav { gap: 12px; } }
 @media (max-width: 400px) { .bar:has(.phone) .wrap { width: calc(100% - 24px); flex-wrap: nowrap; gap: 8px; } .bar:has(.phone) .brand { font-size: 16px; gap: 6px; } .bar:has(.phone) .brand img { width: 28px; height: 28px; } .bar nav a.phone { font-size: 16px; } }
 
+/* a price for a while (tiers.json "deal") */
+.deal { background: var(--walnut); color: var(--milk); font: 600 17px/1.4 var(--body); text-align: center; }
+.deal .wrap { padding-top: 10px; padding-bottom: 10px; }
+.deal a { color: var(--sun); white-space: nowrap; }
+
 /* buttons: stamped, chunky */
 .btn { display: inline-block; cursor: pointer; border: 3px solid var(--ink); background: var(--rust); color: #fff8ec;
   font: 900 18px/1 var(--display); letter-spacing: .02em; padding: 15px 24px; border-radius: 4px; text-decoration: none;
@@ -347,4 +352,34 @@ footer a { min-height: 44px; }
   #drives, #pricing { padding-top: 38px; }
   .tier { padding: 28px 20px 20px; }
   .tier ul { margin: 12px 0 16px; }
+}
+
+/* a key as a gift: the order box, the page that opens it (gift.html) and the card to print (gift-card.html) */
+.gift { margin-top: 44px; padding: 20px 24px; background: var(--blush); max-width: 970px; }
+.gift h3, .gift p { margin: 0 0 6px; }
+.tick { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 10px 0 0; cursor: pointer; }
+.tick input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--rust); }
+textarea { width: 100%; font: 18px/1.45 var(--body); padding: 12px 14px; border: 3px solid var(--ink); border-radius: 3px; background: #fff; color: var(--ink); resize: vertical; }
+textarea:focus-visible { outline: 3px dashed var(--rust-dark); outline-offset: 3px; }
+#gf-code { text-transform: uppercase; letter-spacing: .06em; }
+#gf-code::placeholder { text-transform: none; letter-spacing: 0; }
+.giftcard { margin: 34px 0 0; padding: 34px 36px 30px; background: #fff; color: var(--ink); border: 3px solid var(--rust); border-radius: 10px; break-inside: avoid; }
+.giftcard .brand { margin-bottom: 22px; }
+.giftcard h2 { font-size: 34px; overflow-wrap: anywhere; }
+.giftcard .words { min-height: 128px; margin: 0 0 8px; font-size: 20px; line-height: 32px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.giftcard .words.blank { min-height: 192px; background: repeating-linear-gradient(transparent 0 31px, #b89f78 31px 32px); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.giftcard .from { margin: 0 0 22px; font-size: 20px; text-align: right; overflow-wrap: anywhere; }
+.giftcard .how { padding-top: 20px; border-top: 2px dashed #cdb99a; }
+.giftcard .how h3 { font-size: 21px; }
+.giftcard .how p { margin: 0 0 12px; }
+.giftcard ol { margin: 0 0 14px; padding-left: 24px; }
+.giftcard .code { font: 700 24px/1.4 var(--mono); white-space: nowrap; }
+@media (max-width: 480px) { .giftcard { padding: 24px 20px; } .giftcard .code { font-size: 20px; } }
+@media print {
+  @page { margin: 14mm; }
+  body.cardpage { display: block; min-height: 0; background: #fff; }
+  .cardpage > :not(main), .cardpage main > :not(.giftcard-wrap), .cardpage .noprint { display: none !important; }
+  .cardpage .page { padding: 0; min-height: 0; }
+  .cardpage .giftcard-wrap { width: 100%; margin: 0; }
+  .giftcard { margin: 0; }
 }
