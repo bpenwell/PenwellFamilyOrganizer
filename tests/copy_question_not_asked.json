@@ -72,6 +72,7 @@
  "Changes what the app knows, never a family file": [
   "/api/progress/enough",
   "/api/blurry/ok",
+  "/api/screenshots/ok",
   "/api/thumbnails/keep",
   "/api/claude/cleanup",
   "/api/claude/import",

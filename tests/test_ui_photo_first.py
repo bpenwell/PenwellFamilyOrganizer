@@ -89,5 +89,5 @@ def test_lucky_notes_open_on_hover(page):  # noqa: F811
     page.wait_for_selector(".lucky .lk-img.on")
     page.hover(".lucky .info-tip")
     assert page.evaluate("getComputedStyle(document.querySelector('.lucky .info-tip'), '::after').display") == "block"
-    assert "random photo" in page.get_attribute(".lucky .info-tip", "data-tip")
+    assert "another one" in page.get_attribute(".lucky .info-tip", "data-tip")
     assert not page.errors

@@ -6,7 +6,7 @@ import pytest
 
 from familyphotos import platforms
 
-from .manage_boxes import open_tool
+from .manage_boxes import by_hand, open_tool
 from .test_airdrop import MAC, _photo, downloads  # noqa: F401  (fixture)
 from .test_app import env  # noqa: F401  (fixture)
 from .test_ui_phones import page  # noqa: F401  (fixture)
@@ -20,11 +20,12 @@ def test_the_page(page, downloads, monkeypatch):  # noqa: F811
         monkeypatch.setattr(platforms, "mac_name", lambda: "Sam's Mac")
         assert page.evaluate("S.os") != "mac"
         open_tool(page, "phones")
-        page.wait_for_selector(".ph-other")
+        page.wait_for_selector(".ph-apps")
         assert page.locator(".ph-air-offer").count() == 0  # not offered where it can't work
         page.evaluate("() => { S.os = 'mac'; window.openPhones(); }")
     else:
         open_tool(page, "phones")
+    by_hand(page)  # AirDrop is for a few photos too
     page.click(".ph-air-open")
     page.wait_for_selector(".ph-air .ph-none")
     if not MAC:

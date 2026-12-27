@@ -19,11 +19,13 @@ COSTS = numbers.load_costs()   # backend/costs.json: update it when store prices
 @pytest.mark.parametrize("key", TIERS["tiers"], ids=lambda k: k["id"])
 @pytest.mark.parametrize("drive", SHOP["options"], ids=lambda d: d["id"])
 def test_every_drive_keeps_its_margin(drive, key):
-    paid = drive["price_cents"] + SHOP["shipping_cents"] + key["price_cents"] - SHOP["bundle_discount_cents"]
-    left = numbers.left_after_costs(COSTS, paid, drive["id"])
-    print(f"{drive['id']} + {key['id']}: paid {paid / 100:.2f}, "
-          f"left {left / 100:.2f}, {left / paid:.1%}")
-    assert left / paid >= COSTS["min_drive_margin"] >= 0.20
+    deal = TIERS.get("deal") or {}
+    for cents in [key["price_cents"]] + ([deal["price_cents"]] if deal.get("tier") == key["id"] else []):
+        paid = drive["price_cents"] + SHOP["shipping_cents"] + cents - SHOP["bundle_discount_cents"]
+        left = numbers.left_after_costs(COSTS, paid, drive["id"])
+        print(f"{drive['id']} + {key['id']}: paid {paid / 100:.2f}, "
+              f"left {left / 100:.2f}, {left / paid:.1%}")
+        assert left / paid >= COSTS["min_drive_margin"] >= 0.20
 
 
 def test_the_sums_match_the_table_in_production_md():

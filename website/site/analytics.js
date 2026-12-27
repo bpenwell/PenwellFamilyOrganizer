@@ -46,7 +46,7 @@
   }
   // A visit starts on a public page, from outside: moving between our own pages isn't another one.
   const inside = document.referrer.startsWith(location.origin + "/");
-  if (!inside && !/^\/(account|thanks|mock-checkout)(\.html)?$/.test(location.pathname)) count("visit");
+  if (!inside && !/^\/(account|thanks|gift-card|mock-checkout)(\.html)?$/.test(location.pathname)) count("visit");
 
   window.kTrack = (event, props) => {
     if (COUNTED[event]) count(COUNTED[event]);

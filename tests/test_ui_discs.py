@@ -50,7 +50,7 @@ def test_a_video_that_two_different_dvds_share_is_nothing_to_do(env, request):  
     pg.click(".tool-card[data-tool=dupes]")
     pg.wait_for_selector(".dup-stuck")
     assert not pg.locator(".dup", has_text="VTS_").count()
-    assert "nothing for you to do" in pg.locator(".dup-stuck summary").inner_text()
+    assert "needed where it is" in pg.locator(".dup-stuck summary").inner_text()
     pg.click(".dup-stuck summary")
     assert "2010 Dance and 2010 Dance Part 2" in pg.locator(".dup-stuck li").first.inner_text()
     pid = pg.evaluate("(async () => (await api('/api/duplicates?similar=1')).stuck[0].ids[0])()")
