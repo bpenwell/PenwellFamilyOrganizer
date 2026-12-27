@@ -57,6 +57,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     a photo without a clear face is looked at turned too (docs/sideways-faces.md): boxes are in the photo as it is, `turns` puts a face upright; `photo_faces` gives them as shown
     naming is group-first (the family asked for it): `name_group` confirms the faces that were on screen and the rest that clearly belong, remembers the ones clicked away, and leaves the
     doubtful ones to the matching; `_trusted` keeps a wrongly confirmed face from teaching it; `_settle_groups` moves corrected faces to the right group after each check (`cluster_all` takes half a minute, so never per change)
+    somebody tagged on a photo without a face there gets "Find face" (`without_face`, `look_closer`, `add_face`; `findFace` in people.js): a closer look that only asks, or a box they draw. Such a face
+    (`faces.by_hand`) stays when faces are looked for again, and moves along when the file is cropped or turned (`file_cropped`, `file_turned`)
   * `pets.py` People › Pets (docs/pets.md): dogs and cats found (NanoDet, then YOLOX), told apart and named like faces, tag group `Pets` (source `pet`), never
     People. Off until asked for (`meta.pets_state`), models downloaded once, the job waits for every other one; the small pictures are in the table
     itself, so hiding and copies take them along; `web/pets.js`
