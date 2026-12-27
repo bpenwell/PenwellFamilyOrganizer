@@ -17,10 +17,10 @@ const BOXES = [
       { tool: 'merge', line: 'Add the names, tags and stories from a family member\'s drive.' },
       { tool: 'scan', line: 'Find photos you put on the drive yourself.', status: true },
     ] },
-  { key: 'clean', icon: '⧉', title: 'Clean up', blurb: 'Copies, blurry photos, folders and dates.',
-    items: [{ tool: 'dupes' }, { tool: 'blurry' }, { tool: 'thumbs' }, { tool: 'samefolders' }, { tool: 'organize', line: 'Put everything into one tidy set of folders, by year, event, person or place.', status: true },
+  { key: 'clean', icon: '⧉', title: 'Clean up', blurb: 'Screenshots, copies, blurry photos, folders and dates.',
+    items: [{ tool: 'screenshots' }, { tool: 'dupes' }, { tool: 'blurry' }, { tool: 'thumbs' }, { tool: 'samefolders' }, { tool: 'organize', line: 'Put everything into one tidy set of folders, by year, event, person or place.', status: true },
       { tool: 'original', line: 'Open a folder by the name it had before it was sorted.' }, { tool: 'dates' }, { place: 'archive' }, { tool: 'deleted', when: (m) => m.deleted > 0 }],
-    status: (m) => [m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
+    status: (m) => [m.screenshots ? plural(m.screenshots, 'screenshot') : '', m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
       m.early ? `${plural(m.early, 'date')} can't be right` : '', m.printed ? `${plural(m.printed, 'printed date')} to check` : '', m.dates ? `${plural(m.dates, 'date')} to save` : ''].filter(Boolean).join(' · ') },
   { key: 'people', icon: '☺', title: 'People and tags', blurb: 'Name faces and events. Let AI suggest tags.',
     items: [{ place: 'people', line: 'Name faces and pets, and add birthdays and nicknames.' }, { place: 'events' }, { tool: 'tagging' }, { place: 'review', when: () => S.lib.stats.review > 0 }, { tool: 'transcribe' }],
@@ -29,7 +29,7 @@ const BOXES = [
   { key: 'share', icon: '⎘', title: 'Share and back up', blurb: 'A copy for the family, or a second copy for you.',
     items: [{ tool: 'clone', line: 'Every photo, video, name and tag on another drive. For someone in the family, or a second copy for you.' }, { tool: 'secondcheck', status: true }, { tool: 'carry' }, { place: 'vault' }, { tool: 'labels' }] },
   { key: 'settings', icon: '⚙', title: 'Settings and help', blurb: 'Help, updates, product key, switch drive.',
-    items: [{ tool: 'help' }, { tool: 'updates' }, { tool: 'licence' }, { tool: 'drives' }, { tool: 'quit' }, { tool: 'desktop' }, { tool: 'jobs' }, { tool: 'diagnostics' }],
+    items: [{ tool: 'progress' }, { tool: 'help' }, { tool: 'updates' }, { tool: 'licence' }, { tool: 'drives' }, { tool: 'quit' }, { tool: 'desktop' }, { tool: 'jobs' }, { tool: 'diagnostics' }],
     more: [{ tool: 'library' }, { tool: 'videos' }, { tool: 'tidy' }, { tool: 'fingerprints' }, { tool: 'opensource' }],
     status: () => (updateReady() ? 'A new version is ready' : '') },
 ];
@@ -41,6 +41,7 @@ const boxByTool = (tool) => BOXES.find((b) => boxKey(b.key) === tool);
 
 // The way back from a page that isn't in the checklist: to the box it's in
 window.boxBack = (key) => {
+  if (key === 'progress') return backButton('Manage', () => openTab('manage'));  // opened from the card on Manage
   const b = boxOf(key);
   return backButton(b.title, () => openTool(boxKey(b.key)));
 };

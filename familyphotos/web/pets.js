@@ -110,7 +110,7 @@ function petGroupCard(g, v) {
     g.guess ? h('div', { class: 'small muted' }, `Might be ${g.guess}. `, h('button', { class: 'link', onclick: () => { name.value = g.guess; PETS_UI.drafts.set(key, g.guess); name.focus(); } }, 'Use that name')) : null,
     h('div', { class: 'row', style: { marginTop: '6px' } }, name, h('button', { class: 'primary', onclick: save }, 'Name'),
       h('button', { onclick: () => petSorter(v, `${petWord(g.pictures)} that look alike`, 'Pick the ones that are the same pet, then type the name.', `group=${g.id}`) }, 'See all…'),
-      h('button', { class: 'link', title: 'For somebody else\'s pet, a toy or a statue. The photos stay as they are.', onclick: () => send(`Leaving out ${petWord(g.pictures)}`, '/api/pets/ignore', {}, (r) => `Left out ${petWord(r.changed)}. The photos stay as they are.`) }, 'Not our pet')));
+      h('button', { class: 'link', title: 'For something that isn\'t a pet, or somebody else\'s. The photos stay as they are.', onclick: () => send(`Leaving out ${petWord(g.pictures)}`, '/api/pets/ignore', {}, (r) => `Left out ${petWord(r.changed)}. The photos stay as they are.`) }, 'Not our pet')));
   return card;
 }
 
@@ -212,5 +212,61 @@ async function renderPets(v) {
     h('p', { class: 'muted small' }, 'Click a picture of a different pet to leave it out, then name the rest.'), box, more] : null,
     r.summary.loose ? h('div', { class: 'panel row', style: { marginTop: '12px' } }, h('span', {}, `${petWord(r.summary.loose)} without a group`),
       h('button', { onclick: () => petSorter(v, 'Pictures without a group', 'These look like no other pet the app found. Pick some and type a name.', '') }, 'Go through them…')) : null));
+}
+// ---------------------------------------------------------------- pets in the photo viewer
+// Below the faces, each pet the app found in the photo: who it is, or a box to name it, and "Not our pet" for a wrong one.
+const petDrafts = new Map();  // names typed on a pet that couldn't be saved
+function viewerPets(it, d, info, media, typing = null) {
+  const list = d.pets || [];
+  if (!list.length) return;
+  const org = organizeOn();
+  const outline = photoOutline(media, d);
+  const typingNow = () => { const a = document.activeElement; return !!a && a.matches('.vface input') && !a.disabled && !!a.value.trim(); };
+  const redraw = { key: `viewer:${it.id}`, run: () => { S.tagsCache = null; return $('.viewer') && !typingNow() && (vItems()[viewerIdx] || {}).id === it.id ? renderViewer() : null; } };
+  const save = (say, path, body, done) => saveInTurn(say, async () => {
+    const r = await api(path, body, SAVE_WAIT);
+    toast(done(r) + (r.new_auto ? ` The app then found ${plural(r.new_auto, 'more picture')}.` : ''));
+    return r;
+  }, redraw);
+  const row = (p, asked) => {
+    const guess = p.name && p.source === 'suggested', named = p.name && !guess;
+    const input = h('input', { type: 'text', list: 'viewer-petlist', placeholder: p.name ? 'Who is it then?' : 'What\'s their name?', 'aria-label': 'Name for this pet', disabled: !org, value: petDrafts.get(p.id) || '' });
+    const name = async () => {
+      const n = input.value.trim();
+      if (!n || input.disabled) return;
+      petDrafts.delete(p.id);
+      input.disabled = true;  // Enter and leaving the box both save: only once
+      await saveInTurn(`Naming a pet ${n}`, async () => {
+        try {
+          const r = await api('/api/pets/name', { pet_ids: [p.id], name: n }, SAVE_WAIT);
+          toast(petNamed(r) + (r.new_auto ? ` The app then found ${plural(r.new_auto, 'more picture')}.` : ''));
+        } catch (e) { input.disabled = false; petDrafts.set(p.id, n); throw e; }
+      }, redraw);
+    };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); name(); } });
+    input.addEventListener('change', name);
+    const asks = !p.name || asked || petDrafts.has(p.id);
+    const act = (label, cls, tip, say, path, body, done) => h('button', { class: cls, title: tip, onclick: (e) => spinning(e.currentTarget, () => save(say, path, { pet_ids: [p.id], ...body }, done)) }, label);
+    const notOurs = () => act('Not our pet', 'link', 'For something that isn\'t a pet, or somebody else\'s. It leaves the Pets page, and the photo stays as it is.', 'Leaving out a pet', '/api/pets/ignore', {}, () => 'Left out. The photo stays as it is.');
+    const el = h('div', { class: 'vface vpet', 'data-face': `pet${p.id}` },
+      h('img', { src: petSrc(p), alt: `A ${p.species}` }),
+      h('div', { class: 'vface-who' },
+        h('div', {}, guess ? ['Is this ', h('b', {}, p.name), '?'] : named ? h('b', { title: p.source === 'user' ? 'Named by you' : 'Recognized by the app' }, p.name) : h('span', { class: 'muted' }, `A ${p.species} without a name`),
+          org && !p.name ? [' ', notOurs()] : null,
+          p.source === 'user' ? h('span', { class: 'small muted' }, ' · named by you') : null),
+        org && p.name ? h('div', { class: 'row vface-acts' },
+          guess ? act('Yes', '', `Yes, this is ${p.name}`, `Confirming ${p.name}`, '/api/pets/confirm', {}, () => `Saved as ${p.name}.`) : null,
+          act(guess ? 'No' : `Not ${p.name}`, guess ? '' : 'link', `This isn't ${p.name}: take the name off this photo`, `Taking ${p.name} off a pet`, '/api/pets/not', { name: p.name }, () => (guess ? `Noted: that isn't ${p.name}.` : `Took ${p.name} off this photo.`)),
+          asks ? null : h('button', { class: 'link', title: 'Type who this is instead', onclick: () => { const next = row(p, true); el.replaceWith(next); next.querySelector('input').focus(); } }, 'Another pet…')) : null,
+        org && asks ? h('div', { class: 'row' }, input) : null));
+    el.addEventListener('mouseenter', () => outline(p, true));
+    el.addEventListener('mouseleave', () => outline(p, false));
+    return el;
+  };
+  const sec = h('div', { class: 'viewer-faces viewer-pets' }, h('div', { class: 'small muted' }, `Pets (${list.length})`),
+    h('datalist', { id: 'viewer-petlist' }, (d.pet_names || []).map((n) => h('option', { value: n }))),
+    list.map((p) => row(p, !!typing && typing.face === `pet${p.id}`)));
+  const stories = info.querySelector('.vstories');
+  if (stories) info.insertBefore(sec, stories); else add(info, sec);
 }
 window.viewPets = (v, tabs) => { PETS_UI.tabs = tabs; return renderPets(v); };

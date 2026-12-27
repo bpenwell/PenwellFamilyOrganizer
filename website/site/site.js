@@ -22,22 +22,32 @@ function orderCents(drive, tier) {
 const orderName = (drive, tier) => [drive && drive.name, tier && `${tier.name} key`].filter(Boolean).join(" + ");
 
 // One button for every order: buys once sales are open, joins the waitlist for exactly that choice before.
-function orderButton(cls, label, drive, tier) {
-  const ids = `data-drive="${esc(drive ? drive.id : "")}" data-tier="${esc(tier ? tier.id : "")}"`;
+function orderButton(cls, label, drive, tier, gift) {
+  const ids = `data-drive="${esc(drive ? drive.id : "")}" data-tier="${esc(tier ? tier.id : "")}"${gift ? " data-gift" : ""}`;
   if (selling && drive && drive.sold_out) return `<button class="${cls}" type="button" disabled>Sold out right now</button>`;
   if (selling) return `<button class="${cls}" type="button" data-order ${ids}>${label}</button>`;
   return `<button class="${cls}" type="button" data-waitlist="" data-where="${drive ? "drives" : "pricing"}" data-want="${esc([drive && drive.id, tier && tier.id].filter(Boolean).join(","))}"`
     + ` data-want-name="${esc(orderName(drive, tier))}">${label}</button>`;
 }
 
+// A price for a while (tiers.json "deal"): the server takes it off by itself, and always says what it costs after
+const dealLine = (t) => `${t.deal.name} through ${t.deal.last_day}, then ${price(t.deal.then_cents)}`;
+function showDeal() {
+  const t = selling && tiers.find((x) => x.deal), box = $("#deal");
+  box.classList.toggle("hidden", !t);
+  if (!t) return;
+  $("#deal-text").textContent = `${t.deal.name}: the ${t.name} key is ${price(t.price_cents)} through ${t.deal.last_day}, then ${price(t.deal.then_cents)}. `
+    + `For you and ${t.invites} relatives, paid once.`;
+}
+
 function tierCard(t, presale) {
-  const was = t.list_price_cents > t.price_cents ? `<span class="was">${esc(price(t.list_price_cents))}</span>` : "";
+  const was = !t.deal && t.list_price_cents > t.price_cents ? `<span class="was">${esc(price(t.list_price_cents))}</span>` : "";
   return `
     <div class="tier${t.featured ? " featured" : ""}">
       ${t.featured ? '<span class="flag">For the family</span>' : ""}
       <h3>${esc(t.name)} key</h3>
       <div class="price">${esc(price(t.price_cents))}${was}</div>
-      <div class="once">${presale ? "Launch price, paid once" : "Paid once, no subscription"}</div>
+      <div class="once">${t.deal ? `${esc(dealLine(t))}. Paid once` : presale ? "Launch price, paid once" : "Paid once, no subscription"}</div>
       <span class="seats">${t.seats === 1 ? "1 key" : `${t.seats} keys: you + ${t.invites} relatives`}</span>
       <p>${esc(t.blurb || "")}</p>
       <ul>${(t.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
@@ -65,8 +75,10 @@ async function loadTiers() {
   selling = data.sales_open === true;
   document.documentElement.classList.toggle("on-sale", selling);
   tiers = data.tiers; currency = data.currency; shop = data.drives;
+  showDeal();
   showDrives();
   $("#tiers").innerHTML = tiers.map((t) => tierCard(t, data.presale)).join("");
+  $("#gift-buttons").innerHTML = tiers.map((t) => orderButton("btn ghost", `Give ${esc(t.name)} · ${esc(price(t.price_cents))}`, null, t, true)).join("");
   $("#hero-key").textContent = `${selling ? "" : "planned at "}${price(leadTier().price_cents)} once`;
   $("#key-cost").textContent = `From ${price(Math.min(...tiers.map((t) => t.price_cents)))}, paid once`;
   $("#choose-key").textContent = `From ${price(Math.min(...tiers.map((t) => t.price_cents)))}, once`;
@@ -83,9 +95,9 @@ async function loadTiers() {
 let moved = false;
 for (const ev of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(ev, () => { moved = true; }, { once: true, passive: true });
 
-// The drive that leads the page, and the key it is priced with first: the cheapest way to get everything
+// The drive that leads the page, and the key it is priced with first: the cheapest way to get everything (the bigger key when both cost the same)
 const leadDrive = () => (shop && (shop.options || []).find((d) => d.featured)) || (shop && (shop.options || [])[0]) || null;
-const leadTier = () => tiers.reduce((a, b) => (b.price_cents < a.price_cents ? b : a));
+const leadTier = () => tiers.reduce((a, b) => (b.price_cents <= a.price_cents ? b : a));
 
 // Five years of cloud against our own drive with a key. The cloud row is a 2 TB plan, so only a 2 TB drive is compared.
 function showReceipt() {
@@ -96,7 +108,7 @@ function showReceipt() {
   $("#receipt-ours").textContent = price(all);
   $("#receipt-second").textContent = `about ${price(second)}`;   // one drive is not a backup, so the fair total has two
   $("#receipt-total").textContent = both;
-  $("#receipt-own").textContent = `Already have two drives? Then you only need a key: ${tiers.map((x) => price(x.price_cents)).join(" or ")}.`;
+  $("#receipt-own").textContent = `Already have two drives? Then you only need a key: ${[...new Set(tiers.map((x) => price(x.price_cents)))].join(" or ")}.`;
   $("#receipt").setAttribute("aria-label", `Five years of a 2 terabyte cloud plan costs about 600 dollars. Our 2 terabyte drive with a ${t.name} key costs ${price(all)}, and another drive for the second copy about ${price(second)}: ${both} in all, once.`);
   $("#cloud-line").textContent = `We sell one with a key. With another drive for the second copy, it costs as much as about ${Math.round((all + second) / 999)} months of a 2 TB cloud plan.`;
 }
@@ -200,24 +212,40 @@ function savedChoice() {
   try {
     const c = JSON.parse(sessionStorage.getItem(CHOICE)) || {};
     const d = driveOf(c.drive), t = tierOf(c.tier);
-    return t && (c.drive ? d && !d.sold_out : true) ? [d, t] : null;
+    return t && (c.drive ? d && !d.sold_out : true) ? [d, t, c.gift === true] : null;
   } catch (e) { return null; }
 }
 function showUnfinished() {
   const c = selling && savedChoice(), box = $("#unfinished");
   box.classList.toggle("hidden", !c);
   if (!c) return;
-  box.innerHTML = `<p><b>Your choice is still here:</b> ${esc(orderName(...c))}, ${esc(price(orderCents(...c)))}</p>
+  box.innerHTML = `<p><b>Your choice is still here:</b> ${esc(orderName(...c))}${c[2] ? ", as a gift" : ""}, ${esc(price(orderCents(...c)))}</p>
     ${orderButton("btn", "Continue to payment", ...c)}<button class="linkish" type="button" data-forget>Never mind</button>`;
 }
 
-function openBuy(id, driveId) {
+// What the order box says: where the key goes, or for a gift, that only the buyer hears from us.
+function sayGift() {
+  const gift = $("#buy-gift").checked, d = chosenDrive;
+  $("#buy-title").textContent = gift ? "Where should we send the gift card?" : "Where should we send your key?";
+  $("#buy-note").textContent = gift
+    ? "After you pay, we email you a card to print, with room for a note. We don't write to the other person. You give them the card when you like."
+      + (d ? " The next page asks where to ship the drive: your address, or theirs." : "")
+    : "Check it's right: your key goes to this address after you pay." + (d ? " The next page asks where to ship the drive." : "");
+  $("#buy-refund").textContent = !gift ? "Full refund within 30 days."
+    : `Full refund within 30 days. For the key, they start the day you pay, not the day the gift is opened.${d ? " For the drive, they start the day it arrives." : ""}`;
+  $("#buy-needs").classList.toggle("hidden", !gift);
+  $("#buy-try").classList.toggle("hidden", gift);
+}
+$("#buy-gift").addEventListener("change", sayGift);
+
+function openBuy(id, driveId, gift) {
   chosen = tierOf(id); chosenDrive = driveOf(driveId);
   if (!chosen) return;
+  if (chosen.deal && Date.now() / 1000 >= chosen.deal.ends) { location.reload(); return; }   // left open since before the deal ended
   const cents = orderCents(chosenDrive, chosen);
   $("#buy-tier").textContent = `${orderName(chosenDrive, chosen)} · ${price(cents)} once`;
-  $("#buy-note").textContent = "Check it's right: your key goes to this address after you pay."
-    + (chosenDrive ? " The next page asks where to ship the drive." : "");
+  $("#buy-gift").checked = !!gift;
+  sayGift();
   $("#buy-msg").textContent = "";
   $("#buy-msg").className = "msg";
   $("#buy-go").disabled = false;
@@ -228,7 +256,7 @@ function openBuy(id, driveId) {
 
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-order]");
-  if (b) openBuy(b.dataset.tier, b.dataset.drive);
+  if (b) openBuy(b.dataset.tier, b.dataset.drive, "gift" in b.dataset);
   if (e.target.closest("[data-forget]")) { sessionStorage.setItem(CHOICE, JSON.stringify({ ref: cameFrom() })); showUnfinished(); }
   if (e.target.closest("[data-close]")) $("#buy").close();
 });
@@ -251,11 +279,11 @@ $("#buy-form").addEventListener("submit", async (e) => {
   const go = $("#buy-go"), msg = $("#buy-msg");
   go.disabled = true; msg.className = "msg"; msg.textContent = "Opening payment…";
   try {
-    const ref = cameFrom();
-    const data = await post("/api/checkout", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value, ref });
+    const ref = cameFrom(), gift = $("#buy-gift").checked;
+    const data = await post("/api/checkout", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value, ref, gift });
     const cents = orderCents(chosenDrive, chosen);
-    try { sessionStorage.setItem(CHOICE, JSON.stringify({ drive: chosenDrive && chosenDrive.id, tier: chosen && chosen.id, ref })); } catch (e) { /* no storage: nothing to come back to */ }
-    kTrack("checkout_started", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase(),
+    try { sessionStorage.setItem(CHOICE, JSON.stringify({ drive: chosenDrive && chosenDrive.id, tier: chosen && chosen.id, ref, gift })); } catch (e) { /* no storage: nothing to come back to */ }
+    kTrack("checkout_started", { gift, tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase(),
       payments: data.url && data.url.startsWith("https://checkout.stripe.com") ? "stripe" : "mock" });
     location.href = data.url;   // Stripe's checkout page (locally: the pretend card page)
   } catch (err) {

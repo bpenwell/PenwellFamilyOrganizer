@@ -58,6 +58,8 @@ orders can't be refunded or shipped.
 
 All prices and seat counts are in [`backend/tiers.json`](backend/tiers.json). The page, the checkout
 and the invite limits read that file, so a price change is a one-line edit.
+A price for a while is the `deal` block there: which key, the price, the last day and the moment it ends. The server puts the
+usual price back by itself (`config.apply_deal`), and the banner on the home page goes with it.
 
 | id | name | price | keys |
 | --- | --- | --- | --- |
@@ -115,6 +117,10 @@ the `cryptography` package.
   and then, but nothing depends on it.
 * **Buying again** adds a key and keeps the bigger plan. A family member who buys their own leaves the old
   family (that key is revoked and the seat goes back to the buyer).
+* **Gifts.** "This is a gift" in the order box (`gift: true` at checkout) emails the buyer a page with a card to print (`gift-card.html`, `gift.js`) instead of
+  a key. The key is made when somebody types the card's code and their own email on `/gift` (`POST /api/gift/open`); until then nobody but the buyer hears
+  from us, and we never ask who it's for. The code (`gift_code` on the order, looked up through the item `gift_<code>`, whose `to` is who opened it) has no end date and works once. The 30 days for a refund start
+  at payment, and a refund stops the card and the key. The names and note on the card never leave the buyer's browser.
 * For the app and support: `GET /api/licences/public-key`, `POST /api/licences/check {key}`.
 
 Make the real signing key once with `python website/make_licence_key.py` (it prints the AWS command to
@@ -172,11 +178,12 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `sent_to_pc` | on a phone, "Send the link to my computer" was used (`site/topc.js`, once a page view) | `how` (`share`, `email`, `copy`), `where` |
 | `faq_opened` | a question opened | `question` |
 | `checkout_opened` | an order button (email box opens) | `tier`, `drive`, `value`, `currency` |
-| `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments` |
+| `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments`, `gift` |
 | `checkout_failed` | checkout answered with an error | `tier`, `drive`, `error` |
 | `purchase_completed` | thank-you page once the order is paid (once per order) | `tier`, `revenue`, `currency` |
 | `key_copied` | keys page, Copy key | `tier` |
-| `order_fulfilled` | server, when an order is paid and its key emailed (the count to trust: ad blockers can't hide it) | `tier`, `revenue`, `currency`, `presale`, `repeat_buyer`, `payments`, `live`, `ref` |
+| `order_fulfilled` | server, when an order is paid and its key emailed (the count to trust: ad blockers can't hide it) | `tier`, `revenue`, `currency`, `presale`, `repeat_buyer`, `payments`, `live`, `ref`, `gift` |
+| `gift_opened` | server, the code on a gift card was used | `tier` |
 | `family_key_sent` | server, a buyer sends a family key | `tier`, `keys_used`, `keys_allowed` |
 
 Server events use the order id (or a throwaway id) and never an email or a key. A new payment provider only

@@ -295,9 +295,9 @@ def test_copies_and_blurry_come_before_faces_which_can_run_meanwhile(page, monke
     assert "Duplicates" in page.inner_text(".next-up h3")
     assert "start here" in page.inner_text(".next-kicker").lower()
     tools = page.locator(".step.tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
-    assert tools[:2] == ["dupes", "blurry"] and "faces" not in tools
+    assert tools[:3] == ["screenshots", "dupes", "blurry"] and "faces" not in tools
     steps = page.locator(".step").evaluate_all("cs => cs.map(c => c.dataset.tool || c.dataset.place || c.dataset.step)")
-    assert steps[:3] == ["dupes", "blurry", "naming"] and steps.count("naming") == 1  # one People step, not two
+    assert steps[:4] == ["screenshots", "dupes", "blurry", "naming"] and steps.count("naming") == 1  # one People step, not two
     step = page.locator(".step[data-step=naming]")
     assert "People" in step.text_content() and "Faces aren't turned on yet" in step.text_content()
     page.click(".next-faces")
@@ -317,12 +317,12 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     with what's left and a Next button. Coming back offers to pick up where you left off."""
     page.wait_for_selector(".next-up:not(.counting) .next-go")
     assert "Duplicates" in page.locator(".next-up h3").inner_text()
-    assert page.locator(".next-up .next-progress").count() == 1
+    assert page.locator(".next-up .next-progress").count() == 0  # what was done is on Manage > Progress (test_progress.py)
     steps = page.locator(".tool-cards.steps .step").evaluate_all("cs => cs.map(c => c.dataset.tool || c.dataset.place || c.dataset.step)")
-    assert steps == ["dupes", "blurry", "events", "review", "dates"]
+    assert steps == ["screenshots", "dupes", "blurry", "events", "review", "dates"]
     review = page.locator(".step[data-place=review]")  # AI tags were never used: nothing somebody finished
     assert "idle" in review.get_attribute("class") and "Nothing yet" in review.inner_text()
-    assert page.inner_text(".manage-count") == "0 done · 2 to do · 3 nothing yet"  # every box is counted
+    assert page.inner_text(".manage-count") == "0 done · 2 to do · 4 nothing yet"  # every box is counted
     assert page.locator(".step[data-tool=dupes] .info-tip").get_attribute("data-tip")
     # the explanations of tools sit behind ⓘ, and every tool shows up once
     tools = page.locator(".step.tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
@@ -333,7 +333,7 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     assert "Exact copies:" in tip and "Nearly identical:" in tip and "Look-alikes:" in tip
     page.click(".next-go")
     page.wait_for_selector(".manage-guide .guide-title:has-text('Duplicates')")
-    assert "Step 1 of" in page.locator(".manage-guide .guide-pos").inner_text()
+    assert "Step 2 of" in page.locator(".manage-guide .guide-pos").inner_text()
     assert "exact copies" in page.locator(".manage-guide .guide-left").inner_text()
     page.click(".manage-guide .guide-go:has-text('Blurry')")
     page.wait_for_selector(".blur-tile")
@@ -484,7 +484,7 @@ def test_checklist_starts_folded_and_stays_as_left(page):
     page.wait_for_selector(".next-up:not(.counting) .next-go")
     assert not page.is_visible(".step[data-tool=dupes]")
     assert "2 to do" in page.inner_text(".checklist .manage-count")
-    assert "2. Blurry" in page.inner_text(".next-then")  # what else waits is there without opening it
+    assert "3. Blurry" in page.inner_text(".next-then")  # what else waits is there without opening it
     page.click(".checklist > summary .info-tip")  # reading the explanation doesn't open the list
     assert not page.is_visible(".step[data-tool=dupes]")
     page.click(".checklist > summary > span >> nth=0")
@@ -502,8 +502,8 @@ def test_steps_keep_their_place_and_number_and_get_one_tick(page):
         c.querySelector('.step-num').textContent, (c.innerText.match(/✓/g) || []).length])"""
     page.wait_for_selector(".next-up:not(.counting) .next-go")
     before = page.evaluate(look)
-    assert [n for _, n, _ in before] == ["1", "2", "3", "4", "5"] and not any(t for *_, t in before)
-    assert "step 1 of 5" in page.inner_text(".next-kicker").lower()
+    assert [n for _, n, _ in before] == ["1", "2", "3", "4", "5", "6"] and not any(t for *_, t in before)
+    assert "step 2 of 6" in page.inner_text(".next-kicker").lower()
     keys = page.evaluate("fetch('/api/duplicates?similar=1').then((r) => r.json()).then((d) => d.groups.map((g) => g.key))")
     srv_mod.dupes.keep_all(srv_mod.STATE.require_lib(), keys)
     page.reload()
@@ -511,10 +511,10 @@ def test_steps_keep_their_place_and_number_and_get_one_tick(page):
     page.wait_for_selector(".next-up:not(.counting) h3:has-text('Blurry')")
     after = page.evaluate(look)
     assert [k for k, *_ in after] == [k for k, *_ in before]
-    assert [n for _, n, _ in after] == ["✓", "2", "3", "4", "5"]
-    assert [t for *_, t in after] == [1, 0, 0, 0, 0]
-    assert "step 2 of 5" in page.inner_text(".next-kicker").lower()
-    assert page.inner_text(".manage-count") == "1 done · 1 to do · 3 nothing yet"
+    assert [n for _, n, _ in after] == ["1", "✓", "3", "4", "5", "6"]
+    assert [t for *_, t in after] == [0, 1, 0, 0, 0, 0]
+    assert "step 3 of 6" in page.inner_text(".next-kicker").lower()
+    assert page.inner_text(".manage-count") == "1 done · 1 to do · 4 nothing yet"
     assert not page.errors
 
 

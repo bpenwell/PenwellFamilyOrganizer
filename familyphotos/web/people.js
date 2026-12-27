@@ -479,7 +479,7 @@ function drawFacePanel(box, v, st) {
 
   const counts = sm.faces ? `${plural(sm.faces, 'face')}: ${sm.confirmed.toLocaleString()} named by you, ${sm.auto.toLocaleString()} recognized by the app` : '';
   const findBtn = sm.photos_to_check || !sm.photos_checked
-    ? start({}, sm.photos_checked ? `Check ${plural(sm.photos_to_check, 'new photo')}` : 'Look for faces', 'primary') : null;
+    ? start({}, sm.photos_checked ? `Check ${plural(sm.photos_to_check, 'more photo')}` : 'Look for faces', 'primary') : null;
   const rematchBtn = sm.faces ? start({ refresh_only: true }, 'Check the other faces again', edits ? 'primary' : '',
     'Looks for the people you\'ve named in all the other faces. The app learns from every name and correction you give. It takes a minute or less.') : null;
   const editsLine = sm.faces && edits ? h('div', { class: 'small muted' }, `${plural(edits, 'face')} named or corrected since the last check`) : null;
@@ -1085,7 +1085,8 @@ const faceDrafts = new Map();  // names typed on a face that couldn't be saved: 
 function faceTyping(info) {
   const box = document.activeElement;
   if (!box || !info.contains(box) || !box.matches('.vface input') || box.disabled) return null;
-  const at = { face: Number(box.closest('.vface').dataset.face), text: box.value, from: box.selectionStart, to: box.selectionEnd };
+  const id = box.closest('.vface').dataset.face;
+  const at = { face: Number(id) || id, text: box.value, from: box.selectionStart, to: box.selectionEnd };
   box.disabled = true;
   return at;
 }
@@ -1096,14 +1097,11 @@ function faceTypingOn(info, at) {
   box.focus({ preventScroll: true });
   box.setSelectionRange(at.from, at.to);
 }
-function viewerFaces(it, d, info, media, typing = null) {
-  const list = d.faces || [];
-  if (!list.length) return;
-  ensurePeopleList();
-  const org = organizeOn();
+// Point at a face or a pet in the list, and it is outlined on the photo
+function photoOutline(media, d) {
   const stage = media.closest('.stage');
   const box = h('div', { class: 'face-box' });
-  const showBox = (f, on) => {
+  return (f, on) => {
     if (!stage) return;
     if (!on) { box.remove(); return; }
     const sr = stage.getBoundingClientRect(), mr = media.getBoundingClientRect();
@@ -1113,6 +1111,13 @@ function viewerFaces(it, d, info, media, typing = null) {
     Object.assign(box.style, { left: `${mr.left - sr.left + ox + f.x * w}px`, top: `${mr.top - sr.top + oy + f.y * hh}px`, width: `${f.w * w}px`, height: `${f.h * hh}px` });
     if (!box.isConnected && !media.classList.contains('turned') && !media.style.transform) stage.append(box);
   };
+}
+function viewerFaces(it, d, info, media, typing = null) {
+  const list = d.faces || [];
+  if (!list.length) return;
+  ensurePeopleList();
+  const org = organizeOn();
+  const showBox = photoOutline(media, d);
   // only this photo: if they've moved on to the next one, a name half typed there stays
   const typingFace = () => { const a = document.activeElement; return !!a && a.matches('.vface input') && !a.disabled && !!a.value.trim(); };  // saving that name draws it again
   const redraw = { key: `viewer:${it.id}`, run: () => { S.tagsCache = null; peopleNamesAt = 0; return $('.viewer') && !typingFace() && (vItems()[viewerIdx] || {}).id === it.id ? renderViewer() : null; } };

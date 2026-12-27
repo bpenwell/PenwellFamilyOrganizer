@@ -37,6 +37,7 @@ function infoTip(text, label = 'What is this?') {
 // The steps' own pictures: drawn alike, so they stay clear at any size (letters and signs looked thin, and a ✓ as the
 // picture of a step read as "done")
 const STEP_ART = {
+  screenshots: '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M10 7h4M10 10h4M10 13h2.500"/><path d="M11.500 18.500h1"/>',
   dupes: '<rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 4h11a2 2 0 0 1 2 2v11"/><path d="m3.5 17 3.5-3.5 3 3 2-2 3.5 3.5"/>',
   blurry: '<path d="M12 3.5s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11Z"/><path d="M9.5 15a2.7 2.7 0 0 0 2.5 2.6"/>',
   naming: '<circle cx="9.5" cy="8.5" r="3.7"/><path d="M3 20a6.5 6.5 0 0 1 9.5-5.8"/><path d="m14 20 .5-2.6 5-5 2.1 2.1-5 5L14 20Z"/>',
@@ -57,10 +58,15 @@ const toolByKey = (k) => TOOLS.find((t) => t.key === k);
 const openToolStep = (k) => () => { S.view = 'manage'; S.tool = k; renderView(); watchJobs(); };
 
 // The steps, in the order that saves the most work on a new drive (the family asked for this order): clear the
-// copies and blurry photos first, so there is less to name and check after, then the people, the AI's questions, and
+// screenshots, copies and blurry photos first, so there is less to name and check after, then the people, the AI's questions, and
 // the file chores. left(m): what's still to do (null while it isn't known, undefined when the step doesn't apply to
 // this library). A step whose count is still being worked out is never done, and says what the app is doing.
 const STEPS = [
+  { key: 'screenshots', tool: true, first: true, title: 'Screenshots',
+    idle: 'No screenshots found.',
+    why: 'Clear out old chats, maps and receipts. Keep the ones you want.',
+    tip: 'Pictures of a phone or computer screen, found by their name, their folder or a note the phone leaves in the file.',
+    left: (m) => m.screenshots ?? null },
   { key: 'dupes', tool: true, first: true, title: 'Duplicates',
     why: 'Clear out extra copies. Every one you clear is one less photo to name and tag.',
     tip: 'Exact copies: the same file in more than one place. Nearly identical: the same picture with a small change in the file, such as the date. Look-alikes: smaller or edited versions, and shots taken moments apart.',
@@ -114,7 +120,11 @@ const stepLeft = (st, m = manageSummary) => st.left(m || {});
 // what the app is doing that this step's count waits for (server.manage_summary: `still`), if anything
 const stepStill = (st, m = manageSummary) => ((m && m.still) || []).find((x) => x.steps.includes(st.key)) || null;
 const stepFailed = (st, m = manageSummary) => ((m && m.failed) || {})[st.key] || null;
-const stepDone = (st, m = manageSummary) => stepLeft(st, m) === 0 && !stepStill(st, m) && !stepFailed(st, m);
+// "That's enough" was said for this step (Manage › Progress): it's finished until somebody opens it again, whatever comes in later
+const stepEnough = (st, m = manageSummary) => !!(m && m.enough && st.key in m.enough);
+// what's left to offer: nothing, in a step somebody finished
+const stepTodo = (st, m = manageSummary) => (stepEnough(st, m) ? 0 : stepLeft(st, m));
+const stepDone = (st, m = manageSummary) => stepEnough(st, m) || stepLeft(st, m) === 0 && !stepStill(st, m) && !stepFailed(st, m);
 // nothing has ever come up for this step (AI tags were never used, no date was fixed): that isn't work somebody finished
 const seenKey = () => `manageSeen.${(S.lib && S.lib.id) || 'lib'}`;
 const stepIdle = (st, m = manageSummary) => !!st.idle && stepDone(st, m) && !PREF.get(seenKey(), []).includes(st.key);
@@ -128,6 +138,7 @@ const STILL_WORDS = {
   scan: ['Reading your photos', 'The steps fill in when all of them are read.'],
   compare: ['Comparing your photos to find copies', ''],
   looks: ['Getting your photos ready to compare', ''],
+  shots: ['Looking for screenshots', 'They show up here as they\'re found.'],
   sharp: ['Looking for blurry photos', 'They show up here as they\'re found.'],
   faces: ['Looking for faces', 'They show up here as they\'re found.'],
 };
@@ -145,6 +156,7 @@ const shownSteps = (m = manageSummary) => STEPS.filter((st) => (!st.available ||
   && stepLeft(st, m) !== undefined && (!st.optional || stepLeft(st, m) > 0));
 const stepLine = (st, m) => {
   const n = stepLeft(st, m), still = stepStill(st, m);
+  if (stepEnough(st, m)) return n > m.enough[st.key] ? `Finished. ${(n - m.enough[st.key]).toLocaleString()} new since` : 'Finished';
   if (!n && still) return `${stillWhat(still)}: ${stillHow(still)}`;
   if (!n && stepFailed(st, m)) return 'Couldn\'t be checked. Open it to try again.';
   if (stepIdle(st, m)) return st.idle;
@@ -155,28 +167,10 @@ const stepLine = (st, m) => {
 // the step whose page this is: a tool under Manage, or a page that opens from Manage (Review, People, Events)
 const stepOf = (key) => STEPS.find((st) => (st.tool ? S.view === 'manage' && st.key === key : st.page === key));
 
-// how much has been cleared: each step's count is remembered at its highest since the last all-clear
+// is every step counted, and was anything done on this drive yet (server.manage_summary: `worked`)?
 function manageProgress(m) {
-  const id = (S.lib && S.lib.id) || 'lib';
-  const base = PREF.get(`manageBase.${id}`, {});
-  const steps = shownSteps(m);
   noteSeen(m);
-  let total = 0, left = 0;
-  for (const st of steps) {
-    const n = stepLeft(st, m);
-    if (n == null) continue;
-    if (!(base[st.key] >= n)) base[st.key] = n;
-    total += base[st.key]; left += n;
-  }
-  const counted = steps.every((st) => stepLeft(st, m) > 0 || stepDone(st, m));
-  if (counted && !left) { for (const k of Object.keys(base)) base[k] = 0; total = 0; }
-  PREF.set(`manageBase.${id}`, base);
-  const done = total - left;
-  const day = new Date().toISOString().slice(0, 10);
-  let today = PREF.get(`manageToday.${id}`, null);
-  if (!today || today.day !== day || today.start > done) today = { day, start: done };
-  PREF.set(`manageToday.${id}`, today);
-  return { total, left, done, today: done - today.start, counted };
+  return { counted: shownSteps(m).every((st) => stepTodo(st, m) > 0 || stepDone(st, m)), worked: !!m.worked };
 }
 
 function sameLibrary() {
@@ -235,17 +229,20 @@ function goStep(st) {
 function nextStep(m, skip = manageSkipped) {
   const steps = shownSteps(m);
   const last = steps.find((st) => st.key === PREF.get(`manageLast.${(S.lib && S.lib.id) || 'lib'}`, null));
-  if (last && stepLeft(last, m) > 0 && !skip.has(last.key)) return { st: last, resume: true };
+  if (last && stepTodo(last, m) > 0 && !skip.has(last.key)) return { st: last, resume: true };
   // copies and blurry photos come first even while they're still being looked for; faces take hours, so they don't hold up the rest
-  const waits = (s) => stepLeft(s, m) > 0 || (s.first && !!stepStill(s, m));
-  const st = steps.find((s) => waits(s) && !skip.has(s.key)) || steps.find((s) => stepLeft(s, m) > 0) || steps.find((s) => stepStill(s, m));
+  const waits = (s) => stepTodo(s, m) > 0 || (s.first && !!stepStill(s, m) && !stepEnough(s, m));
+  const st = steps.find((s) => waits(s) && !skip.has(s.key)) || steps.find((s) => stepTodo(s, m) > 0) || steps.find((s) => stepStill(s, m) && !stepEnough(s, m));
   return st ? { st, resume: false } : null;
 }
+
+// what was done so far has a page of its own (progress.js), once there is something on it
+const progressButton = (m) => (m.worked ? h('button', { class: 'next-sofar', onclick: openToolStep('progress') }, 'See your progress') : null);
 
 // The step to do now is still being worked out: what the app is doing, how far it is and how long it takes
 function stillCard(st, still, m, redraw) {
   const pct = still.total ? Math.min(99, Math.round(100 * still.done / still.total)) : 0;
-  const other = shownSteps(m).find((s) => s !== st && stepLeft(s, m) > 0);
+  const other = shownSteps(m).find((s) => s !== st && stepTodo(s, m) > 0);
   return h('section', { class: 'next-up counting', 'aria-live': 'off' },
     h('div', { class: 'next-kicker' }, `Next up: ${st.title}`, h('span', { class: 'muted next-pos' }, ` · step ${shownSteps(m).indexOf(st) + 1} of ${shownSteps(m).length}`)),
     h('div', { class: 'next-main' },
@@ -258,12 +255,13 @@ function stillCard(st, still, m, redraw) {
     h('div', { class: 'next-actions' },
       other ? h('button', { class: 'primary next-meanwhile', onclick: () => goStep(other) }, `Meanwhile: ${other.title} ›`)
         : h('button', { onclick: () => { S.mode = 'gallery'; openTab('photos'); } }, 'Browse photos meanwhile'),
-      other ? h('span', { class: 'muted small' }, stepLine(other, m)) : null));
+      other ? h('span', { class: 'muted small' }, stepLine(other, m)) : null,
+      progressButton(m)));
 }
 
 function nextUpCard(m, prog, redraw) {
   const nx = nextStep(m);
-  if (nx && !(stepLeft(nx.st, m) > 0)) return stillCard(nx.st, stepStill(nx.st, m), m, redraw);
+  if (nx && !(stepTodo(nx.st, m) > 0)) return stillCard(nx.st, stepStill(nx.st, m), m, redraw);
   const failed = manageError || shownSteps(m).some((st) => stepFailed(st, m));
   if (!nx && failed) {
     return h('section', { class: 'next-up done failed' },
@@ -273,11 +271,7 @@ function nextUpCard(m, prog, redraw) {
       h('div', { class: 'next-actions' }, h('button', { class: 'primary next-again', onclick: (e) => busy(e.currentTarget, 'Checking…', () => redraw(true)) }, 'Check again')));
   }
   const counting = !prog.counted && !nx;
-  const bar = prog.total ? h('div', { class: 'next-progress' },
-    h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(100 * prog.done / prog.total)}%` } })),
-    h('span', { class: 'small' }, `${prog.done.toLocaleString()} of ${prog.total.toLocaleString()} cleared`,
-      prog.today > 0 ? h('b', { class: 'next-today' }, ` · ${prog.today.toLocaleString()} today`) : null,
-      infoTip('Counts the duplicates cleared, faces named and tags checked so far. The count is kept on this computer.'))) : null;
+  const soFar = progressButton(m);
   if (!nx) {
     return h('section', { class: 'next-up done' + (counting ? ' counting' : '') },
       h('div', { class: 'next-kicker' }, counting ? 'Counting what\'s waiting…' : 'All caught up'),
@@ -291,13 +285,13 @@ function nextUpCard(m, prog, redraw) {
       counting ? null : h('div', { class: 'next-actions' },
         finalAvailable() ? h('button', { class: 'primary next-final', onclick: openToolStep('clone') }, `${FINAL_STEP.title} ›`) : null,
         h('button', { class: finalAvailable() ? '' : 'primary', onclick: () => { S.mode = 'gallery'; openTab('photos'); } }, 'Browse photos'),
-        h('button', { onclick: () => window.openImport() }, 'Import')),
-      bar);
+        h('button', { onclick: () => window.openImport() }, 'Import'),
+        soFar));
   }
   const { st, resume } = nx;
-  const steps = shownSteps(m), rest = steps.filter((s) => s !== st && stepLeft(s, m) > 0), others = rest.length;
+  const steps = shownSteps(m), rest = steps.filter((s) => s !== st && stepTodo(s, m) > 0), others = rest.length;
   // nothing done here yet: this is the start. Finding faces takes hours by itself, so it's offered beside the first steps
-  const fresh = !resume && !prog.done;
+  const fresh = !resume && !prog.worked;
   const faces = st.first && m.faces_off && STEPS.find((s) => s.key === 'naming');
   return h('section', { class: 'next-up' },
     h('div', { class: 'next-kicker' }, resume ? 'Pick up where you left off' : fresh ? 'Start here' : 'Next up',
@@ -311,14 +305,14 @@ function nextUpCard(m, prog, redraw) {
     h('div', { class: 'next-actions' },
       h('button', { class: 'primary next-go', onclick: () => goStep(st) }, resume ? 'Keep going ›' : `Start ›`),
       others ? h('button', { class: 'link', onclick: () => { manageSkipped.add(st.key); PREF.set(`manageLast.${(S.lib && S.lib.id) || 'lib'}`, null); redraw(); } }, 'Skip for now') : null,
-      faces ? h('button', { class: 'link next-faces', title: faces.tip, onclick: () => goStep(faces) }, 'Look for faces meanwhile') : null),
-    bar,
+      faces ? h('button', { class: 'link next-faces', title: faces.tip, onclick: () => goStep(faces) }, 'Look for faces meanwhile') : null,
+      soFar),
     others ? h('div', { class: 'next-then small' }, h('span', { class: 'muted' }, 'Also waiting: '),
       rest.map((s) => h('button', { class: 'link', title: stepLine(s, m), onclick: () => goStep(s) }, `${steps.indexOf(s) + 1}. ${s.title}`))) : null);
 }
 
 function stepRow(st, m, i) {
-  const n = stepLeft(st, m);
+  const n = stepTodo(st, m);
   const idle = stepIdle(st, m), done = stepDone(st, m) && !idle, still = stepStill(st, m);
   const attrs = st.tool ? { class: 'tool-card step', 'data-tool': st.key } : st.place ? { class: 'place-card step', 'data-place': st.place } : { class: 'step', 'data-step': st.key };
   attrs.class += done ? ' done' : n ? ' waiting' : still ? ' still' : idle ? ' idle' : '';
@@ -380,7 +374,7 @@ function manageHub(v) {
 function stepAfter(st, m) {
   const steps = shownSteps(m);
   const i = steps.indexOf(st);
-  return [...steps.slice(i + 1), ...steps.slice(0, Math.max(0, i))].find((s) => s !== st && stepLeft(s, m) > 0);
+  return [...steps.slice(i + 1), ...steps.slice(0, Math.max(0, i))].find((s) => s !== st && stepTodo(s, m) > 0);
 }
 
 // The bar above a step's page: where you are in the checklist, what's left, and the next step.
@@ -403,8 +397,8 @@ function manageGuide(key) {
     const steps = shownSteps(m);
     const i = steps.indexOf(st);
     put(pos, i >= 0 ? `Step ${i + 1} of ${steps.length}` : '');
-    const n = stepLeft(st, m);
-    put(left, stepIdle(st, m) ? `· ${st.idle}` : stepDone(st, m) ? '· ✓ All done here' : n || stepStill(st, m) ? `· ${stepLine(st, m)}` : '');
+    const n = stepTodo(st, m);
+    put(left, stepIdle(st, m) ? `· ${st.idle}` : stepEnough(st, m) ? '· ✓ Finished' : stepDone(st, m) ? '· ✓ All done here' : n || stepStill(st, m) ? `· ${stepLine(st, m)}` : '');
     left.classList.toggle('done', stepDone(st, m) && !stepIdle(st, m));
     const after = stepAfter(st, m);
     put(next, after
