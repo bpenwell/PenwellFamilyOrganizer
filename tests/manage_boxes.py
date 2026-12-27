@@ -13,7 +13,7 @@ def open_tool(page, key):
 
 
 def open_import(page):
-    """From phone, from the Import button at the top (an import under way opens straight away)."""
+    """Phone photos, from the Import button at the top (an import under way opens straight away)."""
     page.click("header.top .phones-btn")
     page.wait_for_selector(".box-row[data-tool=phones], .ph-body")
     if page.locator(".box-row[data-tool=phones]").count():
@@ -21,8 +21,21 @@ def open_import(page):
 
 
 def by_hand(page):
-    """The import page explains Immich first. This presses "Photos you pick" (LocalSend) and waits for its code."""
+    """The import page explains Immich first. This presses "Hand-picked" (LocalSend) and waits for its code."""
     page.wait_for_selector(".ph-apps [data-app=localsend]")
     if page.get_attribute(".ph-apps [data-app=localsend]", "aria-pressed") != "true":
         page.click(".ph-apps [data-app=localsend]")
     page.wait_for_selector(".ph-qr")
+
+
+def open_drives(page):
+    """Drive photos: another drive, a memory card, or this drive."""
+    page.click("header.top .phones-btn")
+    page.click(".box-row[data-tool=drive]")
+    page.wait_for_selector(".ph-pick")
+
+
+def from_card(page):
+    """The memory card that is plugged in, from its line on Drive photos."""
+    open_drives(page)
+    page.click(".ph-found button", timeout=10000)

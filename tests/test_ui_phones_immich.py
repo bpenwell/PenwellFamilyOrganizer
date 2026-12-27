@@ -30,7 +30,7 @@ def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):
     said = page.locator(".ph-type").all_inner_texts()
     assert said == [f"http://{rx.ip}:{rx.immich.port}", "me@home", rx.immich.password]
     assert not page.is_visible(".ph-qr") and "Enable Backup" in page.inner_text(".ph-how") and "Free Up Space" in page.inner_text(".ph-do")
-    assert "Keep Immich open on your phone while it sends" in page.inner_text(".ph-open")
+    assert "Keep Immich open while it sends" in page.inner_text(".ph-how") and page.is_visible(".ph-always")
     _shot(page, "pc-immich")
     for w in (900, 700, 400):
         page.set_viewport_size({"width": w, "height": 800})
@@ -39,10 +39,10 @@ def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):
 
     phone = Phone(rx)
     assert phone.sign_in(said[2])[0] == 201
-    page.wait_for_selector(".ph-connected:has-text('Choose your albums in Immich')")
+    page.wait_for_selector(".ph-connected:has-text('Choose albums in Immich')")
     assert page.locator(".ph-how li.done").count() == 2
     by_hand(page)  # there and back: the other way in is still there
-    assert "LocalSend" in page.inner_text(".ph-how") and not page.is_visible(".ph-type-box") and not page.is_visible(".ph-open")
+    assert "LocalSend" in page.inner_text(".ph-how") and not page.is_visible(".ph-type-box") and not page.is_visible(".ph-always")
     _shot(page, "pc-by-hand")
     page.click(".ph-apps [data-app=immich]")
 
@@ -52,17 +52,14 @@ def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):
     for f in _photos(tmp_path, 3):
         assert phone.send(f)[0] == 201
     page.wait_for_selector(".ph-line:has-text('3 photos from iPhone so far')")
-    assert page.inner_text(".ph-numbers") == "All new and saved to your drive"
-    assert "Keep Immich open" in page.inner_text(".ph-stay") and "shows how many are left" in page.inner_text(".ph-stay")
+    assert page.inner_text(".ph-numbers") == ""  # the title says it
+    assert "Keep Immich open" in page.inner_text(".ph-stay") and "shows how many are left" in page.get_attribute(".ph-stay .info-tip", "data-tip")
     assert page.locator(".bar:visible").count() == 1 and not page.is_visible("#workbar.on")
     _shot(page, "pc-immich-sending")
     page.wait_for_selector(".ph-finale", timeout=20000)
     assert "3" in page.inner_text(".ph-done-title") and "Stopped" not in page.inner_text(".ph-done-title")
-    assert "free space" in page.get_attribute(".ph-next .info-tip", "data-tip") and "last batch" not in page.inner_text(".ph-finale")
-    assert GO_ON in page.inner_text(".ph-next") and "LocalSend" not in page.inner_text(".ph-finale")
-    page.click(".ph-times summary")
-    said = page.inner_text(".ph-times")
-    assert "saving and checking them on your photo drive" in said and "Reading each one back to check it" in said
+    assert "free space" in page.get_attribute(".ph-next-line .info-tip", "data-tip") and "last batch" not in page.inner_text(".ph-finale")
+    assert "More to send? Open Immich" in page.inner_text(".ph-next-line") and "LocalSend" not in page.inner_text(".ph-finale")
     page.wait_for_selector(".ph-finale .ph-see:not([disabled])")
     _shot(page, "pc-immich-done")
     assert not page.errors, page.errors
@@ -94,7 +91,7 @@ def test_a_phone_that_stopped_sending_says_open_immich(page, tmp_path, monkeypat
     assert "show" in tip.get_attribute("class")
     _shot(page, "pc-immich-stopped")
     s.close()
-    page.wait_for_selector(f".ph-finale .ph-next:has-text('{GO_ON}')", timeout=20000)
+    page.wait_for_selector(f".ph-finale .ph-next-line:has-text('{GO_ON}')", timeout=20000)
     assert page.inner_text(".ph-done-title").startswith("Stopped: 1 photo saved")
     _shot(page, "pc-immich-stopped-later")
     for f in files[1:]:  # Immich is open again
@@ -121,7 +118,7 @@ def test_cancel_while_immich_sends_says_it_was_stopped(page, tmp_path):  # noqa:
     page.wait_for_selector(".ph-finale.partly")
     said = page.inner_text(".ph-finale")
     assert page.inner_text(".ph-done-title") == "Stopped: 2 photos saved to your drive"
-    assert "Any that are left are still on your phone" in said and "close this page" not in said
+    assert "second copy" not in said and "read back" not in said
     assert page.locator(".ph-finale .ph-check").inner_text() == "!" and page.locator(".ph-flow:visible").count() == 0
     page.wait_for_selector(".ph-finale .ph-see:not([disabled])")
     _shot(page, "pc-immich-cancelled")

@@ -87,7 +87,6 @@ def test_all_sent_then_more_then_done(page, opened, tmp_path):  # noqa: F811
     ph.set_input_files("#file", photos(tmp_path, 3))
     finish_only(ph)
     assert text(ph, "#fin-title") == "3 photos saved to the drive"
-    assert "until you've made a second copy" in text(ph, "#fin-keep")
     top = ph.locator("#finish-btn").bounding_box()["y"]
     in_library(ph)
     assert ph.locator("#finish-btn").bounding_box()["y"] == top  # the line changed, the buttons stayed
@@ -210,7 +209,7 @@ def test_the_app_comes_first_with_the_right_store(page, opened, agent, stores): 
         assert links.first.inner_text() == "No, get LocalSend"
     assert ph.locator("#ls-card h1").count() == 1 and ph.locator("#ls-card .how li").count() == 3
     card = text(ph, "#ls-card")
-    for words in ("local network", "Media", "Hand-Down Drive", "Connected to the computer", "Full-size originals"):
+    for words in ("local network", "Media", "Hand-Down Drive", "Connected to the computer"):
         assert words in card, words
     assert ph.evaluate(VISIBLE) == ["brand", "ls-card", "fallback"]
     assert ph.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -266,7 +265,7 @@ def test_coming_back_after_the_app_sent_the_photos(rx, opened):
 def test_the_page_notices_the_app(rx, opened):
     """No web page can see which apps a phone has, but LocalSend answers the computer once it's open."""
     ph = opened()
-    assert ph.is_visible("#ls-get") and ph.locator(".checks li.ok").count() == 2
+    assert ph.is_visible("#ls-get") and ph.locator(".checks li.ok").count() == 1
     ph.evaluate("document.getElementById('ls-get').addEventListener('click', (e) => e.preventDefault())")
     ph.click("#ls-get")  # to the store and back
     ph.wait_for_selector("#ls-title:text('Now open LocalSend')")
@@ -275,14 +274,14 @@ def test_the_page_notices_the_app(rx, opened):
     app = App(rx)
     app.post("register", app.info)
     ph.wait_for_selector("#ls-title:text('LocalSend is ready')")
-    assert not ph.is_visible("#ls-get") and ph.locator(".checks li.ok").count() == 3 and ph.locator(".how li.did").count() == 1
+    assert not ph.is_visible("#ls-get") and ph.locator(".checks li.ok").count() == 2 and ph.locator(".how li.did").count() == 1
     shot(ph, "app-ready")
     rx.localsend.apps.clear()  # another day: remembered on the phone, with a way back to the store
     ph.reload()
     assert text(ph, "#ls-title") == "Open LocalSend" and not ph.is_visible("#ls-get")
     shot(ph, "app-known")
     ph.click("#ls-again")
-    assert ph.is_visible("#ls-get") and ph.locator(".checks li.ok").count() == 2
+    assert ph.is_visible("#ls-get") and ph.locator(".checks li.ok").count() == 1
 
 
 def test_someone_who_has_the_app_says_so_and_isnt_sent_to_the_store(rx, opened):
@@ -292,7 +291,7 @@ def test_someone_who_has_the_app_says_so_and_isnt_sent_to_the_store(rx, opened):
     shot(ph, "app-question")
     ph.click("#ls-have")
     assert text(ph, "#ls-title") == "Open LocalSend" and not ph.is_visible("#ls-stores")
-    assert ph.locator(".checks li.ok").count() == 2  # not ticked on a promise: LocalSend hasn't answered
+    assert ph.locator(".checks li.ok").count() == 1  # not ticked on a promise: LocalSend hasn't answered
     shot(ph, "app-have-it")
     ph.evaluate("""() => { const see = (v) => { Object.defineProperty(document, 'hidden', { value: v, configurable: true });
         document.dispatchEvent(new Event('visibilitychange')); }; see(true); see(false); }""")
@@ -300,9 +299,9 @@ def test_someone_who_has_the_app_says_so_and_isnt_sent_to_the_store(rx, opened):
     ph.reload()
     assert not ph.is_visible("#ls-stores")  # asked once
     ph.click("#ls-again")
-    assert ph.is_visible("#ls-have") and ph.is_visible("#ls-get") and text(ph, "#ls-title") == "Send your photos home"
+    assert ph.is_visible("#ls-have") and ph.is_visible("#ls-get") and text(ph, "#ls-title") == "Send your photos"
     ph.click("#ls-have")
     app = App(rx)
     app.post("register", app.info)
     ph.wait_for_selector("#ls-title:text('LocalSend is ready')")
-    assert not ph.is_visible("#ls-again") and ph.locator(".checks li.ok").count() == 3
+    assert not ph.is_visible("#ls-again") and ph.locator(".checks li.ok").count() == 2

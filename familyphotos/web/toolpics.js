@@ -113,14 +113,14 @@ window.viewThumbs = async function viewThumbs(v, again) {
             TH.group === 'sure' && !TH.show && (r.all || TH.printed) ? h('button', { class: 'primary thumbs-all', onclick: (e) => clearAll(e.currentTarget) }, `Clear all ${r.all.toLocaleString()}…`) : null]),
       h('div', { class: 'row small' },
         TH.kept ? null : h('span', { class: 'seg', role: 'group', 'aria-label': 'Which ones' }, tab('sure', 'Thumbnails', r.sure), tab('check', 'Look at these first', r.check), tab('plain', 'Plain photos', TH.group === 'plain' || r.plain ? r.plain : null)),
-        TH.kept ? null : infoTip('The app isn\'t sure about these. For some it found no bigger photo, so the small one may be the only copy you have. Others are very small photos, or big pictures that a program made. "Clear all" never takes them. "Plain photos" are your other photos, of any size, that are almost one color, such as a picture of the inside of a pocket.', 'What are these lists?'),
+        TH.kept ? null : infoTip('"Look at these first" may be the only copy you have. "Plain photos" are your own photos that are almost one color. "Clear all" never takes either.', 'What are these lists?'),
         sel('Show', thShows().map(([k, t]) => [k, k ? `${t} (${r.colors[k].toLocaleString()})` : t]), TH.show, (x) => show({ show: x })),
         sel('Sort', TH_SORTS, TH.sort, (x) => show({ sort: x })),
-        infoTip('"Almost one color" finds pictures with hardly anything in them, such as a black frame or a plain wall. A dark photo can look like one too, so look before you delete. "Smallest first" goes by width and height. "Plainest first" starts with the least change in color.', 'What do these choices do?'),
+        infoTip('A dark photo can look like almost one color too. "Smallest first" goes by width and height.', 'What do these choices do?'),
         colorsAt,
         r.kept || TH.kept ? h('label', {}, h('input', { type: 'checkbox', checked: TH.kept, onchange: (e) => show({ kept: e.target.checked }) }), ` Show ones you kept (${r.kept.toLocaleString()})`) : null,
         !TH.kept && TH.group === 'sure' && !TH.show && r.printed ? h('span', {}, h('label', {}, h('input', { type: 'checkbox', class: 'thumbs-printed', checked: TH.printed, onchange: (e) => { TH.printed = e.target.checked; reload(); } }),
-          ` Also clear ${r.printed.toLocaleString()} that may show a printed date `), infoTip('Stills and strips from home videos often have the date in the picture. Manage › Clean up › Dates can read it for you. Once you say yes or no to a date there, that picture is cleared with the others.')) : null,
+          ` Also clear ${r.printed.toLocaleString()} that may show a printed date `), infoTip('Check them in Manage › Clean up › Dates first. Once you say yes or no there, they\'re cleared with the others.')) : null,
         reviewSizer(), h('span', { class: 'spacer' }), pager()));
   };
   const syncTicks = () => { boxes.forEach(([b, x, t]) => { b.checked = picked.has(x.id); t.classList.toggle('picked', b.checked); }); renderBar(); };
@@ -151,16 +151,16 @@ window.viewThumbs = async function viewThumbs(v, again) {
     return tile;
   }));
   put(v, h('main', { class: 'content blur-view thumbs-view' },
-    h('h2', { style: { margin: 0 } }, 'Thumbnails ', infoTip('Found by their folder, their name and their size. Pictures you used to name a person or a pet are marked, and "Clear all" leaves them alone. So are ones with a story, a heart, or a tag or date you set.')),
+    h('h2', { style: { margin: 0 } }, 'Thumbnails ', infoTip('"Clear all" leaves alone any picture you named somebody in, tagged, dated, liked or wrote about.')),
     h('p', { class: 'muted' }, TH.kept ? 'Pictures you kept. You can put any of them back on the list.'
-      : TH.group === 'plain' ? 'Photos with hardly anything in them. Some may be dark photos worth keeping, so look before you delete.'
+      : TH.group === 'plain' ? 'Your own photos that are almost one color. Some may be dark photos worth keeping.'
         : !r.sure && !r.check ? 'No thumbnails found.'
-        : TH.group === 'check' ? 'These may be the only copy you have, or just small photos. Look before you clear them.'
+        : TH.group === 'check' ? 'These may be the only copy you have. Look before you clear them.'
           : 'Small pictures that other programs made from your photos and videos. Your full-size photos and videos aren\'t in this list.',
-      TH.group === 'sure' && !TH.kept && r.sure ? infoTip('If a thumbnail came from a photo, the app found a bigger photo that looks the same. "See the full-size photo" opens it. Album covers and stills from videos have no bigger photo.') : null),
+      TH.group === 'sure' && !TH.kept && r.sure ? infoTip('"See the full-size photo" opens the bigger one. Album covers and stills from videos have none.') : null),
     r.dates.length && !TH.kept ? h('div', { class: 'panel row thumbs-dates' },
       h('span', { style: { flex: 1 } }, `${plural(r.dates.length, 'thumbnail knows', 'thumbnails know')} when a photo was taken, and the full-size photo doesn't. `,
-        infoTip('The date is saved on the full-size photo, as if you had fixed it by hand. You can undo it in Manage › Clean up › Dates.')),
+        infoTip('You can undo it in Manage › Clean up › Dates.')),
       h('button', { class: 'primary', onclick: (e) => useDates(e.currentTarget) }, 'Use these dates')) : null,
     bar, tiles,
     (TH.show || TH.group === 'plain') && !r.items.length ? h('p', { class: 'muted' }, going(m) ? 'Still checking the colors. Pictures show up here as they\'re found.' : 'No pictures like that here.') : null,

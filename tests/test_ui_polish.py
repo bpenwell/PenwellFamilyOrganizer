@@ -236,12 +236,13 @@ def test_every_tool_is_in_one_box_and_opens(page, monkeypatch):
 
 
 def test_import_asks_what_to_bring_in(page):
-    """One Import, at the top and on Manage, then a choice: phone, another drive, names and tags, or this drive."""
+    """One Import, at the top and on Manage, then a choice: phone, drive, or names and tags."""
     page.click("header.top .phones-btn")
     rows = page.wait_for_selector(".box-list").eval_on_selector_all(".box-row b", "bs => bs.map(b => b.textContent)")
-    assert rows == ["From phone", "From drive", "Names and tags", "Refresh"]
+    assert rows == ["Phone photos", "Drive photos", "Names and tags"]
     page.click(".box-row[data-tool=drive]")
-    page.wait_for_selector(".ph-pick")  # straight to picking the drive
+    page.click(".ph-this-drive")  # photos put on this drive by hand: the app only has to look
+    page.click(".modal:has-text('Refresh') button:text-is('Cancel')")
     page.click(".back:text-is('Import')")
     page.click(".box-row[data-tool=merge]")
     page.wait_for_selector(".tool-body h2")

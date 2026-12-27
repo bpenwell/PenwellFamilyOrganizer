@@ -24,8 +24,8 @@ window.secondCheckWatch = (all) => {
 
 window.secondCheckPanel = async function secondCheckPanel(box) {
   const here = () => box.isConnected && S.tool === 'secondcheck';
-  const intro = () => h('div', {}, h('h2', {}, 'Check copy', infoTip('Every file is read from start to end on both drives, documents too. A file that was renamed or moved on the copy counts as there. The computer\'s own files and the app\'s own folder are left out. Checking is free.')),
-    h('p', { class: 'muted' }, 'Find out if a copy of this drive has everything. Both drives are only read.'));
+  const intro = () => h('div', {}, h('h2', {}, 'Check copy', infoTip('A file that was renamed or moved on the copy counts as there. Checking is free.')),
+    h('p', { class: 'muted' }, 'Does your copy have everything? Both drives are only read.'));
 
   const load = async () => {
     put(box, intro(), h('div', { class: 'muted small' }, 'Looking for drives…'));
@@ -55,7 +55,7 @@ window.secondCheckPanel = async function secondCheckPanel(box) {
       toast('The check is stopped. What was checked stays checked.');
     } }, 'Stop');
     put(box, intro(), h('div', { class: 'panel sc-progress' }, head, track, line, file, h('div', { class: 'row' }, pause, stop),
-      h('p', { class: 'small muted' }, 'You can stop and go on later. What was checked stays checked.')));
+      h('p', { class: 'small muted' }, 'You can stop and go on later.')));
     const show = (j) => {
       const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : 0;
       head.textContent = j.phase === 'fill' ? `Copying the missing files to ${j.name}` : `Checking your second copy on ${j.name}`;
@@ -188,7 +188,7 @@ window.secondCheckPanel = async function secondCheckPanel(box) {
     return h('div', { class: 'sc-pick' }, h('h3', {}, 'Which drive has the copy?'),
       info.targets.length ? h('div', { class: 'sc-drives' }, cards) : h('div', { class: 'empty' }, h('p', {}, 'No other drive is plugged in.'), h('p', { class: 'small muted' }, 'Plug in the drive with your second copy, then look again.')),
       h('div', { class: 'row' }, info.targets.length ? go : null, h('button', { onclick: load }, 'Look again')),
-      info.targets.length ? h('p', { class: 'small muted' }, 'A big drive takes several hours. You can stop and go on later.') : null,
+      info.targets.length ? h('p', { class: 'small muted' }, 'A big drive takes several hours.') : null,
       info.busy ? h('p', { class: 'small warn' }, info.busy) : null);
   };
 

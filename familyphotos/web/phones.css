@@ -1,9 +1,11 @@
 /* Import from phone (phones.js). Colours come from look.css. */
-/* The page lies on the paper itself: no frame around it. The way back and the name of the page share one line. */
-main.manage-tool:has(.ph-page) > .tool-head { position: relative; z-index: 1; max-width: 1080px; height: 0; margin: 0 auto; }
+/* The page lies on the paper itself: no frame around it. The way back, then the name of the page, on the same left edge as the card. */
+main.manage-tool:has(.ph-page) > .tool-head { max-width: 1080px; margin: 0 auto 2px; }
 .ph-page { --ph-wide: 1080px; }
 .ph-head { max-width: var(--ph-wide); margin: 0 auto; }
-.ph-head h2 { margin: 0 0 22px; padding: 0 110px; font-family: var(--serif); font-size: 26px; line-height: 34px; text-align: center; }
+.ph-head h2 { margin: 0; font-family: var(--serif); font-size: 32px; line-height: 40px; }
+.ph-body { padding-top: 16px; }
+.ph-body:has(.ph-setup:not([hidden])) { padding-top: 0; }
 .ph-head h2:focus { outline: none; }
 .ph-body { max-width: var(--ph-wide); margin: 0 auto; padding-bottom: 12px; }
 .ph-hints .ph-warn { margin: 14px 0 0; }
@@ -28,8 +30,7 @@ main.manage-tool:has(.ph-page) > .tool-head { position: relative; z-index: 1; ma
 @keyframes ph-in { from { opacity: 0; } }
 .ph-card { padding: 28px 32px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); }
 .ph-card h3 { margin: 0; font-family: var(--serif); font-size: 19px; }
-.ph-do-head { display: flex; gap: 6px; align-items: center; }
-.ph-wifi-cols { display: grid; grid-template-columns: 256px 1fr; gap: 36px; align-items: start; }
+.ph-wifi-cols { display: grid; grid-template-columns: 256px 1fr; gap: 26px 36px; align-items: start; }
 @media (max-width: 700px) { .ph-wifi-cols { grid-template-columns: 1fr; } .ph-qr-box { justify-self: center; } .ph-flow li { font-size: 12px; } }
 .ph-qr-box { display: grid; gap: 4px; justify-items: center; text-align: center; }
 .ph-qr-frame { position: relative; box-sizing: border-box; width: 256px; height: 256px; margin-bottom: 8px; padding: 8px; border-radius: 8px; background: #fff; box-shadow: var(--shadow); }
@@ -44,20 +45,21 @@ main.manage-tool:has(.ph-page) > .tool-head { position: relative; z-index: 1; ma
   background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 4px var(--card); transform: scale(0); transition: transform .4s cubic-bezier(.2, 1.6, .4, 1); }
 .met .ph-here { transform: none; }
 .ph-url { font-size: 12px; overflow-wrap: anywhere; user-select: all; }
-/* whole albums (Immich) or photos you pick (LocalSend), and what to type into Immich */
+/* whole albums (Immich) or hand-picked photos (LocalSend), and what to type into Immich */
 .ph-best { margin-left: 8px; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; background: var(--accent); color: var(--accent-ink); }
-.ph-apps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.ph-apps button { display: grid; gap: 1px; padding: 7px 14px; text-align: left; line-height: 1.35; }
+.ph-apps { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.ph-apps button { display: grid; gap: 2px; padding: 12px 18px; text-align: left; line-height: 1.35; font-size: 17px; }
+.ph-apps button .small { font-size: 14px; font-weight: 400; }
 .ph-apps button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--card)); }
 .ph-type-box { display: grid; gap: 4px; }
 .ph-type-head { margin-bottom: 8px; font-size: 16px; }
 .ph-type { margin-bottom: 12px; padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, var(--line) 35%, transparent); font-size: 17px; overflow-wrap: anywhere; user-select: all; }
 .ph-type-box[hidden], .ph-qr-box[hidden] { display: none; }
-.ph-how { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 16px; font-size: 16px; line-height: 1.45; }
+.ph-how { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; font-size: 16px; line-height: 1.45; }
 .ph-how li { display: flex; gap: 12px; }
 .ph-how li > div { padding-top: 3px; }
 .ph-how li.done > div { color: var(--muted); }
-.ph-ssid, .ph-how b { white-space: nowrap; }
+.ph-ssid, .ph-how b:not(.ph-my-name) { white-space: nowrap; }
 .ph-wifi-status { margin: 18px 0 14px; min-height: 44px; }
 .ph-wifi-status .ph-none, .ph-connected { box-sizing: border-box; min-height: 44px; padding: 9px 14px; border-radius: var(--radius); }
 .ph-wifi-status .ph-none { color: var(--muted); background: color-mix(in srgb, var(--line) 35%, transparent); }
@@ -72,9 +74,11 @@ main.manage-tool:has(.ph-page) > .tool-head { position: relative; z-index: 1; ma
 .ph-help-body li { margin: 6px 0; line-height: 1.4; }
 .ph-help-body .ph-ips button { margin: 0 4px; font-size: inherit; padding: 0; }
 .ph-found { margin: 16px 0 0; text-align: center; }
+.ph-pick .ph-found { margin: 0 0 14px; text-align: left; }
+.ph-pick > h3 { margin-bottom: 14px; }
 .ph-found button { font-size: inherit; }
 p.ph-tight { margin: 16px 0 0; }
-.ph-lead { margin: 14px 0 0; text-align: center; }
+p.ph-lead { margin: 2px 0 18px; }
 .ph-card-head { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
 @media (prefers-reduced-motion: reduce) {
   .ph-setup, .ph-qr-frame > i, .ph-connected, .ph-wave, .ph-flow li .ph-flow-dot, .ph-how li .ph-flow-dot { animation: none; }
@@ -183,14 +187,13 @@ div.ph-check { width: 84px; height: 84px; border-radius: 50%; display: grid; pla
 .ph-finale-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 .ph-finale-row button { padding: 12px 24px; font-size: 17px; }
 .ph-finale > .ph-finale-row { margin-top: 12px; }
-.ph-finale .ph-keep, .ph-finale .ph-safe, .ph-finale .ph-left-out { max-width: 52ch; }
+.ph-finale .ph-not-here, .ph-finale .ph-left-out { max-width: 52ch; }
 .ph-years[hidden] { display: none; }
 .ph-years { max-width: 60ch; margin: 18px auto 0; }
 .ph-years p { margin: 0 0 8px; }
 .ph-year-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 8px; }
 .ph-year { border-radius: 999px; padding: 6px 14px; font-variant-numeric: tabular-nums; }
 .ph-settling { font-variant-numeric: tabular-nums; }
-.ph-finale .ph-clear { display: block; margin: 4px auto 0; }
 .ph-finale .ph-adding[hidden] { display: none; }
 /* adding to the library goes on behind the finish screen and behind the next batch: a quiet strip, never the main thing */
 .ph-finale .ph-adding:has(.bar) { display: block; width: 100%; max-width: 460px; box-sizing: border-box; margin: 0 auto; text-align: center; }
@@ -201,12 +204,15 @@ p.ph-behind { text-align: center; }
 .ph-next > b { font-size: 19px; }
 .ph-next p { margin: 6px 0 0; }
 .ph-times[hidden] { display: none; }
-.ph-finale .ph-times { max-width: 60ch; margin: 16px auto 0; }
-.ph-times summary { cursor: pointer; color: var(--muted); }
-.ph-times table { margin: 10px auto 0; text-align: left; border-collapse: collapse; }
-.ph-times td, .ph-times th { padding: 3px 10px 3px 0; font-weight: normal; }
-.ph-times th { padding-top: 10px; color: var(--muted); }
-.ph-times td + td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* how long it took: one bar in up to three pieces, and what each piece was */
+.ph-finale .ph-times { width: 100%; max-width: 460px; margin: 18px auto 0; }
+.ph-times-bar { display: flex; gap: 3px; height: 14px; margin: 10px 0 9px; border-radius: 99px; overflow: hidden; }
+.ph-times-bar i { flex-basis: 0; min-width: 6px; }
+.ph-times-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; font-variant-numeric: tabular-nums; }
+.ph-times-key i { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; }
+.ph-times i[data-who=phone], .ph-times [data-who=phone] > i { background: var(--accent); }
+.ph-times i[data-who=wifi], .ph-times [data-who=wifi] > i { background: color-mix(in srgb, var(--accent) 45%, var(--panel)); }
+.ph-times i[data-who=drive], .ph-times [data-who=drive] > i { background: color-mix(in srgb, var(--ink) 65%, var(--panel)); }
 .ph-finale .ph-errors { max-width: 60ch; }
 .ph-finale .ph-errors summary { cursor: pointer; color: var(--muted); }
 .ph-finale .ph-errors ul { text-align: left; max-height: 220px; overflow: auto; overflow-wrap: anywhere; }
@@ -248,19 +254,20 @@ p.ph-none-new { margin: 34px 0 20px; text-align: center; }
 .tree-turn.none { visibility: hidden; }
 .tree-turn.soft { opacity: .45; }
 .tree-rest { margin: 4px 0 4px 30px; }
-.ph-other { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-top: 18px; padding: 16px 32px; border-radius: 14px; background: color-mix(in srgb, var(--card) 60%, transparent); text-align: left; }
 .ph-drives { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-bottom: 16px; }
 .ph-drive { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; font-weight: 400; }
+button.ph-this-drive { justify-content: flex-start; box-shadow: none; background: none; color: inherit; font: inherit; text-align: left; padding-left: 38px; }
 .ph-drive:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .ph-drive span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .ph-pick-tree h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
 .ph-pick-tree .row { margin: 14px 0 6px; align-items: center; }
 
-/* the switch at the foot of the page (always.js) */
-.ph-always { max-width: var(--ph-wide); box-sizing: border-box; margin: 16px auto 0; padding: 16px 32px; }
+/* the tick for whole albums (always.js) */
+.ph-always { margin: 0 0 14px; }
 .ph-always-head { display: flex; align-items: center; gap: 6px; }
-.ph-always label { cursor: pointer; }
-.ph-always-say { margin-top: 4px; }
+.ph-always label { margin: 0; font-weight: 600; cursor: pointer; }
+.ph-always-say:not(:empty) { margin-top: 4px; }
+.ph-phones-foot .ph-always { margin: 16px 0 0; }
 /* each phone's own sign-in (phonelist.js) */
 .ph-sign-in { display: grid; gap: 4px; }
 .ph-sign-in[hidden], .ph-whose-row[hidden] { display: none; }

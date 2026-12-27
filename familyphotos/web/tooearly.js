@@ -60,7 +60,7 @@ window.earlyPanel = (changed) => {
     }));
     count();
     const more = r.waiting - r.photos.length;
-    put(box, h('h3', { style: { margin: '0 0 6px' } }, 'Dated before somebody was born ', infoTip('Only people you confirmed count, with the birth date you gave them. If the name is wrong instead, open the photo and change it there.')),
+    put(box, h('h3', { style: { margin: '0 0 6px' } }, 'Dated before somebody was born ', infoTip('Is the name wrong instead? Open the photo and change it there.')),
       h('p', {}, `${plural(r.waiting, 'photo has', 'photos have')} a date from before somebody in ${r.waiting === 1 ? 'it' : 'them'} was born. Check the new dates.`),
       r.doubt.map((p) => h('p', { class: 'early-doubt' }, `${p.n.toLocaleString()} of ${p.name}'s ${p.of.toLocaleString()} photos are from before ${p.born}. Is that birth date right? `,
         h('button', { onclick: () => birthDateDialog(p.name, p.born, again) }, 'Change the birth date…'))),
