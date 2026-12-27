@@ -2,6 +2,22 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.73.0 — 2026-12-27
+
+You can now add the face of somebody you tagged when the app didn't find it by itself.
+
+- Open the photo and press "Find face" next to their name. The app looks again more closely and asks if it's them.
+- If it can't find the face, draw a box around it yourself.
+- The photo file doesn't change.
+
+The import page is much shorter, and so are the texts in the rest of the app.
+
+- "Import new photos automatically" is now part of Whole albums.
+- LocalSend shows the name of your drive, so you can tell two drives apart.
+- Put photos on the drive yourself? Press Import, then Drive photos, and pick This drive.
+
+Fixed: Settings and help, and other pages you open from Manage, could open scrolled down. They now open at the top.
+
 ## 2.72.0 — 2026-12-27
 
 You can now name a dog or cat right beside an open photo, and far fewer pictures without a pet show up under Pets.
