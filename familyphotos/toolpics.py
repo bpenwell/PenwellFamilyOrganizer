@@ -24,7 +24,7 @@ import json
 import re
 import threading
 
-from . import jobs, lineage, safety
+from . import jobs, lineage, safety, tones
 from .catalog import Library
 from .metadata import UNCERTAIN_SOURCES
 
@@ -278,35 +278,68 @@ def look(lib: Library) -> dict:
 
 
 def listing(lib: Library, seen: dict, params: dict) -> dict:
-    """One page of the list. `seen`: from `look`. ?group=sure|check, ?kept=1, ?all=1 answers every id "all at once" would take, and with
-    &printed=1 also the ones that may show a date nobody has read yet."""
+    """One page of the list. `seen`: from `look`. ?group=sure|check|plain (every other photo that is almost one color), ?kept=1, ?all=1 answers every id "all at once" would take, and with
+    &printed=1 also the ones that may show a date nobody has read yet.
+    ?show= only these colors (`tones.SHOWS`), ?sort=small|plain, and ?ids=1 answers every id of that list for "Pick all": without what
+    somebody used, and without the ones that may show a date."""
     one = lambda k, d="": (params.get(k) or [d])[0]  # noqa: E731
     leaving = params.get("leaving") or set()
     here = {i: g for i, g in seen["group"].items() if i not in leaving}
     todo = {i: g for i, g in here.items() if i not in seen["kept"]}
+    # a plain blue strip has no date on it: nothing to wait for
+    tone = tones.known(lib, here)
+    printed = {i for i in seen["printed"] if not tones.flat(tone.get(i))}
     free = [i for i, g in todo.items() if g == "sure" and i not in seen["held"]]
-    every = free if one("printed") == "1" else [i for i in free if i not in seen["printed"]]
+    every = free if one("printed") == "1" else [i for i in free if i not in printed]
     dates = [{"thumb": t, "photo": p} for t, p in seen["dates"].items() if t in todo and p not in leaving]
     if one("all") == "1":
         return {"ids": every, "dates": dates}
-    group = "check" if one("group") == "check" else "sure"
-    ids = [i for i in here if i in seen["kept"]] if one("kept") == "1" else [i for i, g in todo.items() if g == group]
+    group = one("group") if one("group") in ("check", "plain") else "sure"
+    plain = tones.plain(lib) - seen["group"].keys() - leaving
+    full_kept = plain & kept(lib) if plain else set()
+    if group == "plain":
+        ids = sorted(full_kept if one("kept") == "1" else plain - full_kept)
+        used = held(lib, ids)
+        tone = tones.known(lib, ids)
+    else:
+        ids = [i for i in here if i in seen["kept"]] if one("kept") == "1" else [i for i, g in todo.items() if g == group]
+        used = seen["held"]
+    colors, show = dict.fromkeys(tones.SHOWS, 0), one("show")
+    for i in ids:
+        for s in tones.shows(tone.get(i)):
+            colors[s] += 1
+    if show in tones.SHOWS:
+        ids = [i for i in ids if show in tones.shows(tone.get(i))]
+    if one("ids") == "1":
+        pick = [i for i in ids if i not in used and i not in printed]
+        return {"ids": pick, "left": len(ids) - len(pick)}
     c = lib.conn()
     ensure_schema(c)
     limit, offset = max(1, min(int(one("limit", "60")), 1000)), max(0, int(one("offset", "0")))
-    items = []
-    for r in c.execute(
+    items, total, order = [], len(ids), "first_folder, p.filename, p.id"
+    if one("sort") == "small":
+        order = f"p.width * p.height, p.size, {order}"
+    elif one("sort") == "plain":
+        def spread(i):
+            t = tone.get(i)
+            return (not t or t[0] is None, (t[0] or 0) if t else 0, i)
+        ids = sorted(ids, key=spread)[offset:offset + limit]
+        at = {i: n for n, i in enumerate(ids)}
+    rows = c.execute(
             "SELECT p.id, p.path, p.folder, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.size, p.thumb, p.status,"
             " COALESCE(o.orig_folder, p.folder) AS first_folder FROM photos p LEFT JOIN origins o ON o.photo_id=p.id"
-            " WHERE p.id IN (SELECT value FROM json_each(?)) ORDER BY first_folder, p.filename, p.id LIMIT ? OFFSET ?",
-            (json.dumps(ids), limit, offset)):
+            f" WHERE p.id IN (SELECT value FROM json_each(?)) ORDER BY {order} LIMIT ? OFFSET ?",
+            (json.dumps(ids), limit, 0 if one("sort") == "plain" else offset)).fetchall()
+    if one("sort") == "plain":
+        rows.sort(key=lambda r: at[r["id"]])
+    for r in rows:
         full = seen["full"].get(r["id"])
-        items.append({**dict(r), "why": WHY[seen["why"][r["id"]]], "held": seen["held"].get(r["id"]), "printed": r["id"] in seen["printed"], "full_id": full if full not in leaving else None,
-                      "alone": full is None and seen["why"][r["id"]] not in ("output", "cover")})
+        items.append({**dict(r), "why": WHY[seen["why"][r["id"]]] if group != "plain" else "Almost one color", "held": used.get(r["id"]), "printed": r["id"] in printed, "full_id": full if full not in leaving else None,
+                      "alone": group != "plain" and full is None and seen["why"][r["id"]] not in ("output", "cover")})
     big = {r["id"]: dict(r) for r in c.execute(
         f"SELECT p.id, p.path, p.folder, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.size, p.thumb, p.status FROM photos p"
         f" WHERE {LIVE} AND p.id IN (SELECT value FROM json_each(?))", (json.dumps([x["full_id"] for x in items if x["full_id"]]),))}
     for x in items:
         x["full"] = big.get(x["full_id"])  # to look at it beside the small one
-    return {"total": len(ids), "offset": offset, "items": items, "sure": sum(g == "sure" for g in todo.values()),
-            "check": sum(g == "check" for g in todo.values()), "kept": len(seen["kept"] & here.keys()), "all": len(every), "printed": sum(i in seen["printed"] for i in free), "dates": dates}
+    return {"total": total, "colors": colors, "offset": offset, "items": items, "sure": sum(g == "sure" for g in todo.values()),
+            "check": sum(g == "check" for g in todo.values()), "plain": len(plain) - len(full_kept), "kept": len(full_kept if group == "plain" else seen["kept"] & here.keys()), "all": len(every), "printed": sum(i in printed for i in free), "dates": dates}

@@ -1,7 +1,13 @@
 'use strict';
 /* Manage › Thumbnails: small pictures other programs made from the family's photos and videos (toolpics.py says why each is
-   listed). "Clear all" takes the sure ones on every page; the rest is only ever picked by hand. */
-const TH = { group: 'sure', kept: false, printed: false, page: 0, per: 60, picked: new Set(), last: null, seq: 0 };
+   listed). "Clear all" takes the sure ones on every page; the rest is only ever picked by hand, also with "Pick all" for pictures
+   that are almost one color (tones.py measures them while the page is open). */
+const TH = { group: 'sure', show: '', sort: '', again: false, kept: false, printed: false, page: 0, per: 60, picked: new Set(), last: null, seq: 0 };
+
+const TH_SHOWS = [['', 'All colors'], ['one', 'Almost one color'], ['black', 'Almost all black'], ['white', 'Almost all white'], ['gray', 'Black and white photos']];
+// (nothing else is in the list of plain photos)
+const thShows = () => TH_SHOWS.filter(([k]) => TH.group !== 'plain' || k !== 'gray');
+const TH_SORTS = [['', 'By folder'], ['small', 'Smallest first'], ['plain', 'Plainest first']];
 
 window.viewThumbs = async function viewThumbs(v, again) {
   const seq = ++TH.seq;
@@ -9,11 +15,14 @@ window.viewThumbs = async function viewThumbs(v, again) {
   const qs = new URLSearchParams({ group: TH.group, limit: TH.per, offset: TH.page * TH.per });
   if (TH.printed) qs.set('printed', '1');
   if (TH.kept) qs.set('kept', '1');
+  if (TH.show) qs.set('show', TH.show);
+  if (TH.sort) qs.set('sort', TH.sort);
+  if (TH.again) { qs.set('again', '1'); TH.again = false; }
   const r = await guard(() => api('/api/thumbnails?' + qs));
   if (seq !== TH.seq) return;
   if (!r) { if (!again) couldntLoad(v, () => viewThumbs(v)); return; }
   if (!r.items.length && TH.page > 0 && r.total) { TH.page = Math.floor((r.total - 1) / TH.per); return viewThumbs(v, true); }
-  if (!again && !TH.kept && !r[TH.group] && r[TH.group === 'sure' ? 'check' : 'sure']) { TH.group = TH.group === 'sure' ? 'check' : 'sure'; return viewThumbs(v); }
+  if (!again && !TH.kept && TH.group !== 'plain' && !r[TH.group] && r[TH.group === 'sure' ? 'check' : 'sure']) { TH.group = TH.group === 'sure' ? 'check' : 'sure'; return viewThumbs(v); }
   const picked = TH.picked;
   const reload = (top) => {
     if (!(S.view === 'manage' && S.tool === 'thumbs' && v.isConnected)) return;
@@ -59,8 +68,34 @@ window.viewThumbs = async function viewThumbs(v, again) {
     const got = await busy(btn, 'Saving…', () => guard(() => api('/api/thumbnails/dates', {})));
     if (got) { toast(`Saved the date on ${plural(got.changed, 'photo')}. You can find them in Manage › Clean up › Dates.`); reload(); }
   };
+  // a whole color at once, also what is on the other pages. Not for black and white photos: those can be old family pictures
+  const pickAll = async (btn) => {
+    const got = await busy(btn, 'Counting…', () => guard(() => api('/api/thumbnails?' + new URLSearchParams({ group: TH.group, show: TH.show, ids: '1' }))));
+    if (!got) return;
+    for (const id of got.ids) picked.add(id);
+    if (got.left) toast(`Left out ${plural(got.left, 'picture')} that you used or that may show a date.`);
+    syncTicks();
+  };
+  const elsewhere = () => { const here = new Set(r.items.map((x) => x.id)), n = [...picked].filter((id) => !here.has(id)).length; return n ? `${plural(n, 'of these is', 'of these are')} on other pages.` : ''; };
+  const sel = (label, opts, cur, onchange) => h('select', { 'aria-label': label, onchange: (e) => onchange(e.target.value) }, opts.map(([k, t]) => h('option', { value: k, selected: cur === k }, t)));
+  // The colors are measured while the page is open: how far, and the next matches as they are found
+  const m = r.measuring, going = (st) => ['working', 'paused', 'waiting', 'stopping'].includes(st.state);
+  const colorsAt = h('span', { class: 'small muted thumbs-colors', role: 'status' });
+  const sayColors = (st) => put(colorsAt, going(st) ? `${st.state === 'paused' ? 'Paused. ' : ''}Colors checked: ${Math.round(st.done).toLocaleString()} of ${Math.round(st.total).toLocaleString()}`
+    : st.state === 'done' ? null : [st.state === 'failed' ? 'Some colors couldn\'t be checked. ' : 'Not all colors are checked yet. ', h('button', { class: 'link', onclick: () => { TH.again = true; reload(); } }, 'Go on')]);
+  const followColors = async (before) => {
+    if (seq !== TH.seq || !v.isConnected) return;
+    const all = await api('/api/jobs').catch(() => null), st = all && all.jobs.find((j) => j.key === 'tones');
+    if (seq !== TH.seq || !v.isConnected) return;
+    if (all && (!st || !going(st))) { reload(); return; }
+    if (st) sayColors(st);
+    if (st && (TH.show || TH.group === 'plain') && r.items.length < TH.per && st.done > before) { reload(); return; }
+    setTimeout(() => followColors(before), 1500);
+  };
+  sayColors(m);
+  if (going(m)) setTimeout(() => followColors(m.done), 1500);
   const bar = h('div', { class: 'sticky-bar blur-bar' });
-  const tab = (k, label, n) => h('button', { class: TH.group === k ? 'on' : '', 'aria-pressed': String(TH.group === k), onclick: () => show({ group: k }) }, `${label} (${n.toLocaleString()})`);
+  const tab = (k, label, n) => h('button', { class: TH.group === k ? 'on' : '', 'aria-pressed': String(TH.group === k), onclick: () => show({ group: k, show: k === 'plain' && TH.show === 'gray' ? '' : TH.show }) }, n == null ? label : `${label} (${n.toLocaleString()})`);
   const boxes = [];
   const renderBar = () => {
     headHeight();
@@ -69,17 +104,22 @@ window.viewThumbs = async function viewThumbs(v, again) {
       h('div', { class: 'row' },
         h('b', {}, ids.length ? `${ids.length.toLocaleString()} picked` : 'Nothing picked'),
         h('button', { disabled: !r.items.length, onclick: () => { for (const x of r.items) { if (onPage) picked.delete(x.id); else picked.add(x.id); } syncTicks(); } }, onPage ? 'Unpick this page' : 'Pick this page'),
+        !TH.kept && (['one', 'black', 'white'].includes(TH.show) || TH.group === 'plain') && r.total > r.items.length ? h('button', { class: 'thumbs-pick-all', onclick: (e) => pickAll(e.currentTarget) }, `Pick all ${r.total.toLocaleString()}`) : null,
         ids.length ? h('button', { class: 'link', onclick: () => { picked.clear(); syncTicks(); } }, 'Clear') : null,
         h('span', { class: 'spacer' }),
         TH.kept ? h('button', { disabled: !ids.length, onclick: () => keep(ids, false) }, 'Put back on the list')
           : [h('button', { disabled: !ids.length, onclick: () => keep(ids, true) }, 'Keep these'),
-            h('button', { class: 'danger', disabled: !ids.length, onclick: () => remove(ids, { intro: mayShow(r.items.filter((x) => x.printed && picked.has(x.id)).length) }) }, 'Archive or delete…'),
-            TH.group === 'sure' && (r.all || TH.printed) ? h('button', { class: 'primary thumbs-all', onclick: (e) => clearAll(e.currentTarget) }, `Clear all ${r.all.toLocaleString()}…`) : null]),
+            h('button', { class: 'danger', disabled: !ids.length, onclick: () => remove(ids, { intro: [elsewhere(), mayShow(r.items.filter((x) => x.printed && picked.has(x.id)).length)].filter(Boolean).join(' ') }) }, 'Archive or delete…'),
+            TH.group === 'sure' && !TH.show && (r.all || TH.printed) ? h('button', { class: 'primary thumbs-all', onclick: (e) => clearAll(e.currentTarget) }, `Clear all ${r.all.toLocaleString()}…`) : null]),
       h('div', { class: 'row small' },
-        TH.kept ? null : h('span', { class: 'seg', role: 'group', 'aria-label': 'Which ones' }, tab('sure', 'Thumbnails', r.sure), tab('check', 'Look at these first', r.check)),
-        TH.kept ? null : infoTip('Some may be the only copy you have. "Clear all" never takes these.', 'What does "Look at these first" mean?'),
+        TH.kept ? null : h('span', { class: 'seg', role: 'group', 'aria-label': 'Which ones' }, tab('sure', 'Thumbnails', r.sure), tab('check', 'Look at these first', r.check), tab('plain', 'Plain photos', TH.group === 'plain' || r.plain ? r.plain : null)),
+        TH.kept ? null : infoTip('"Look at these first" may be the only copy you have. "Plain photos" are your own photos that are almost one color. "Clear all" never takes either.', 'What are these lists?'),
+        sel('Show', thShows().map(([k, t]) => [k, k ? `${t} (${r.colors[k].toLocaleString()})` : t]), TH.show, (x) => show({ show: x })),
+        sel('Sort', TH_SORTS, TH.sort, (x) => show({ sort: x })),
+        infoTip('A dark photo can look like almost one color too. "Smallest first" goes by width and height.', 'What do these choices do?'),
+        colorsAt,
         r.kept || TH.kept ? h('label', {}, h('input', { type: 'checkbox', checked: TH.kept, onchange: (e) => show({ kept: e.target.checked }) }), ` Show ones you kept (${r.kept.toLocaleString()})`) : null,
-        !TH.kept && TH.group === 'sure' && r.printed ? h('span', {}, h('label', {}, h('input', { type: 'checkbox', class: 'thumbs-printed', checked: TH.printed, onchange: (e) => { TH.printed = e.target.checked; reload(); } }),
+        !TH.kept && TH.group === 'sure' && !TH.show && r.printed ? h('span', {}, h('label', {}, h('input', { type: 'checkbox', class: 'thumbs-printed', checked: TH.printed, onchange: (e) => { TH.printed = e.target.checked; reload(); } }),
           ` Also clear ${r.printed.toLocaleString()} that may show a printed date `), infoTip('Check them in Manage › Clean up › Dates first. Once you say yes or no there, they\'re cleared with the others.')) : null,
         reviewSizer(), h('span', { class: 'spacer' }), pager()));
   };
@@ -113,7 +153,8 @@ window.viewThumbs = async function viewThumbs(v, again) {
   put(v, h('main', { class: 'content blur-view thumbs-view' },
     h('h2', { style: { margin: 0 } }, 'Thumbnails ', infoTip('"Clear all" leaves alone any picture you named somebody in, tagged, dated, liked or wrote about.')),
     h('p', { class: 'muted' }, TH.kept ? 'Pictures you kept. You can put any of them back on the list.'
-      : !r.sure && !r.check ? 'No thumbnails found.'
+      : TH.group === 'plain' ? 'Your own photos that are almost one color. Some may be dark photos worth keeping.'
+        : !r.sure && !r.check ? 'No thumbnails found.'
         : TH.group === 'check' ? 'These may be the only copy you have. Look before you clear them.'
           : 'Small pictures that other programs made from your photos and videos. Your full-size photos and videos aren\'t in this list.',
       TH.group === 'sure' && !TH.kept && r.sure ? infoTip('"See the full-size photo" opens the bigger one. Album covers and stills from videos have none.') : null),
@@ -122,6 +163,7 @@ window.viewThumbs = async function viewThumbs(v, again) {
         infoTip('You can undo it in Manage › Clean up › Dates.')),
       h('button', { class: 'primary', onclick: (e) => useDates(e.currentTarget) }, 'Use these dates')) : null,
     bar, tiles,
+    (TH.show || TH.group === 'plain') && !r.items.length ? h('p', { class: 'muted' }, going(m) ? 'Still checking the colors. Pictures show up here as they\'re found.' : 'No pictures like that here.') : null,
     pages > 1 ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '14px' } }, pager()) : null));
   syncTicks();
 };

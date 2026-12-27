@@ -1028,6 +1028,7 @@ const JOB_TIPS = {
   documents: 'A thumbnail is the small picture of the first page you see on the Documents tab. Your documents don\'t change, and nothing is uploaded.',
   looks: 'Looks for photos that are nearly the same. They show up in Manage › Clean up › Duplicates.',
   sharpness: 'They show up in Manage › Clean up › Blurry.',
+  tones: 'Looks for pictures that are almost one color, such as a black frame. They show up in Manage › Clean up › Thumbnails.',
   bestshot: 'Works out which of several photos that look alike came out best.',
   faces: 'So you can put names to them. It happens on this computer.',
   pets: 'Looks for dogs and cats, so you can name them. It happens on this computer.',
@@ -1813,8 +1814,9 @@ const PHOTO_SORTS = [
   ['favorites', 'Favorites first', 'Your favorite photos first, then the rest, newest first'],
   ['season', 'This time of year', "Photos taken around today's date, from every year, closest days first"],
   ['people', 'Most people first', 'Photos with the most people named in them first'],
+  ['small', 'Smallest first', 'By width and height, so small pictures that slipped in come first'],
 ];
-const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first' };
+const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first', small: 'Smallest first' };
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
 function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null, place: null }; }
 
