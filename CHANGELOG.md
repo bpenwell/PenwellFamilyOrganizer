@@ -2,6 +2,12 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.71.1 — 2026-12-27
+
+Fixed: faces were missed in photos that lie on their side or upside down.
+
+- Photos where no face was found are checked once more by themselves. Your photo files aren't changed.
+
 ## 2.71.0 — 2026-12-27
 
 You can now see how far you've come with your photos, and who you can find by name.
