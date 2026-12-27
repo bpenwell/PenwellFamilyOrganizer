@@ -878,6 +878,8 @@ const PH_ROOM = 'check that your phone has free space. Photos kept in iCloud are
 const phKeepOpen = (more) => infoTip(more ? `It shows how many are left. ${more}` : `Phones pause an app that isn't on the screen. Did it stop? Open Immich again. If that doesn't help, ${PH_ROOM}`, 'Why?');
 // nothing came for a while: often the phone is full (Immich fills it with originals from iCloud, and stops)
 const phStuck = () => infoTip(`Is Immich open already? Then ${PH_ROOM}`, 'Still stopped?');
+// what helps when an app hangs on either side (the family asked for this line)
+const phRestart = () => h('p', { class: 'small muted ph-restart', hidden: true }, 'No new photos coming in? Close Hand-Down Drive and Immich, then open both again.');
 function phWifiHelp(w, onCheck, onAddress) {
   const name = phNetName(w);
   const wired = w.network && w.network.wifi === false;
@@ -922,7 +924,7 @@ function phSetup() {
     phImmichBox(ui),
     h('div', { class: 'ph-do' },
       ui.how, ui.tight = h('p', { class: 'ph-tight' }, 'Live Photos arrive as still photos.'),
-      ui.careful = h('p', { class: 'ph-tight', hidden: true }, 'Don\'t use "Free Up Space" in Immich: it deletes photos from your phone.'), ui.status, ui.always, ui.help));
+      ui.careful = h('p', { class: 'ph-tight', hidden: true }, 'Don\'t use "Free Up Space" in Immich: it deletes photos from your phone.'), ui.restart = phRestart(), ui.status, ui.always, ui.help));
   phWhichApp(ui, {});
   ui.choose = (app) => { PH.app = app; phWhichApp(ui, {}); phHow(ui, null, 0); };  // until phWifi knows more
   ui.setup = h('div', { class: 'ph-setup' }, h('p', { class: 'muted ph-lead' }, 'Works for iPhone and Android'), ui.card, ui.under);
@@ -979,7 +981,7 @@ function phWhichApp(ui, w) {
   ui.card.querySelector('.ph-qr-box').hidden = im;
   ui.immich.hidden = !im;
   ui.tight.hidden = im;
-  ui.careful.hidden = ui.always.hidden = !im;
+  ui.careful.hidden = ui.restart.hidden = ui.always.hidden = !im;
   if (ui.air) ui.air.hidden = im;  // AirDrop is for a few photos too
   const x = w.immich || {};
   const some = !!(x.phones && x.phones.length);
@@ -1036,13 +1038,14 @@ async function phWifi(ui, body, box, info) {
     if (await busy(e.currentTarget, 'Switching…', () => guard(() => start({ ip })))) again();
   };
   const drawNet = (w) => {  // only when something changed, so nothing moves under the pointer
-    const key = JSON.stringify([w.net, w.network, w.ips, PH.app]);
+    const key = JSON.stringify([w.net, w.network, w.ips, PH.app, !!(w.immich && w.immich.deaf)]);
     if (key === netKey) return;
     netKey = key;
     put(helpBody, phWifiHelp(w, checkAgain, otherAddress));
     put(netBox, w.net === 'none' ? h('div', { class: 'ph-warn' }, h('b', {}, 'This computer lost its network'), h('div', { class: 'small' }, 'Connect it to the same Wi-Fi as the phone. The import carries on by itself.'))
       : w.net === 'changed' ? h('div', { class: 'ph-warn' }, h('b', {}, 'This computer is on another network now'), h('div', { class: 'small' }, 'The phone needs a new code. Connect both to the same Wi-Fi first.'),
-        h('button', { class: 'ph-check', onclick: checkAgain }, 'Make a new code')) : null);
+        h('button', { class: 'ph-check', onclick: checkAgain }, 'Make a new code'))
+      : w.immich && w.immich.deaf ? h('div', { class: 'ph-warn ph-deaf' }, h('b', {}, 'Your phone can\'t reach this computer'), h('div', { class: 'small' }, 'Close Hand-Down Drive and Immich, then open both again. Photos that already arrived are safe.')) : null);
   };
   const flow = h('div', { class: 'ph-focus-view' });
   const prints = phPrints();
@@ -1073,8 +1076,9 @@ async function phWifi(ui, body, box, info) {
   const keepTip = h('span', {}, phMeanwhile());
   const keep = phStay(keepWords, keepTip);
   keep.hidden = true;
+  const restart = phRestart();
   const aloud = h('div', { class: 'ph-say', role: 'status' });  // the steps without a big title of their own, for screen readers
-  const foot = h('div', { class: 'ph-focus-foot', hidden: true }, keep, cancel, aloud);
+  const foot = h('div', { class: 'ph-focus-foot', hidden: true }, keep, restart, cancel, aloud);
   const askBox = h('div', { class: 'ph-ask-box', role: 'alert' });
   let letIn = 0;  // Let it in was just pressed: the photos start a moment later, and the code doesn't flash by meanwhile
   // a phone waits in LocalSend for a yes; redrawn only when the question changes
@@ -1197,6 +1201,7 @@ async function phWifi(ui, body, box, info) {
     const apps = [...new Set(busyPhones.map(phApp).filter(Boolean))].sort();
     // (a phone that sends from its browser has no app to keep open)
     setText(keepWords, `Keep ${apps.length ? apps.join(' and ') : 'the page'} open on your phone.`);
+    restart.hidden = !apps.includes('Immich');
     const im = String(apps.includes('Immich'));
     if ((keepTip.dataset.immich || 'false') !== im) { keepTip.dataset.immich = im; put(keepTip, im === 'true' ? phKeepOpen(PH_MEANWHILE) : phMeanwhile()); }  // left alone otherwise: an open info bubble stays open
     const tell = going.map((p) => { const who = p.device || 'The phone'; return (p.stale || p.cut) && p.open ? (phWhy(p.device, w) || { title: PH_GO_ON }).title : p.stale ? `${who} went quiet` : { sending: `Receiving photos from ${who}`, held: `${who} is waiting for an answer`, stopped: `${who} stopped`, picker_failed: `${who} couldn't hand over the photos` }[p.phase]; }).filter(Boolean).join('. ');

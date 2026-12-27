@@ -5,6 +5,7 @@ import hashlib
 import http.client
 import json
 import os
+import random
 import socket
 import threading
 import time
@@ -392,3 +393,85 @@ def test_an_android_phone_and_a_png(wifi, tmp_path):  # noqa: F811
     p.sign_in()
     _img(str(tmp_path / "Screenshot.png"), (1, 2, 3))
     assert p.send(str(tmp_path / "Screenshot.png"))[0] == 201 and rx.folders() == ["From phones/Android phone/2025-03"]
+
+
+# ------------------------------------------------------------------ staying where the phone looks
+@pytest.fixture()
+def home(wifi, monkeypatch):  # noqa: F811
+    """A port of its own instead of 53319, which another test may have at the same time (picked once `wifi` has its ports)."""
+    port = random.randrange(20000, 30000)  # (below the ones the system hands out)
+    monkeypatch.setattr(immich.Immich.__init__, "__defaults__", (port,))
+    monkeypatch.setattr(immich.Immich, "HOME_EVERY", 0.1)
+    return port + 10 * int(os.environ.get("PYTEST_XDIST_WORKER", "gw0")[2:])  # (leftovers.py moves them for tests side by side)
+
+
+def test_an_import_that_starts_while_the_last_one_closes_gets_its_address_back(wifi, home):  # noqa: F811
+    """The phone went on calling 53319 while the new import had another port: timeouts there, and all fine here."""
+    lib, rx = wifi
+    rx.use_immich()
+    p = Phone(rx)
+    assert p.sign_in()[0] == 201 and p.im.port == home
+    keeps = http.client.HTTPConnection(rx.ip, home, timeout=5)  # the app keeps its connection for the next question
+    assert p.ask("GET", "/api/users/me", conn=keeps)[0] == 200
+    new = phones.WifiReceiver(lib, "From phones", port=0).start()  # the last one still has the port
+    try:
+        new.use_immich()
+        meanwhile = new.immich.port
+        assert meanwhile != home
+        rx.stop("finished")
+        _until(lambda: new.immich.port == home)
+        with pytest.raises((OSError, http.client.HTTPException)):  # not answered by the one that is over
+            keeps.sock.settimeout(5)
+            keeps.sock.sendall(f"GET /api/server/ping HTTP/1.1\r\nHost: {rx.ip}:{home}\r\n\r\n".encode())
+            if not keeps.sock.recv(100):
+                raise OSError("hung up")
+        p.rx, p.im = new, new.immich
+        assert p.ask("GET", "/api/users/me")[0] == 200  # still signed in, at the address it knows
+        assert new.status()["immich"]["url"].endswith(f":{home}")
+        c = http.client.HTTPConnection(new.ip, meanwhile, timeout=5)  # and a phone that signed in meanwhile isn't left behind
+        assert p.ask("GET", "/api/server/ping", conn=c)[0] == 200
+        c.close()
+    finally:
+        keeps.close()
+        new.stop("closed")
+
+
+def test_it_listens_anew_when_it_does_not_answer_any_more(wifi, home, monkeypatch, tmp_path):  # noqa: F811
+    _, rx = wifi
+    monkeypatch.setattr(immich.Immich, "CHECK_EVERY", 0.2)
+    monkeypatch.setattr(immich.Immich, "CHECK_WAIT", 0.5)
+    rx.use_immich()
+    p = Phone(rx)
+    p.sign_in()
+    dead = rx.immich.servers[0]
+    dead.shutdown()  # takes calls and never answers, like a listener that broke
+    _until(lambda: rx.immich.servers and rx.immich.servers[0] is not dead and rx.immich.missed == 0, 15)
+    assert rx.immich.port == home and not rx.status()["immich"]["deaf"] and p.send(_photos(tmp_path, 1)[0])[0] == 201
+    monkeypatch.setattr(immich.Immich, "_answers", lambda self: False)
+    _until(lambda: rx.status()["immich"]["deaf"], 15)  # it can't be helped from here: the page says so
+    monkeypatch.setattr(rx, "net_state", lambda ips=None: "none")
+    _until(lambda: not rx.immich.deaf(), 15)  # no network at all has its own words
+
+
+def test_a_phone_that_knows_an_old_address_has_to_sign_in_again(phone):
+    login = phone.im.seen.logins.all()[0]["id"]
+    assert phone.ask("GET", "/api/users/me")[0] == 200
+    assert phone.im.status()["phones"][0]["state"] == "here" and "address" not in phone.im.status()["phones"][0]
+    phone.im.seen.logins.found(login, "10.0.0.9:53319")
+    assert phone.im.status()["phones"][0]["state"] == "moved"
+    assert phone.ask("GET", "/api/users/me")[0] == 200  # it found the new one
+    assert phone.im.status()["phones"][0]["state"] == "here"
+
+
+def test_one_bad_look_does_not_end_the_import(wifi, monkeypatch):  # noqa: F811
+    _, rx = wifi
+    looks = []
+
+    def look(self):
+        looks.append(1)
+        if len(looks) == 1:
+            raise RuntimeError("something odd")
+
+    monkeypatch.setattr(phones.WifiReceiver, "_look", look)
+    _until(lambda: len(looks) >= 2, 15)
+    assert rx.on

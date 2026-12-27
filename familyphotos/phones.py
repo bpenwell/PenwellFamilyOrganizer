@@ -1649,31 +1649,40 @@ class WifiReceiver:
         self.errors = [e for e in self.errors if e.get("key") != key]
 
     def _watch(self) -> None:
+        said = ""
         while not self.stop_event.wait(2.0):
-            t = time.time()
-            if self.trouble:
-                self._drive_stuck()  # plugged back in, or room made?
-            if self.closing:
-                continue
-            quiet = not self.active and t - self.last_upload > self.QUIET_ADD
-            if self.unscanned and (quiet or self.batch_waits) and self.on_quiet is not None:
-                if os.path.isdir(self.lib.lib_dir):
-                    self._add_now()
-                else:
-                    self._drive_stuck()  # pulled out: say so, and add them once it's back
-            if self.active:
-                self._sync_job()  # a file that stands still: the bottom bar says so, too
-                continue
-            if self.always:
-                pass  # until the switch is turned off
-            elif t - self.last_phone > self.IDLE_STOP:
-                self.stop("idle")
-            elif t - self.last_pc > self.PAGE_GONE and self._background_over(t):
-                self.stop("closed")
-            self._sync_job()
+            try:
+                self._look()
+            except Exception as e:  # noqa: BLE001 - one bad look must not end them all: photos would still come in and never be added
+                if str(e) != said:
+                    diag.record("Import over Wi-Fi", e)
+                said = str(e)
         # the family pressed Stop in Activity
         if not self.stopped_reason:
             self.stop("stopped")
+
+    def _look(self) -> None:
+        t = time.time()
+        if self.trouble:
+            self._drive_stuck()  # plugged back in, or room made?
+        if self.closing:
+            return
+        quiet = not self.active and t - self.last_upload > self.QUIET_ADD
+        if self.unscanned and (quiet or self.batch_waits) and self.on_quiet is not None:
+            if os.path.isdir(self.lib.lib_dir):
+                self._add_now()
+            else:
+                self._drive_stuck()  # pulled out: say so, and add them once it's back
+        if self.active:
+            self._sync_job()  # a file that stands still: the bottom bar says so, too
+            return
+        if self.always:
+            pass  # until the switch is turned off
+        elif t - self.last_phone > self.IDLE_STOP:
+            self.stop("idle")
+        elif t - self.last_pc > self.PAGE_GONE and self._background_over(t):
+            self.stop("closed")
+        self._sync_job()
 
     BUSY = ("choosing", "preparing", "checking", "held", "sending")
     GO_ON = "open Immich on your phone to continue"
