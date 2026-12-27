@@ -7,7 +7,7 @@ payload is compact JSON, for example
      "role":"owner","tier":"family","v":1}
 signature is Ed25519 over b"kinshelf-licence-v1\\n" + payload, made with the private key that only
 the website holds (SSM parameter <prefix>/licence-signing-key). The app keeps the public key and
-needs no network, no account and no password to check a key: the site can go away and keys still work.
+needs no network, no account and no password to check a key.
 
 A key the family took back is listed at GET /api/licences/revoked; an app that is online can check
 that list now and then, but nothing depends on it.

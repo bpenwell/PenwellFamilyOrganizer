@@ -79,7 +79,7 @@ def test_the_page_says_why_a_phone_went_quiet(page, tmp_path, monkeypatch):  # n
     page.wait_for_selector(".ph-line:has-text('1 photo from')")
     there["yes"] = False
     page.wait_for_selector(".ph-finale .ph-next:has-text(\"Mom's phone seems to be on mobile data\")", timeout=20000)
-    assert "Connect it to the same Wi-Fi as this computer" in page.inner_text(".ph-next") and "Stopped" in page.inner_text(".ph-done-title")
+    assert "then open Immich" in page.inner_text(".ph-next") and "Stopped" in page.inner_text(".ph-done-title")
     assert "Seems to be on mobile data" in page.inner_text(".ph-phones-foot")
     _shot(page, "5-mobile-data")
     there["yes"] = True
@@ -97,7 +97,7 @@ def test_the_page_says_why_a_phone_went_quiet(page, tmp_path, monkeypatch):  # n
 def test_no_phone_at_all_and_the_page_on_the_phone(page, monkeypatch):  # noqa: F811
     rx = _open(page)
     monkeypatch.setattr(type(rx), "FIREWALL_HINT_AFTER", 1)
-    page.wait_for_selector(".ph-no-phone:has-text('No phone has reached this computer yet')")
+    page.wait_for_selector(".ph-no-phone:has-text('No phone yet')")
     _shot(page, "7-no-phone")
     rx.immich.rename("", "Mom")
     p = page.context.browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)

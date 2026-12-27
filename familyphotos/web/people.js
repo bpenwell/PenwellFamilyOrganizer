@@ -154,7 +154,7 @@ function sorterBody(opts) {
   const grid = h('div', { class: 'faces sorter-grid' });
   grid.style.setProperty('--face', faceSize() + 'px');
   const count = h('span', { class: 'small muted' });
-  const big = h('div', { class: 'sorter-preview' }, h('div', { class: 'small muted' }, 'Point at a face to see it bigger here. Double-click to see the whole photo.'));
+  const big = h('div', { class: 'sorter-preview' }, h('div', { class: 'small muted' }, 'Point at a face to see it bigger. Double-click for the whole photo.'));
   const pickedBox = h('div', { class: 'sorter-picked' });
   const nameBox = h('input', { type: 'text', list: 'peoplelist', placeholder: opts.mode === 'person' ? 'Move them to… (any name)' : 'Who is this?', 'aria-label': 'Name for the picked faces' });
   const body = h('div', { class: 'sorter' });
@@ -417,7 +417,7 @@ window.faceQuestion = function faceQuestion(box) {
     if (!r.ask || !box.isConnected) return;
     const say = async (btn, yes) => {
       if (!await busy(btn, yes ? 'Starting…' : 'Saving…', () => answerFaces(yes))) return;
-      put(card, h('p', { role: 'status' }, yes ? 'The app will look for faces after it has compared your photos. You can keep using it.' : 'The app won\'t look for faces. You can start it later on the People page.'));
+      put(card, h('p', { role: 'status' }, yes ? 'The app looks for faces next. You can keep using it.' : 'The app won\'t look for faces. You can start it later on the People page.'));
     };
     const card = h('section', { class: 'home-hello face-ask', 'aria-label': FACE_ASK }, h('h2', {}, FACE_ASK), h('p', {}, FACE_WHY),
       h('p', { class: 'small muted' }, FACE_HOW),
@@ -448,7 +448,7 @@ function deleteFacesDialog(sm, after) {
 }
 
 const FACE_RUNNING = ['starting', 'downloading', 'finding', 'matching', 'grouping'];
-const FACE_TIP = 'This happens on this computer. Your photos are never uploaded or changed. The first time, it may download a free face finder (about 39 MB). After that, new photos are checked by themselves. You can delete all face data under Options.';
+const FACE_TIP = 'This happens on this computer. Nothing is uploaded. The first time, it may download a free face finder (about 39 MB). You can delete all face data under Options.';
 function facePanel(v, st) {
   const box = v.querySelector('.face-status') || h('div', { class: 'panel face-status' });
   if (st) drawFacePanel(box, v, st);
@@ -502,7 +502,7 @@ function drawFacePanel(box, v, st) {
   const findBtn = sm.photos_to_check || !sm.photos_checked
     ? start({}, sm.photos_checked ? `Check ${plural(sm.photos_to_check, 'more photo')}` : 'Look for faces', 'primary') : null;
   const rematchBtn = sm.faces ? start({ refresh_only: true }, 'Check the other faces again', edits ? 'primary' : '',
-    'Looks for the people you\'ve named in all the other faces. The app learns from every name and correction you give. It takes a minute or less.') : null;
+    'Looks for the people you\'ve named in the other faces. Takes about a minute.') : null;
   const editsLine = sm.faces && edits ? h('div', { class: 'small muted' }, `${plural(edits, 'face')} named or corrected since the last check`) : null;
 
   const part = (title, text, ...rest) => h('div', { class: 'face-step' }, h('h3', {}, title), h('p', { class: 'small muted' }, text), ...rest);
@@ -510,7 +510,7 @@ function drawFacePanel(box, v, st) {
     h('summary', {}, 'Options'),
     findBtn || !sm.photos_checked ? null : h('p', {}, `✓ Every photo has been checked (${sm.photos_checked.toLocaleString()})`),
     sm.faces ? part('People in the background',
-      ['The app leaves out people who are only in the background of a photo. ', infoTip('Their faces are much smaller than the biggest one, or small and unclear or near the edge. You can name them on this page, under In the background. If the app knows someone well, they still get their name.')],
+      ['The app leaves out people who are only in the background of a photo. ', infoTip('You can still name them, under In the background.')],
       h('label', { class: 'row small' }, h('input', { type: 'checkbox', class: 'show-background', checked: sm.show_background, onchange: async (e) => {
         const box = e.currentTarget, on = box.checked;
         box.disabled = true;
@@ -783,7 +783,7 @@ async function tidyPeople(v) {
   };
   return h('div', { class: 'panel tidy' },
     h('h3', { style: { marginTop: 0 } }, `Tidy up names (${r.suggestions.length})`),
-    h('p', { class: 'small muted' }, 'Some names look like two people, or like the same person twice. Nothing changes until you press a button.'),
+    h('p', { class: 'small muted' }, 'These may be two people in one name, or one person twice.'),
     splits.length > 1 ? h('div', { class: 'row' }, h('button', { onclick: async (e) => {
       let n = 0;
       await busy(e.currentTarget, 'Splitting…', async () => { for (const x of splits) { if (await guard(() => api('/api/people/split', { name: x.name }))) n++; } });
@@ -1078,11 +1078,11 @@ async function viewPeople(v) {
     panel,
     groups.total ? [
       h('h2', {}, `Who are they? (${plural(groups.total, 'group')}) `,
-        infoTip('A few wrong faces are fine: the app leaves out the ones that don\'t clearly belong, and you can take a name off a face later. One person can have several groups, such as baby and grown-up. Give them all the same name.')),
+        infoTip('A few wrong faces are fine. One person can have several groups, such as baby and grown-up. Give them all the same name.')),
       h('p', { class: 'muted small' }, 'One name covers the whole group. Click a face that\'s someone else to leave it out.'),
       groupBox, more] : null,
     org ? await tidyPeople(v) : null,
-    h('h2', {}, 'Everyone ', infoTip('Add a birth date, and you can search for "Alex when he was 10". Is a name on the wrong face? Click the number of faces, pick the wrong ones and move them to the right person.')),
+    h('h2', {}, 'Everyone ', infoTip('Is a name on the wrong face? Click the number of faces, pick the wrong ones and move them to the right person.')),
     r.people.length ? h('div', { class: 'row small people-few', style: { marginBottom: '10px' } },
       h('label', {}, 'Who to list ', fewPick),
       infoTip('Nothing is deleted, and search still finds everyone. Anyone with a birth date, a nickname, details or faces to check is always listed.'),
@@ -1122,7 +1122,8 @@ const faceDrafts = new Map();  // names typed on a face that couldn't be saved: 
 function faceTyping(info) {
   const box = document.activeElement;
   if (!box || !info.contains(box) || !box.matches('.vface input') || box.disabled) return null;
-  const at = { face: Number(box.closest('.vface').dataset.face), text: box.value, from: box.selectionStart, to: box.selectionEnd };
+  const id = box.closest('.vface').dataset.face;
+  const at = { face: Number(id) || id, text: box.value, from: box.selectionStart, to: box.selectionEnd };
   box.disabled = true;
   return at;
 }
@@ -1133,23 +1134,119 @@ function faceTypingOn(info, at) {
   box.focus({ preventScroll: true });
   box.setSelectionRange(at.from, at.to);
 }
-function viewerFaces(it, d, info, media, typing = null) {
-  const list = d.faces || [];
-  if (!list.length) return;
-  ensurePeopleList();
-  const org = organizeOn();
+// Where the picture itself is on the stage, in pixels (it is centered in its box, and may be zoomed)
+function photoSpot(stage, media, d) {
+  const sr = stage.getBoundingClientRect(), mr = media.getBoundingClientRect();
+  const nw = media.naturalWidth || d.width || 1, nh = media.naturalHeight || d.height || 1;
+  const k = Math.min(mr.width / nw, mr.height / nh), w = nw * k, hh = nh * k;
+  return { x: mr.left - sr.left + (mr.width - w) / 2, y: mr.top - sr.top + (mr.height - hh) / 2, w, h: hh };
+}
+// "Find face": somebody is tagged on the photo, but the app found no face for them. It looks again more closely and asks about
+// what it finds; a box drawn on the photo always works too.
+async function findFace(it, name, stage, media, d, redraw, btn) {
+  if (media.style.transform) return toast('You just turned this photo. Open it again, then press Find face.');
+  const first = name.split(' ')[0];
+  if (stage._findDone) stage._findDone();
+  const r = await busy(btn, 'Looking…', () => guard(() => api(`/api/faces/look?photo=${it.id}&name=${encodeURIComponent(name)}`)));
+  if (!r || !stage.isConnected) return;
+  if (stage._findDone) stage._findDone();
+  let boxes = r.likely ? r.boxes.slice(0, 1) : r.boxes, picked = boxes.length === 1 ? boxes[0] : null, drawn = false, drag = null;
+  const layer = h('div', { class: 'face-pick' }), bar = h('div', { class: 'face-ask', role: 'group', 'aria-label': `Find ${name}'s face` });
+  const viewer = stage.closest('.viewer');
+  let over = false;
+  const done = () => {
+    if (over) return;
+    over = true;
+    layer.remove(); bar.remove();
+    if (!viewer.querySelector('.face-pick')) viewer.classList.remove('picking');
+    removeEventListener('keydown', keys, true);
+    stage._findDone = null;
+  };
+  const save = () => {
+    const box = picked;
+    if (!box) return;
+    done();
+    saveInTurn(`Adding ${name}'s face`, async () => {
+      const a = await saveFaces('/api/faces/add', { photo_id: it.id, name, box });
+      const said = `Added ${a.name}'s face to this photo.`;
+      if (!a.added) toast(said);
+      else toastAction(said, 'Undo', () => saveInTurn(`Taking ${name}'s face off again`, () => saveFaces('/api/faces/remove', { face_id: a.face_id }), redraw));
+    }, redraw);
+  };
+  const draw = () => {
+    const at = (b) => ({ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` });
+    put(layer, boxes.map((b, i) => h('button', { class: 'face-maybe' + (b === picked ? ' on' : ''), style: at(b), 'aria-label': `Face ${i + 1}`, onclick: () => { picked = b; if (boxes.length > 1) save(); } })),
+      drawn && picked ? h('div', { class: 'face-maybe on', style: at(picked) }) : null);
+    const cancel = h('button', { onclick: done }, 'Cancel');
+    if (drawn && picked) put(bar, h('span', {}, `Is this ${first}'s face?`), h('button', { class: 'primary', onclick: save }, 'Save'), cancel, h('span', { class: 'small' }, 'Or draw the box again.'));
+    else if (picked) put(bar, h('span', {}, `Is this ${name}?`), h('button', { class: 'primary', onclick: save }, 'Yes'), h('button', { onclick: () => {
+      const no = picked;
+      picked = null;
+      boxes = r.boxes.filter((b) => b !== no);
+      draw();
+    } }, 'No'), cancel);
+    else if (boxes.length) put(bar, h('span', {}, `Click ${first}'s face, or draw a box around it.`), cancel);
+    else put(bar, h('span', {}, r.boxes.length ? `Then draw a box around ${first}'s face.` : `The app can't find it. Draw a box around ${first}'s face.`), cancel);
+    if (!drag) (bar.querySelector('.primary') || cancel).focus({ preventScroll: true });
+  };
+  const keys = (e) => {
+    if (!stage.isConnected) return done();
+    if (e.target.closest && e.target.closest('input, textarea, .modal')) return;
+    if (e.key === 'Escape') done(); else if (e.key === 'Enter' && picked && !(e.target.closest && e.target.closest('button'))) save(); else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  };
+  const point = (e) => { const b = layer.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))]; };
+  layer.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    drag = { from: point(e), x: e.clientX, y: e.clientY, on: false };
+  });
+  const move = (e) => {
+    if (!drag) return;
+    if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;  // a click on a face, not a box
+    if (!drag.on) { drag.on = true; layer.setPointerCapture(e.pointerId); }
+    const [ax, ay] = drag.from, [bx, by] = point(e);
+    boxes = []; drawn = true;
+    picked = { x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(ax - bx), h: Math.abs(ay - by) };
+    draw();
+  };
+  layer.addEventListener('pointermove', move);
+  layer.addEventListener('pointerup', () => { const drew = drag && drag.on; drag = null; if (drew) draw(); });
+  layer.addEventListener('pointercancel', () => { drag = null; });
+  layer.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });  // not a swipe to the next photo
+  layer.addEventListener('dblclick', (e) => e.stopPropagation());
+  // stays on the picture while the window changes size or the wheel zooms in on a small face
+  const follow = () => {
+    if (!layer.isConnected || media.style.transform) return done();  // another photo, or this one is being turned
+    const p = photoSpot(stage, media, d), key = `${p.x}|${p.y}|${p.w}|${p.h}`;
+    if (key !== layer.dataset.at) { layer.dataset.at = key; Object.assign(layer.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, height: `${p.h}px` }); }
+    requestAnimationFrame(follow);
+  };
+  stage._findDone = done;
+  addEventListener('keydown', keys, true);
+  viewer.classList.add('picking');
+  draw();
+  stage.append(layer, bar);
+  follow();
+}
+// Point at a face or a pet in the list, and it is outlined on the photo
+function photoOutline(media, d) {
   const stage = media.closest('.stage');
   const box = h('div', { class: 'face-box' });
-  const showBox = (f, on) => {
+  return (f, on) => {
     if (!stage) return;
     if (!on) { box.remove(); return; }
-    const sr = stage.getBoundingClientRect(), mr = media.getBoundingClientRect();
-    const nw = media.naturalWidth || d.width || 1, nh = media.naturalHeight || d.height || 1;
-    let w = mr.width, hh = mr.height, ox = 0, oy = 0;
-    if (w / hh > nw / nh) { w = hh * nw / nh; ox = (mr.width - w) / 2; } else { hh = w * nh / nw; oy = (mr.height - hh) / 2; }
-    Object.assign(box.style, { left: `${mr.left - sr.left + ox + f.x * w}px`, top: `${mr.top - sr.top + oy + f.y * hh}px`, width: `${f.w * w}px`, height: `${f.h * hh}px` });
+    const p = photoSpot(stage, media, d);
+    Object.assign(box.style, { left: `${p.x + f.x * p.w}px`, top: `${p.y + f.y * p.h}px`, width: `${f.w * p.w}px`, height: `${f.h * p.h}px` });
     if (!box.isConnected && !media.classList.contains('turned') && !media.style.transform) stage.append(box);
   };
+}
+function viewerFaces(it, d, info, media, typing = null) {
+  const list = d.faces || [], missing = organizeOn() ? d.without_face || [] : [], stage = media.closest('.stage');
+  if (!list.length && !missing.length) return;
+  ensurePeopleList();
+  const org = organizeOn();
+  const showBox = photoOutline(media, d);
   // only this photo: if they've moved on to the next one, a name half typed there stays
   const typingFace = () => { const a = document.activeElement; return !!a && a.matches('.vface input') && !a.disabled && !!a.value.trim(); };  // saving that name draws it again
   const redraw = { key: `viewer:${it.id}`, run: () => { S.tagsCache = null; peopleNamesAt = 0; return $('.viewer') && !typingFace() && (vItems()[viewerIdx] || {}).id === it.id ? renderViewer() : null; } };
@@ -1217,6 +1314,9 @@ function viewerFaces(it, d, info, media, typing = null) {
   const strange = list.filter((f) => f.stranger), known = list.filter((f) => !f.stranger);
   const front = known.filter((f) => !inBack(f)), back = known.filter(inBack);
   const sec = h('div', { class: 'viewer-faces' }, known.length ? h('div', { class: 'small muted' }, `Faces (${known.length})`) : null, front.map((f) => row(f, !!typing && typing.face === f.id)),
+    missing.map((name) => h('div', { class: 'vface-missing' }, h('div', {}, h('b', {}, name), h('span', { class: 'small muted' }, ' · no face found')),
+      h('div', { class: 'row' }, h('button', { onclick: (e) => findFace(it, name, stage, media, d, redraw, e.currentTarget) }, 'Find face'),
+        infoTip(`${name} is tagged on this photo, but the app didn't find their face in it. It can look again more closely, or you show it where the face is.`)))),
     back.length ? h('details', { class: 'vface-back', open: bgFacesOpen === it.id || back.some((f) => f.id === it.face_id || faceDrafts.has(f.id)),
       ontoggle: (e) => { if (e.currentTarget.open) bgFacesOpen = it.id; else if (bgFacesOpen === it.id) bgFacesOpen = null; } },
     h('summary', { class: 'small muted' }, `${back.length === 1 ? '1 person' : `${back.length} people`} in the background`), back.map((f) => row(f, !!typing && typing.face === f.id))) : null,

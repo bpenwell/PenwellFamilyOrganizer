@@ -314,7 +314,7 @@ const FEATURE_OF = [
   [/^\/api\/(faces|people)/, 'Name everyone in your photos'],
   [/^\/api\/stories/, 'Write down the stories'],
   [/^\/api\/(ai|claude|review)/, 'Let AI help with tags'],
-  [/^\/api\/(delete|duplicates|archive|blurry|thumbnails)/, 'Archive and delete photos'],
+  [/^\/api\/(delete|duplicates|archive|blurry|screenshots|thumbnails)/, 'Archive and delete photos'],
   [/^\/api\/transcribe/, 'Search what people say in videos'],
   [/^\/api\/vault/, 'Hide private photos'],
   [/^\/api\/reorganize/, 'Sort photos into folders'],
@@ -347,7 +347,7 @@ function unlockPage(box, st) {
   const cell = (v) => h('td', {}, v || h('span', { class: 'muted', 'aria-label': 'No' }, '–'));
   put(box, h('div', { class: 'unlock-page' },
     h('h2', {}, 'Unlock everything'),
-    h('p', { class: 'unlock-lead' }, 'Bring in your phone photos, name everyone and write down the stories while someone still remembers them. You pay once, with no monthly bill.'),
+    h('p', { class: 'unlock-lead' }, 'Name everyone and write down the stories while someone still remembers them. You pay once, with no monthly bill.'),
     st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
     waiting,
     h('div', { class: 'unlock-cols' },

@@ -424,7 +424,7 @@ def test_activity_explains_the_tasks_it_starts_by_itself(page):
         row.locator(".info-tip").click()
         page.wait_for_timeout(2600)  # the list is redrawn every 2 seconds
         assert row.locator(".info-tip.show").count() == 1
-        assert "while you scroll" in row.locator(".info-tip").get_attribute("data-tip")
+        assert "you scroll through" in row.locator(".info-tip").get_attribute("data-tip")
         ctl.done = 7
         page.locator(".modal h2").first.click()
         page.mouse.move(2, 2)

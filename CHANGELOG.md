@@ -2,6 +2,39 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.73.0 — 2026-12-27
+
+You can now add the face of somebody you tagged when the app didn't find it by itself.
+
+- Open the photo and press "Find face" next to their name. The app looks again more closely and asks if it's them.
+- If it can't find the face, draw a box around it yourself.
+- The photo file doesn't change.
+
+The import page is much shorter, and so are the texts in the rest of the app.
+
+- "Import new photos automatically" is now part of Whole albums.
+- LocalSend shows the name of your drive, so you can tell two drives apart.
+- Put photos on the drive yourself? Press Import, then Drive photos, and pick This drive.
+
+Fixed: Settings and help, and other pages you open from Manage, could open scrolled down. They now open at the top.
+
+## 2.72.0 — 2026-12-27
+
+You can now name a dog or cat right beside an open photo, and far fewer pictures without a pet show up under Pets.
+
+- Open a photo: each pet the app found is listed below the faces, with a box for its name.
+- Pets in sideways and upside down photos are found more often.
+- The app looks through your photos for pets once more by itself. Names you gave are kept.
+
+You can now find the screenshots among your photos, and keep them or clear them out together.
+
+- Open Manage › Clean up › Screenshots. Each picture says why it's listed.
+- "Clear all" asks first. It leaves out pictures you used, such as ones with a story, a heart or a tag.
+
+## 2.71.2 — 2026-12-27
+
+Fixed: under "Family and friends" in a person's details, the box for the name was too narrow to read. It now has a line of its own.
+
 ## 2.71.1 — 2026-12-27
 
 Fixed: faces were missed in photos that lie on their side or upside down.

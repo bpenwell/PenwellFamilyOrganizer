@@ -66,10 +66,24 @@
 .vface-who input { flex: 1; min-width: 0; padding: 3px 6px; font-size: 12px; }
 .vface-who .link { color: #8fd3bd; padding: 0 2px; white-space: nowrap; }
 .face-box { position: absolute; border: 3px solid #ffd166; border-radius: 6px; box-shadow: 0 0 0 2px rgba(0,0,0,.5); pointer-events: none; z-index: 3; }
+.vface-missing { padding: 6px; margin: 4px 0; }
+.vface-missing .row { gap: 6px; margin-top: 4px; align-items: center; }
+.vface-missing button:not(.info-tip) { padding: 3px 12px; font-size: 12px; }
+.face-pick { position: absolute; z-index: 4; cursor: crosshair; touch-action: none; }
+.viewer .face-pick .face-maybe { position: absolute; box-sizing: border-box; min-width: 0; min-height: 0; padding: 0; border: 3px solid #fff; border-radius: 6px; background: none; box-shadow: 0 0 0 2px rgba(0,0,0,.5); cursor: pointer; }
+.viewer .face-pick .face-maybe.on, .viewer .face-pick .face-maybe:hover, .viewer .face-pick .face-maybe:focus-visible { border-color: #ffd166; background: none; }
+.viewer .face-pick div.face-maybe { pointer-events: none; }
+.face-ask { position: absolute; z-index: 5; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; width: max-content; max-width: calc(100% - 24px); box-sizing: border-box;
+  padding: 10px 14px; border-radius: 10px; background: rgba(20,14,10,.92); color: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.5); }
+.viewer.picking .nav { visibility: hidden; }
 
 .person-details textarea { width: 100%; }
-.link-row { gap: 6px; margin: 4px 0; flex-wrap: nowrap; }
-.link-row input { flex: 1; min-width: 0; }
+/* The name has a line of its own, so all of it can be read; under it "is Sam's" and what they are */
+.link-row { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr) auto; gap: 6px 8px; align-items: center; margin: 6px 0 14px; }
+.link-row input { grid-column: 1 / 3; min-width: 0; }
+.link-row span { grid-column: 1; min-width: 0; overflow-wrap: anywhere; }
+.link-row select { grid-column: 2; min-width: 0; }
+.link-row button { grid-area: 1 / 3; }
 
 .people-map { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; margin-top: 8px; }
 .map-svg { width: 100%; height: auto; display: block; touch-action: none; }
@@ -97,4 +111,5 @@
 .pet-actions { margin-top: 10px; }
 .pet-actions input { flex: 1; min-width: 160px; }
 .face.pet { border-radius: 14px; }
+.vpet img { border-radius: 10px; }
 .face.pet .src { position: absolute; top: 4px; right: 4px; font-size: 10px; line-height: 1; padding: 2px 4px; border-radius: 6px; background: rgba(0,0,0,.62); color: #fff; }

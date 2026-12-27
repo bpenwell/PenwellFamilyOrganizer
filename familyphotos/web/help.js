@@ -1,41 +1,33 @@
 /* help.js: Help (Manage › Settings and help, the list of shortcuts and the drive list): short how-tos and how to reach us.
    The address comes from the app (diag.SUPPORT_EMAIL, in /api/status). Uses app.js helpers (h, modal, S, UPD...). */
 (function () {
-  // what to check before clearing a phone: the same words in Help and after an import (phones.js)
-  const secondCopy = 'Make a second copy on another drive. One drive can break.';
+  // what to check before clearing a phone
   const CLEAR_PHONE = [
     'Open a few of the photos here, and a video. Do they look right?',
-    secondCopy,
+    'Make a second copy on another drive. One drive can break.',
     'Delete from the phone yourself, and only the photos you sent. This app never deletes them for you.',
     'Is iCloud Photos or Google Photos syncing? Then deleting on the phone deletes them there and on your other devices too.',
+    'Don\'t use "Free Up Space" in Immich before that second copy: it deletes photos from the phone.',
     'Space may not come back until you empty Recently Deleted (Trash on Android).',
   ];
-  const clearPhone = (copyBtn) => [
-    h('ol', { class: 'clear-steps' }, CLEAR_PHONE.map((t) => h('li', {}, t, t === secondCopy ? copyBtn : null))),
+  const clearPhone = () => [
+    h('ol', { class: 'clear-steps' }, CLEAR_PHONE.map((t) => h('li', {}, t))),
     h('p', { class: 'small muted' }, 'Live Photos sent with LocalSend arrive as still photos, so their moving part is only on your phone. Photos you\'ve hidden in this app don\'t go into a second copy.'),
   ];
-  window.clearPhoneDialog = () => {
-    let close;
-    const copy = typeof window.openClone === 'function' ? h('button', { onclick: () => { close(); window.openClone(); } }, 'Make a second copy') : null;
-    close = modal('Before you clear your phone', h('div', {}, clearPhone(copy)), (done) => [h('button', { onclick: done }, 'Close')], 'clear-phone');
-  };
 
   const needsKey = () => (typeof LIC !== 'undefined' && LIC.status && !LIC.status.unlocked ? ' This part needs a key.' : '');
   const HOWTOS = [
-    ['Bring in photos from my phone', () => 'Press Import at the top, then From phone. Get Immich on the phone, a free app made by other people, and type in the address, email and password from the import page. '
-      + 'Each phone gets its own password: for the next one, press "Add another phone" there. '
-      + 'Choose your albums and turn on Enable Backup. The phone and this computer need to be on the same Wi-Fi. '
-      + 'Did it stop? Open Immich on your phone, and it carries on. If it doesn\'t, check that your phone has free space: photos kept in iCloud are downloaded to it first. To send only a few, choose "Photos you pick" on the import page. '
+    ['Bring in photos from my phone', () => 'Press Import at the top, then Phone photos, and follow the steps there. '
+      + 'Did it stop? Open Immich again, and check that your phone has free space. For only a few photos, choose Hand-picked. '
       + `Nothing is deleted from the phone.${needsKey()}`],
     ['Make room on my phone', () => clearPhone()],
-    ['Bring in photos from another drive', () => 'Plug it in, press Import at the top, then From drive. Pick the drive and tick the folders you want. '
+    ['Bring in photos from another drive', () => 'Plug it in, press Import at the top, then Drive photos. Pick the drive and tick the folders you want. '
       + `Nothing on that drive is changed, and photos you already have aren\'t copied again.${needsKey()}`],
-    ['Put photos on the drive', 'Open the drive on your computer and copy your photo folders onto it, any way you like. Then come back here and press '
-      + 'Import at the top, then Refresh. The app finds the new ones and reads your photos where they are; it doesn\'t move them.'],
+    ['Put photos on the drive', 'Open the drive on your computer and copy your photo folders onto it. Then press Import at the top, then Drive photos, and pick This drive.'],
     ['Find a photo', 'Type what you remember in the search box: a name, a place, a year, or all of them, like Alex Maine 1996. Put "double quotes" around words to find exactly those words. '
       + 'Photos › Gallery shows everything month by month.'],
     ['Find a letter or a PDF', 'Open Documents at the top. Pick a kind of file or a year, or type part of the name in the search box. '
-      + 'No Documents at the top? Press Import, then Refresh, and tick Include documents.'],
+      + 'No Documents at the top? Press Import, then Drive photos, pick This drive, and tick Include documents.'],
     ['Tell the app who is who', 'Go to Manage › People and tags › People, press Look for faces, and type a name under a group of faces. The app then looks for that person in your other photos.'],
     ['Stop asking about people in the crowd', 'Point at the face in the list beside the photo and press Stranger, or press Strangers under a group of faces on the People page. The app won\'t ask about them again, and sets the same face aside in other photos. '
       + 'Did you know them after all? They are under Strangers at the bottom of the People page.'],
@@ -71,6 +63,6 @@
   // the same on its own page: Manage › Settings and help › Help
   window.helpPanel = (box) => put(box, helpBody(),
     h('h3', { class: 'help-ask' }, 'Keyboard shortcuts'),
-    h('p', {}, 'If you like using the keyboard, there is a key for most things. Press ? to see the list, unless you are typing in a box.'),
+    h('p', {}, 'Press ? any time to see the list.'),
     h('div', { class: 'row' }, h('button', { onclick: () => window.shortcutsHelp() }, 'Show the shortcuts')));
 }());

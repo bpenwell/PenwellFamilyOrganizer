@@ -335,12 +335,16 @@ class Library:
                     from .faces import ensure_schema
 
                     ensure_schema(c)
-                elif not {"unknown", "background", "familiar", "turns"} <= {r[1] for r in c.execute("PRAGMA table_info(faces)")}:
-                    from .faces import ensure_schema  # catalogs made before "don't know yet", "in the background", strangers and faces in turned photos
+                elif not {"unknown", "background", "familiar", "turns", "by_hand"} <= {r[1] for r in c.execute("PRAGMA table_info(faces)")}:
+                    from .faces import ensure_schema  # catalogs made before "don't know yet", "in the background", strangers, faces in turned photos and ones added by hand
 
                     ensure_schema(c)
                 if not {"pets", "pet_scans"} <= have:
                     from .pets import ensure_schema as _pets_schema
+
+                    _pets_schema(c)
+                elif "look" not in {r[1] for r in c.execute("PRAGMA table_info(pet_scans)")}:
+                    from .pets import ensure_schema as _pets_schema  # catalogs made before the second look and pets lying on their side
 
                     _pets_schema(c)
                 if "photo_dates" not in have:  # a photo with more than one date
@@ -375,6 +379,10 @@ class Library:
                     from .blur import ensure_schema as _blur_schema
 
                     _blur_schema(c)
+                if "shot" not in cols or "shot_note" not in cols:  # screenshots
+                    from .screenshots import ensure_schema as _shots_schema
+
+                    _shots_schema(c)
                 if "transcript_segments" not in have:  # speech to text for videos (v1.6.0)
                     from .transcribe import ensure_schema as _speech_schema
 

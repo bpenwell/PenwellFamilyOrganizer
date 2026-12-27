@@ -164,7 +164,7 @@
     const heart = $('.lk-fav', L.el);
     heart.classList.toggle('on', fav);
     heart.setAttribute('aria-pressed', fav ? 'true' : 'false');
-    heart.title = fav ? 'A favorite. Click to make it a normal photo again (F)' : 'Make it a favorite: favorites come first in searches and turn up more often here (F)';
+    heart.title = fav ? 'A favorite. Click to make it a normal photo again (F)' : 'Make it a favorite (F)';
     put(heart, fav ? '★' : '☆');
   }
 
@@ -302,7 +302,7 @@
       h('div', { class: 'lk-stage', onclick: (e) => { if (e.target.classList.contains('lk-img')) another(); } }),
       h('div', { class: 'lk-top' },
         h('div', { class: 'lk-title' }, '🎲 ', h('span', {}, 'Surprise me'),
-          infoTip('A random photo from anywhere in your library. Click the photo for another one.')),
+          infoTip('Click the photo for another one.')),
         filtBox,
         h('button', { class: 'lk-close', onclick: close, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕')),
       h('div', { class: 'lk-bottom' },

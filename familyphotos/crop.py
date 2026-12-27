@@ -265,6 +265,10 @@ def _note_change(lib: Library, c, r, note: dict, width: int | None = None, heigh
               (r["id"], note["run"], n["path"], n["backup"], json.dumps(n["box"]), note["made"], _split(n["path"])[1],
                n["orig_size"], n["orig_sha1"], n["orig_content_key"], n["new_path"]))
     c.commit()
+    if note["kind"] == "crop":
+        from . import faces
+
+        faces.file_cropped(lib, r["id"], n["box"])
     note.pop("state", None)
     _write_note(lib, note)
     row = c.execute("SELECT thumb FROM photos WHERE id=?", (r["id"],)).fetchone()
@@ -626,8 +630,16 @@ def _note_restored(lib: Library, c, r, crop_id: int) -> None:
     refresh_row(lib, r, orientation=_orientation(lib.abs_path(r["path"])))
     if lineage:
         lineage.after(lib, r["id"])
+    was = c.execute("SELECT box, undone FROM crops WHERE id=?", (crop_id,)).fetchone()
     c.execute("UPDATE crops SET undone=1 WHERE id=?", (crop_id,))  # last: until then the button is there to do it again
     c.commit()
+    box = json.loads(was["box"] or "null") if was and not was["undone"] else None
+    from . import faces
+
+    if isinstance(box, list):
+        faces.file_cropped(lib, r["id"], box, undo=True)
+    elif isinstance(box, dict) and box.get("rotate"):
+        faces.file_turned(lib, r["id"], -box["rotate"], r["quick_hash"])
 
 
 def _restore_heic(lib: Library, c, r, cr, backup: str, folder: str, stem: str, orig_ext: str):

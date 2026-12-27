@@ -45,7 +45,7 @@
         return h('label', {}, b, p.face_id ? h('img', { src: `/face/${p.face_id}`, alt: '', loading: 'lazy' }) : h('span', { class: 'noface', 'aria-hidden': 'true' }, p.name.slice(0, 1).toUpperCase()),
           h('span', {}, p.name, ' ', h('span', { class: 'small muted' }, plural(p.photos, 'photo'))));
       })),
-      h('label', { class: 'share-line' }, pictures, h('span', {}, 'Include up to 8 small face pictures of each person ', infoTip('With them, the other person\'s app can look for these people in photos you don\'t have. Without them, names go only on photos you both have.'))),
+      h('label', { class: 'share-line' }, pictures, h('span', {}, 'Include up to 8 small face pictures of each person ', infoTip('With them, their app can also look for these people in photos only they have.'))),
       h('label', { class: 'share-line' }, 'Your name, so they know who it\'s from ', from),
       h('label', { class: 'share-line' }, agreed, h('span', {}, 'The people I picked are fine with this. For a child, a parent is.')));
     says();
@@ -123,7 +123,7 @@
         h('details', { class: 'small' }, h('summary', {}, 'It\'s another file'), chosen)]
         : [h('p', {}, who ? `Save the file from ${who}'s email to your Downloads folder, then pick it here.` : 'Pick the file you got by email.', ' Its name ends in ', h('b', {}, ENDING), '.'), chosen],
       h('label', { class: 'share-line' }, 'The code they gave you ', code), err,
-      h('p', { class: 'small muted' }, 'Next, you see who is in it. Nothing is added until you say so.'));
+      h('p', { class: 'small muted' }, 'You\'ll see who is in it before anything is added.'));
     says();
     code.focus();
   };

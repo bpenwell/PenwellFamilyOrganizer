@@ -7,11 +7,11 @@ const AIT = { timer: null };
 
 const AI_WAYS = [
   ['cloud', 'Hand-Down Drive cloud', 'Recommended · included with a product key',
-    'Nothing to set up. The AI looks at small previews of your photos and suggests tags. The previews aren\'t kept afterwards.'],
+    'Nothing to set up. The AI looks at small previews of your photos, and they aren\'t kept afterwards.'],
   ['own_key', 'Your own API key', 'Use your own Anthropic account',
-    'For people who already have an account with Anthropic, the company that makes the AI. The previews go straight to them, and your account pays.'],
+    'Use your own account with Anthropic, the company that makes the AI. The previews go to them, and your account pays.'],
   ['files', 'Your own AI agent', 'For people who write their own tools',
-    'Your own AI agent reads a to-do list on the drive and writes its suggestions back. Hand-Down Drive picks them up by itself.'],
+    'Your own AI agent reads a to-do list on the drive and writes tags back.'],
 ];
 
 const aiLive = (j) => j && ['working', 'paused', 'waiting', 'stopping'].includes(j.state);
@@ -40,7 +40,7 @@ window.aiTagsPanel = async (box) => {
     h('p', {}, s.events_untagged
       ? `${n0(s.events_untagged)} of ${n0(s.events)} events still need tags.`
       : 'Every event has tags.'),
-    h('p', { class: 'muted small' }, 'AI suggests event names, and tags such as "beach" or "birthday", so you can search for them. ', infoTip('When the AI isn\'t sure, it asks you first, under AI suggestions. Tags you set yourself are never changed.')),
+    h('p', { class: 'muted small' }, 'AI suggests tags such as "beach" or "birthday", so you can search for them. ', infoTip('When the AI isn\'t sure, it asks you first, under AI suggestions. Tags you set yourself are never changed.')),
     choices,
     h('div', { class: 'ait-detail' }, st.provider === 'files' ? filesPart() : runPart(st, redraw)),
     job ? h('div', { class: 'ait-job' }, jobRow(job, redraw)) : null,
@@ -89,7 +89,7 @@ function keyPart(st, redraw) {
     h('div', { class: 'row' }, field, saveKeyBtn,
       st.has_key ? h('button', { class: 'link', onclick: () => confirm('Remove the API key from this computer?') && save({ remove_key: true }) }, 'Remove') : null),
     h('details', { class: 'ait-advanced' }, h('summary', { class: 'small' }, 'Model'),
-      h('p', { class: 'small muted' }, `Which Anthropic model looks at the previews. Leave it as ${st.default_model} unless you know you want another.`),
+      h('p', { class: 'small muted' }, `Leave this as ${st.default_model} unless you know you want another.`),
       h('div', { class: 'row' }, model, saveModel)));
 }
 

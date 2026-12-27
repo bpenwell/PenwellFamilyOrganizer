@@ -291,3 +291,69 @@ def test_the_mac_files_come_from_the_newest_release_that_has_them(shop):
     page.goto(url + "/download")
     page.wait_for_selector('[data-file=mac_intel][href*="/v2/"]')
     assert [a.get_attribute("href").split("/")[-2] for a in page.locator("[data-file]:visible").all()] == ["v2", "v2"]
+
+
+def test_the_deal_says_what_it_costs_after_and_goes_away(shop):
+    import time
+    from datetime import datetime
+    app, page, url = shop
+    app.s.tiers["deal"] = {"tier": "family", "name": "Launch price", "price_cents": 3900, "last_day": "January 10",
+                           "ends": datetime.fromtimestamp(time.time() + 3600).astimezone().isoformat()}
+    page.goto(url)
+    page.wait_for_selector("#deal:not(.hidden)")
+    assert "$39 through January 10, then $69" in page.inner_text("#deal")
+    assert "$39 through" not in page.inner_text("#tiers") and "then $69" in page.inner_text("#tiers")
+    assert page.query_selector("#tiers .was") is None   # never a crossed-out price
+    assert "a key: $39." in page.text_content("#receipt-own")
+    app.s.tiers["deal"] = None
+    page.goto(url)
+    page.wait_for_selector("#tiers [data-order]")
+    assert not page.is_visible("#deal") and "$69" in page.inner_text("#tiers")
+
+
+def test_a_gift_from_the_order_to_the_key(shop):
+    app, page, url = shop
+    page.goto(url)
+    page.click('#gift-buttons [data-tier="family"]')
+    assert page.is_checked("#buy-gift") and "gift card" in page.inner_text("#buy-title") and page.is_visible("#buy-needs")
+    assert "the day you pay" in page.inner_text("#buy-refund")
+    page.fill("#buy-email", "ann@example.com")
+    page.click("#buy-go")
+    page.wait_for_url("**/mock-checkout.html*")
+    page.click("text=Cancel")
+    page.wait_for_selector("#unfinished:not(.hidden)")   # the prices have to load first
+    assert "as a gift" in page.inner_text("#unfinished")   # still a gift when they come back to it
+    page.click("#unfinished [data-order]")
+    assert page.is_checked("#buy-gift")
+    page.fill("#buy-email", "ann@example.com")
+    page.click("#buy-go")
+    page.wait_for_url("**/mock-checkout.html*")
+    page.click("#mc-pay")
+    page.wait_for_url("**/thanks*")
+    page.wait_for_selector("text=Nothing was sent to anyone else")
+    assert not page.is_visible("#th-keys")
+
+    code = next(o["gift_code"] for o in app.store.orders.values() if o.get("gift_code"))
+    page.goto(f"{url}/gift-card#code={code}")
+    page.fill("#gc-to", "Grandma Jo")
+    page.fill("#gc-note", "For all the photos <b>only you</b> can name.")
+    page.emulate_media(media="print")
+    card = page.inner_text("main")
+    assert "A gift for Grandma Jo" in card and "<b>only you</b>" in card and code[:4] in card and "Changed your mind" not in card
+    page.emulate_media(media="screen")
+
+    page.goto(f"{url}/gift")
+    page.fill("#gf-code", code.lower())
+    page.fill("#gf-email", "jo@example.com")
+    page.click("#gf-go")
+    page.wait_for_selector("#gf-done:not(.hidden)")
+    assert "jo@example.com" in page.inner_text("#gf-text") and app.mail.sent[-1]["to"] == "jo@example.com"
+
+
+def test_an_ordinary_order_isnt_a_gift(shop):
+    app, page, url = shop
+    page.goto(url)
+    page.click('#gift-buttons [data-tier="personal"]')
+    page.click("#buy [data-close]")
+    pay_page(page, '#tiers [data-tier="personal"]')
+    assert "gift" not in next(iter(app.store.orders.values()))

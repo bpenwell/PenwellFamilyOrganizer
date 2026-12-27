@@ -18,7 +18,7 @@ window.printedLine = (id, kind, use, fill) => {
       const all = [r.dates[0], ...r.more].sort((a, b) => (a.date < b.date ? -1 : 1));
       const ticked = () => fill(all.filter((_, i) => boxes[i].checked).map((x) => x.label.replace(',', '')));
       const boxes = all.map(() => h('input', { type: 'checkbox', checked: video, onchange: ticked }));
-      put(el, h('div', { class: 'pd-found pd-several' }, h('div', { class: 'small muted' }, video ? 'There are several days in this video. Untick any that are wrong, then save.' : 'Several dates are printed on this photo. Tick the ones to keep. '),
+      put(el, h('div', { class: 'pd-found pd-several' }, h('div', { class: 'small muted' }, video ? 'Untick any day that\'s wrong, then save.' : 'Several dates are printed on this photo. Tick the ones to keep. '),
         h('div', { class: 'pd-ticks' }, all.map((d, i) => h('label', { class: 'check-line' }, boxes[i], ' ', d.label)))));
       if (video) ticked();
     } else if (r.state === 'found') {
@@ -31,7 +31,7 @@ window.printedLine = (id, kind, use, fill) => {
       setTimeout(() => el.isConnected && look(), 1000);
     } else if (r.state === 'offer') {
       put(el, h('div', { class: 'row' }, h('button', { onclick: (e) => busy(e.currentTarget, 'Starting…', () => look(true)) }, 'Look for a date in this video'),
-        infoTip(`Old camcorders showed the date in a corner of the picture. A long tape can take a few minutes, and you can close this meanwhile. ${PRINTED_TIP}`)),
+        infoTip(`A long tape can take a few minutes. You can close this meanwhile. ${PRINTED_TIP}`)),
       r.message ? h('div', { class: 'small bad' }, r.message) : null);
     } else if (r.state === 'ask') {
       put(el, h('div', { class: 'row' }, h('button', { onclick: async (e) => {
@@ -103,7 +103,7 @@ window.printedPanel = (changed) => {
     }));
     count();
     const more = r.waiting - r.photos.length;
-    return [h('p', {}, `${plural(r.waiting, 'photo has', 'photos have')} a date printed on ${r.waiting === 1 ? 'it' : 'them'}. Check that they were read right.`), grid,
+    return [h('p', {}, `${plural(r.waiting, 'photo has', 'photos have')} a date printed on ${r.waiting === 1 ? 'it' : 'them'}. Were they read right?`), grid,
       more > 0 ? h('p', { class: 'small muted' }, `${more.toLocaleString()} more come after these.`) : null,
       h('div', { class: 'row', style: { marginTop: '10px' } }, use,
         more > 0 ? h('button', { onclick: (e) => {

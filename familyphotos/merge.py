@@ -684,7 +684,7 @@ class _Writer:
                 if name:
                     self.tag_id("People", name)
                 # a stranger to them can be family here: that face is still open
-                vals = {"photo_id": pid, **{k: f[k] for k in ("x", "y", "w", "h", "score", "embedding", "solo", "turns")},
+                vals = {"photo_id": pid, **{k: f[k] for k in ("x", "y", "w", "h", "score", "embedding", "solo", "turns", "by_hand")},
                         "status": "ignored" if f["status"] == "ignored" else "ok", "person": name,
                         "person_source": f["person_source"] if name else None, "match": f["match"] if name else None,
                         "rejected": "\n".join(sorted(no)) or None, "updated_at": now()}

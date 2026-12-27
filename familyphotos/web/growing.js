@@ -93,7 +93,7 @@
   function notes(d) {
     const many = (n, one, more) => (n === 1 ? one : `${n.toLocaleString()} ${more}`);
     const out = [];
-    if (d.unsure) out.push(h('p', {}, `${many(d.unsure, '1 more photo has', 'more photos have')} no sure date, so ${d.unsure === 1 ? 'it isn\'t' : 'they aren\'t'} here. Fix a date, and the photo shows up at the right age. `,
+    if (d.unsure) out.push(h('p', {}, `${many(d.unsure, '1 more photo has', 'more photos have')} no sure date, so ${d.unsure === 1 ? 'it isn\'t' : 'they aren\'t'} here. `,
       h('button', { class: 'link', onclick: () => { seePhotos(d.name); S.f.uncertain = true; renderView(); } }, d.unsure === 1 ? 'See it' : 'See them')));
     if (d.before) out.push(h('p', {}, `${many(d.before, '1 photo is', 'photos are')} dated before ${d.name} was born, so ${d.before === 1 ? 'its date or name is' : 'their dates or names are'} probably wrong. `,
       h('button', { class: 'link', onclick: () => { S.view = 'manage'; S.tool = 'dates'; renderView(); } }, 'Check the dates')));
