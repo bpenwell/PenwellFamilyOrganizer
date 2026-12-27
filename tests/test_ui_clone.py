@@ -10,7 +10,7 @@ def test_share_box_makes_a_copy(page, env, tmp_path, monkeypatch):  # noqa: F811
     gift.mkdir()
     monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, str(gift)]))
     page.wait_for_selector(".box-card[data-box=share]")
-    assert page.locator(".steps [data-tool=clone]").count() == 0  # never finished, so it isn't in the checklist
+    assert page.evaluate("!STEPS.some((s) => s.key === 'clone')")  # never finished, so it isn't in the checklist
     page.screenshot(path=os.environ.get("CLONE_SHOT_DIR", str(tmp_path)) + "/manage.png", full_page=True)
     open_tool(page, "clone")
     page.wait_for_selector(".clone-drive")

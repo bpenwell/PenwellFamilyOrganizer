@@ -5,6 +5,7 @@ import os
 import pytest
 from PIL import Image, ImageDraw
 
+from .manage_boxes import open_tool
 from .test_app import call, env  # noqa: F401  (fixture)
 from .test_ui_manage import page as manage_page  # noqa: F401  (fixture)
 
@@ -33,7 +34,7 @@ def page(env, request):  # noqa: F811
     diary(os.path.join(env, "Pictures", "Diary"))
     pg = request.getfixturevalue("manage_page")
     pg.base = pg.url.split("/#")[0]
-    pg.click(".tool-card[data-tool=dupes]")
+    open_tool(pg, "dupes")
     pg.wait_for_selector(".dup")
     pg.click(".tier-tabs .tier >> nth=" + ("2" if the_set(pg)["tier"] == "similar" else "1"))
     pg.wait_for_selector(".dup:has-text('page 1.jpg')")

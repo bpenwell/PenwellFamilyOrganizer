@@ -3,6 +3,7 @@ import os
 
 import pytest
 
+from .manage_boxes import open_tool
 from .test_app import env  # noqa: F401  (fixture)
 from .test_discs import A, B, burn
 from .test_ui_manage import page as manage_page  # noqa: F401  (fixture)
@@ -13,7 +14,7 @@ def page(env, request):  # noqa: F811
     burn(env, A)
     burn(env, B)
     pg = request.getfixturevalue("manage_page")
-    pg.click(".tool-card[data-tool=dupes]")
+    open_tool(pg, "dupes")
     pg.wait_for_selector(".dup")
     return pg
 
@@ -47,7 +48,7 @@ def test_a_video_that_two_different_dvds_share_is_nothing_to_do(env, request):  
     burn(env, B)
     write(env, f"{A}/VIDEO_TS/VTS_01_2.VOB", b"another dance" * 9000)
     pg = request.getfixturevalue("manage_page")
-    pg.click(".tool-card[data-tool=dupes]")
+    open_tool(pg, "dupes")
     pg.wait_for_selector(".dup-stuck")
     assert not pg.locator(".dup", has_text="VTS_").count()
     assert "needed where it is" in pg.locator(".dup-stuck summary").inner_text()

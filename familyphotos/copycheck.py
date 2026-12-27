@@ -317,7 +317,7 @@ def waiting(lib: Library) -> list[int]:
 
 
 def summary(lib: Library) -> dict | None:
-    """The line on the Manage page. None: there's nothing to say."""
+    """What Manage shows on its rows for Check copy and Folders. None: there's nothing to say."""
     if _never(lib):
         return None
     c = lib.conn()

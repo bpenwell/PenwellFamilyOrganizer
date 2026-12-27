@@ -428,7 +428,6 @@ button.pill:hover { border-color: var(--accent); }
 /* manage */
 main.manage { max-width: none; }
 .manage-title { margin-top: 4px; font-size: 22px; }
-h3.manage-group { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 22px 0 8px; }
 .tool-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
 button.tool-card { display: flex; gap: 12px; align-items: flex-start; text-align: left; padding: 14px; border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); transition: transform .12s, border-color .12s; }
 button.tool-card:hover { transform: translateY(-1px); }

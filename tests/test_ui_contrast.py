@@ -27,6 +27,7 @@ ROUTES = [
     ("#/videos", None),
     ("#/documents", None),
     ("#/manage", None),
+    ("#/manage?tool=box-checklist", None),
     ("#/manage?tool=dupes", None),
     ("#/manage?tool=phones", None),
     ("#/events", None),

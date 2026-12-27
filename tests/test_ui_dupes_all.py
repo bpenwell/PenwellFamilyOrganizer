@@ -7,6 +7,7 @@ import pytest
 
 from familyphotos import dupes
 
+from .manage_boxes import open_tool
 from .test_app import env  # noqa: F401  (fixture)
 from .test_ui_manage import page as manage_page  # noqa: F401  (fixture)
 
@@ -24,7 +25,7 @@ def page(env, request):  # noqa: F811
             f.write(bytes([i]) * 9)
         shutil.copy(os.path.join(env, "Pictures", "Lake", f"Lake {i}.jpg"), os.path.join(env, "Old phone", f"IMG_{i} copy.jpg"))
     pg = request.getfixturevalue("manage_page")
-    pg.click(".tool-card[data-tool=dupes]")
+    open_tool(pg, "dupes")
     pg.wait_for_selector(".dup")
     return pg
 

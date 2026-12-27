@@ -1,4 +1,4 @@
-"""Browser test for "Make a second copy first?": the question, going on, and the line on Manage."""
+"""Browser test for "Make a second copy first?": the question, going on, and what is left of it on Folders and Check copy."""
 import os
 
 from familyphotos import copycheck
@@ -22,8 +22,6 @@ def _preview(page):  # noqa: F811
 def test_the_question_before_a_sort(page, monkeypatch):  # noqa: F811
     monkeypatch.setattr(copycheck, "ASK", True)
     page.reload()
-    page.wait_for_selector(".copy-state")
-    assert "hasn't seen a second copy" in page.inner_text(".copy-state")
     _preview(page)
     assert "You're about to move" in page.inner_text(".copy-ask")
     page.click(".modal:has(.copy-ask) button:text-is('Cancel')")
@@ -35,10 +33,25 @@ def test_the_question_before_a_sort(page, monkeypatch):  # noqa: F811
     page.wait_for_function(f"() => {STATE}.then(r => r.job && r.job.state === 'done')")
     page.goto(page.url.split("#")[0] + "#/manage")
     page.reload()
-    page.wait_for_selector(".copy-state button.link")
-    assert "doesn't ask for a second copy before sorting" in page.inner_text(".copy-state")
-    page.click(".copy-state button.link")
-    page.wait_for_selector(".copy-state button.link", state="detached")
+    open_tool(page, "secondcheck")
+    page.wait_for_selector(".copy-asked")
+    assert "doesn't ask for a second copy before sorting" in page.inner_text(".copy-asked")
+    page.click(".copy-asked button")
+    page.wait_for_selector(".copy-asked", state="detached")
+    assert not page.errors
+
+
+def test_photos_that_wait_are_moved_from_folders(page, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(copycheck, "waiting", lambda lib: [1, 2])
+    monkeypatch.setattr(copycheck, "ASK", True)
+    page.reload()
+    page.wait_for_selector(".box-card[data-box=clean]:has-text('2 photos to move')")
+    open_tool(page, "organize")
+    page.wait_for_selector(".copy-waiting:has-text('2 photos wait to move')")
+    page.click(".copy-waiting button")  # asks first, like every sort
+    page.wait_for_selector(".copy-ask")
+    page.click(".copy-go-on")
+    page.wait_for_selector("#toast.on:has-text('moving to their folders')")
     assert not page.errors
 
 

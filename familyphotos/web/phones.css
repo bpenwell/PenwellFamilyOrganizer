@@ -125,7 +125,7 @@ button.big { font-size: 17px; padding: 12px 22px; }
 .ph-done-title { font-family: var(--serif); font-size: 22px; margin-bottom: 4px; }
 .ph-errors { margin: 8px 0; }
 .ph-recv { margin: 8px 0; }
-header.top button.phones-btn { white-space: nowrap; }
+header.top button.phones-btn { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .ph-progress .row, .ph-done .row { margin-top: 12px; }
 .ph-adding { display: flex; gap: 8px; align-items: center; margin: 10px 0 0; }
 .ph-phone { margin: 6px 0; }

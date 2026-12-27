@@ -12,6 +12,11 @@ def open_tool(page, key):
     page.click(row)
 
 
+def open_checklist(page):
+    page.click(".box-card[data-box=checklist]")
+    page.wait_for_selector(".checklist .step")
+
+
 def open_import(page):
     """Phone photos, from the Import button at the top (an import under way opens straight away)."""
     page.click("header.top .phones-btn")

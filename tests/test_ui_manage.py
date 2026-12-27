@@ -10,7 +10,7 @@ from familyphotos import drives
 from familyphotos.catalog import Library
 
 from .test_app import _textured, env, scan  # noqa: F401  (fixture and helpers)
-from .manage_boxes import open_tool
+from .manage_boxes import open_checklist, open_tool
 
 if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
     import playwright.sync_api as playwright
@@ -59,7 +59,7 @@ def page(env, monkeypatch):  # noqa: F811
 
 
 def test_blurry_pages_percent_and_scroll_kept(page):
-    page.click(".tool-card[data-tool=blurry]")
+    open_tool(page, "blurry")
     page.wait_for_selector(".blur-tile")
     page.select_option(".blur-bar select[aria-label='Photos per page']", "24")
     page.wait_for_function("document.querySelectorAll('.blur-tile').length === 24")
@@ -91,7 +91,7 @@ def test_blurry_pages_percent_and_scroll_kept(page):
 
 
 def test_duplicates_select_all_and_delete_with_progress(page, env):  # noqa: F811
-    page.click(".tool-card[data-tool=dupes]")
+    open_tool(page, "dupes")
     page.wait_for_selector(".dup")
     assert page.locator(".dup-name").first.inner_text().endswith(".jpg")  # the file name is shown on its own
     page.locator(".dup", has_text="IMG_1001 copy.jpg").locator(".pick").check()
@@ -107,7 +107,7 @@ def test_duplicates_select_all_and_delete_with_progress(page, env):  # noqa: F81
 
 
 def test_marking_fine_in_the_viewer_drops_it_from_the_list(page):
-    page.click(".tool-card[data-tool=blurry]")
+    open_tool(page, "blurry")
     page.wait_for_selector(".blur-tile")
     page.select_option(".blur-bar select[aria-label='Photos per page']", "24")
     page.wait_for_function("document.querySelectorAll('.blur-tile').length === 24")
@@ -128,7 +128,7 @@ def test_marking_fine_in_the_viewer_drops_it_from_the_list(page):
 
 
 def test_viewer_similar_photos_and_rotate(page, env):  # noqa: F811
-    page.click(".tool-card[data-tool=blurry]")
+    open_tool(page, "blurry")
     page.wait_for_selector(".blur-tile")
     page.locator(".blur-img img").first.click()
     page.wait_for_selector(".viewer .similar-tile")
@@ -149,7 +149,7 @@ def test_viewer_similar_photos_and_rotate(page, env):  # noqa: F811
 
 def test_archive_from_duplicates_then_put_back_from_the_archive_tab(page, env):  # noqa: F811
     copy = os.path.join(env, "Copies", "IMG_1001 copy.jpg")
-    page.click(".tool-card[data-tool=dupes]")
+    open_tool(page, "dupes")
     page.wait_for_selector(".dup")
     page.locator(".dup", has_text="IMG_1001 copy.jpg").locator(".pick").check()
     page.click(".sticky-bar button.danger")
@@ -193,7 +193,7 @@ def test_working_strip_at_the_bottom(page):
     page.evaluate("""() => { const f = window.fetch; window.fetch = (u, o) => String(u).includes('/api/duplicates')
         ? new Promise((r) => setTimeout(r, 1500)).then(() => f(u, o)) : f(u, o); }""")
     before = page.locator("h2.manage-title").bounding_box()
-    page.click(".tool-card[data-tool=dupes]")
+    open_tool(page, "dupes")
     page.wait_for_selector("#workbar.on .wb-text:has-text('Looking for duplicates')")
     # along the bottom edge, once it has slid in
     page.wait_for_function("Math.abs(document.querySelector('#workbar').getBoundingClientRect().bottom - innerHeight) <= 1")
@@ -204,7 +204,7 @@ def test_working_strip_at_the_bottom(page):
 
 
 def test_swipe_review_keep_one_archive_rest_with_undo(page, env):  # noqa: F811
-    page.click(".tool-card[data-tool=dupes]")
+    open_tool(page, "dupes")
     page.wait_for_selector(".dup")
     assert page.locator(".rv-size input").count() == 1  # the picture size slider
     page.click("button.swipe-go")
@@ -235,7 +235,7 @@ def test_swipe_review_keep_one_archive_rest_with_undo(page, env):  # noqa: F811
 
 
 def test_swipe_review_blurry_one_at_a_time(page):
-    page.click(".tool-card[data-tool=blurry]")
+    open_tool(page, "blurry")
     page.wait_for_selector(".blur-tile")
     page.click("button.swipe-go")
     page.wait_for_selector(".sw-bg .sw-card")
@@ -267,7 +267,7 @@ def _keep_all(page):
 
 
 def test_photos_kept_in_swipe_review_leave_the_blurry_list(page):
-    page.click(".tool-card[data-tool=blurry]")
+    open_tool(page, "blurry")
     page.wait_for_selector(".blur-tile")
     before = page.locator(".blur-tile").count()
     assert _keep_all(page) == before
@@ -294,12 +294,14 @@ def test_copies_and_blurry_come_before_faces_which_can_run_meanwhile(page, monke
     page.wait_for_selector(".next-up .next-faces")
     assert "Duplicates" in page.inner_text(".next-up h3")
     assert "start here" in page.inner_text(".next-kicker").lower()
+    open_checklist(page)
     tools = page.locator(".step.tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
     assert tools[:3] == ["screenshots", "dupes", "blurry"] and "faces" not in tools
     steps = page.locator(".step").evaluate_all("cs => cs.map(c => c.dataset.tool || c.dataset.place || c.dataset.step)")
     assert steps[:4] == ["screenshots", "dupes", "blurry", "naming"] and steps.count("naming") == 1  # one People step, not two
     step = page.locator(".step[data-step=naming]")
     assert "People" in step.text_content() and "Faces aren't turned on yet" in step.text_content()
+    page.click(".box-page > .back")
     page.click(".next-faces")
     page.wait_for_selector(".manage-guide .guide-title:text-is('People')")
     page.wait_for_selector(".face-status button:text-is('Look for faces')")  # the People page starts it
@@ -307,6 +309,7 @@ def test_copies_and_blurry_come_before_faces_which_can_run_meanwhile(page, monke
     srv_mod.STATE.require_lib().meta_set("faces_enabled", "1")
     page.click(".manage-guide .back")
     page.wait_for_selector(".next-up:not(.counting) h3:has-text('Duplicates')")
+    open_checklist(page)
     assert page.locator(".step[data-tool=faces]").count() == 0 and page.locator(".step[data-step=naming]").count() == 1
     assert "Faces aren't turned on yet" not in page.locator(".step[data-step=naming]").text_content()
     assert not page.errors
@@ -318,7 +321,10 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     page.wait_for_selector(".next-up:not(.counting) .next-go")
     assert "Duplicates" in page.locator(".next-up h3").inner_text()
     assert page.locator(".next-up .next-progress").count() == 0  # what was done is on Manage > Progress (test_progress.py)
-    steps = page.locator(".tool-cards.steps .step").evaluate_all("cs => cs.map(c => c.dataset.tool || c.dataset.place || c.dataset.step)")
+    tip = page.locator(".next-up h3 .info-tip").get_attribute("data-tip")
+    assert "Exact copies:" in tip and "Nearly identical:" in tip and "Look-alikes:" in tip
+    open_checklist(page)
+    steps = page.locator(".steps .step").evaluate_all("cs => cs.map(c => c.dataset.tool || c.dataset.place || c.dataset.step)")
     assert steps == ["screenshots", "dupes", "blurry", "events", "review", "dates"]
     review = page.locator(".step[data-place=review]")  # AI tags were never used: nothing somebody finished
     assert "idle" in review.get_attribute("class") and "Nothing yet" in review.inner_text()
@@ -329,8 +335,7 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     assert len(tools) == len(set(tools))
     words = page.evaluate("dupesSummary({ dupes: 6, dupes_tiers: { exact: 1, same: 2, similar: 3 } })")
     assert words == "6 extra photos: 1 exact copy + 2 nearly identical + 3 look-alikes"
-    tip = page.locator(".next-up h3 .info-tip").get_attribute("data-tip")
-    assert "Exact copies:" in tip and "Nearly identical:" in tip and "Look-alikes:" in tip
+    page.click(".box-page > .back")
     page.click(".next-go")
     page.wait_for_selector(".manage-guide .guide-title:has-text('Duplicates')")
     assert "Step 2 of" in page.locator(".manage-guide .guide-pos").inner_text()
@@ -345,6 +350,7 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     page.click(".next-up button:has-text('Skip for now')")
     assert "Duplicates" in page.locator(".next-up h3").inner_text()
     # the Review page gets the guide bar too
+    open_checklist(page)
     page.click(".step[data-place=review]")
     page.wait_for_selector(".manage-guide .guide-left:has-text('Nothing yet')")
     assert page.locator(".crumb .back").count() == 1
@@ -377,7 +383,7 @@ def test_never_all_caught_up_while_photos_are_still_compared(page, monkeypatch):
     with srv_mod.STATE.require_lib().conn() as c:  # nothing else to do: only the copies aren't known yet
         c.execute("UPDATE photos SET blur_ok=1")
     page.wait_for_selector(".next-up .next-go")
-    page.evaluate("localStorage.clear(); PREF.set('stepsOpen', true); manageOf = null")  # a drive it never counted before
+    page.evaluate("localStorage.clear(); manageOf = null")  # a drive it never counted before
     go = _slow_compare(srv_mod, monkeypatch)
     try:
         page.evaluate("""() => { window.seen = []; new MutationObserver(() => window.seen.push(document.body.innerText))
@@ -386,11 +392,13 @@ def test_never_all_caught_up_while_photos_are_still_compared(page, monkeypatch):
         page.wait_for_selector(".cell, .home, main")
         page.evaluate("document.querySelector('#tabs button[data-tab=manage]').click()")
         page.wait_for_selector(".next-up.counting h3:has-text('Comparing your photos to find copies')")
-        page.wait_for_selector(".step.still[data-tool=dupes]")  # on the page the whole time, not hidden while it counts
         page.wait_for_selector(".next-left:has-text('of 140,000 photos'):has-text('left')", timeout=20000)  # and how long it takes
         page.wait_for_selector("#workbar.on .wb-text:has-text('Comparing your photos to find copies')")
         assert not page.evaluate("window.seen.some((t) => /all caught up|nothing waiting\\. time/i.test(t))")
         assert not page.evaluate("window.seen.some((t) => /(^|\\n)\\s*Loading…/.test(t))")
+        open_checklist(page)
+        page.wait_for_selector(".step.still[data-tool=dupes]")  # there the whole time, not hidden while it counts
+        page.click(".box-page > .back")
     finally:
         go.set()
     page.wait_for_selector(".next-up .next-go")
@@ -429,7 +437,9 @@ def test_a_check_that_fails_is_said_and_can_be_tried_again(page, monkeypatch):
     srv_mod._counts.clear()
     page.reload()
     page.wait_for_selector(".next-up.failed .next-again")
+    open_checklist(page)
     assert "Couldn't be checked" in page.inner_text(".step[data-tool=dupes]")
+    page.click(".box-page > .back")
 
     def slow(*a, **k):  # on a big library it takes longer than Manage waits for it
         time.sleep(srv_mod.MANAGE_WAIT + 2)
@@ -461,14 +471,14 @@ def test_duplicates_page_says_how_long_and_blurry_doesnt_wait(page, monkeypatch)
     page.wait_for_selector(".next-up .next-go")
     go = _slow_compare(srv_mod, monkeypatch)
     try:
-        page.click(".tool-card[data-tool=dupes]")
+        open_tool(page, "dupes")
         page.wait_for_selector(".cmp-panel .cmp-how:has-text('of 140,000 photos'):has-text('left')", timeout=20000)
         page.click(".manage-guide .back")
-        page.click(".tool-card[data-tool=blurry]")
+        open_tool(page, "blurry")
         page.wait_for_selector(".blur-tile")
         assert not go.is_set()
         page.click(".manage-guide .back")
-        page.click(".tool-card[data-tool=dupes]")
+        open_tool(page, "dupes")
         page.wait_for_selector(".cmp-panel")
     finally:
         go.set()
@@ -477,19 +487,19 @@ def test_duplicates_page_says_how_long_and_blurry_doesnt_wait(page, monkeypatch)
     assert not page.errors
 
 
-def test_checklist_starts_folded_and_stays_as_left(page):
-    page.wait_for_selector(".next-up .next-go")
-    page.evaluate("window.name = 'folded'; localStorage.removeItem('fp.stepsOpen')")
-    page.reload()
+def test_the_checklist_is_a_box_like_the_others(page):
     page.wait_for_selector(".next-up:not(.counting) .next-go")
-    assert not page.is_visible(".step[data-tool=dupes]")
-    assert "2 to do" in page.inner_text(".checklist .manage-count")
-    assert "3. Blurry" in page.inner_text(".next-then")  # what else waits is there without opening it
-    page.click(".checklist > summary > span >> nth=0")
-    page.wait_for_selector(".step[data-tool=dupes]")
-    page.wait_for_function("localStorage.getItem('fp.stepsOpen') === 'true'")  # saved a moment after it opens
-    page.reload()
-    page.wait_for_selector(".step[data-tool=dupes]")
+    assert page.locator(".box-cards .box-card").first.get_attribute("data-box") == "checklist"
+    page.wait_for_selector(".box-card[data-box=checklist]:has-text('2 to do')")
+    assert page.locator(".step").count() == 0 and "second copy of this drive" not in page.inner_text("main")
+    open_checklist(page)
+    assert "tool=box-checklist" in page.url
+    page.click(".step[data-tool=blurry]")
+    page.wait_for_selector(".blur-tile")
+    page.go_back()
+    page.wait_for_selector(".checklist .step[data-tool=dupes]")
+    page.click(".box-page > .back")
+    page.wait_for_selector(".next-up")
     assert not page.errors
 
 
@@ -499,19 +509,22 @@ def test_steps_keep_their_place_and_number_and_get_one_tick(page):
     look = """() => [...document.querySelectorAll('.steps .step')].map((c) => [c.dataset.tool || c.dataset.place || c.dataset.step,
         c.querySelector('.step-num').textContent, (c.innerText.match(/✓/g) || []).length])"""
     page.wait_for_selector(".next-up:not(.counting) .next-go")
+    open_checklist(page)
     before = page.evaluate(look)
+    page.click(".box-page > .back")
     assert [n for _, n, _ in before] == ["1", "2", "3", "4", "5", "6"] and not any(t for *_, t in before)
     assert "step 2 of 6" in page.inner_text(".next-kicker").lower()
     keys = page.evaluate("fetch('/api/duplicates?similar=1').then((r) => r.json()).then((d) => d.groups.map((g) => g.key))")
     srv_mod.dupes.keep_all(srv_mod.STATE.require_lib(), keys)
     page.reload()
-    page.wait_for_selector(".step.done[data-tool=dupes]")
     page.wait_for_selector(".next-up:not(.counting) h3:has-text('Blurry')")
+    assert "step 3 of 6" in page.inner_text(".next-kicker").lower()
+    open_checklist(page)
+    page.wait_for_selector(".step.done[data-tool=dupes]")
     after = page.evaluate(look)
     assert [k for k, *_ in after] == [k for k, *_ in before]
     assert [n for _, n, _ in after] == ["1", "✓", "3", "4", "5", "6"]
     assert [t for *_, t in after] == [0, 1, 0, 0, 0, 0]
-    assert "step 3 of 6" in page.inner_text(".next-kicker").lower()
     assert page.inner_text(".manage-count") == "1 done · 1 to do · 4 nothing yet"
     assert not page.errors
 

@@ -11,6 +11,7 @@ from PIL import Image
 from familyphotos import claude_tags, crop, datefix, drives, dupes
 from familyphotos.catalog import Library
 
+from .manage_boxes import open_tool
 from .test_app import env, scan  # noqa: F401  (fixture and helper)
 
 
@@ -276,7 +277,7 @@ def test_fix_date_accepts_month_and_year_then_undo_on_the_dates_page(page):
     page.wait_for_selector(".viewer h2:has-text('1998')")
     page.keyboard.press("Escape")
     page.goto(page.url0 + "#/manage")
-    page.click(".tool-card[data-tool=dates]")
+    open_tool(page, "dates")
     page.wait_for_selector(".fd-plan")
     assert page.locator(".fd-plan .fd-pic img").count() == 1
     assert "1998" in page.locator(".fd-after").first.inner_text()

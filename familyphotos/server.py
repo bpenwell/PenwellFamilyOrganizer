@@ -1234,7 +1234,7 @@ def reorganize_info() -> dict:
     return {"layouts": [{"key": k, **v} for k, v in reorganize.LAYOUTS.items()],
             "month_styles": [{"key": k, **v} for k, v in reorganize.MONTH_STYLES.items()],
             "options": {**reorganize.default_options(), **(saved or {})}, "first_time": not (saved or {}).get("applied"),
-            "waiting": reorganize.waiting(lib), "cant": reorganize.can_apply(lib), "runs": reorganize.runs(lib)[:10],
+            "waiting": reorganize.waiting(lib), "held": len(copycheck.waiting(lib)), "cant": reorganize.can_apply(lib), "runs": reorganize.runs(lib)[:10],
             "folders": folders[:200], "never_move": reorganize.never_move(lib), "busy": STATE.moving_files(),
             "job": STATE.reorganizing.status() if STATE.reorganizing else None}
 
@@ -1336,7 +1336,8 @@ def second_copy_info() -> dict:
     job = STATE.checking_copy
     if job and job.running():  # the list is being written, and both drives are busy
         return {"job": job.status()}
-    return {"targets": secondcheck.targets(lib), "last": secondcheck.last(lib), "job": job.status() if job else None, "busy": STATE.moving_files(scan=False)}
+    return {"targets": secondcheck.targets(lib), "last": secondcheck.last(lib), "job": job.status() if job else None, "busy": STATE.moving_files(scan=False),
+            "went_on": (copycheck.summary(lib) or {}).get("went_on", [])}
 
 
 def check_second_copy(body: dict) -> dict:
@@ -1614,7 +1615,7 @@ def _sort_waiting(lib: Library, paths: list[str], settling, quiet: bool = False)
 
     job = None
     paths, wait = copycheck.hold(lib, paths)
-    if wait:  # older photos stay where they are until somebody answered about a second copy (Manage says so)
+    if wait:  # older photos stay where they are until somebody answered about a second copy (Manage › Folders says so)
         filing.done(lib, sorted(set(wait) - filing.would_move(lib, wait)))
     plan = filing.sort_plan(lib, paths, quiet)
     until = time.time() + 600

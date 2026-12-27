@@ -11,7 +11,7 @@ from familyphotos import drives
 from familyphotos.catalog import Library
 
 from .test_app import env, scan  # noqa: F401  (fixture and helper)
-from .manage_boxes import open_tool
+from .manage_boxes import open_checklist, open_tool
 
 if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
     import playwright.sync_api as playwright
@@ -184,10 +184,12 @@ def test_top_bar_is_photos_and_manage_without_drives(page):
 
 def test_manage_puts_waiting_work_first(page):
     open_manage(page)
-    page.wait_for_selector(".tool-card[data-tool=dupes] .tool-status.todo")  # the sample drive has duplicates
+    page.wait_for_selector(".box-card[data-box=clean] .tool-status:has-text('extra photo')")  # the sample drive has duplicates
+    open_checklist(page)
     first = page.locator(".steps .step").first
     assert first.get_attribute("data-tool") == "screenshots"  # the quickest one, and it leaves fewer look-alikes
-    assert page.locator(".box-card").evaluate_all("cs => cs.map(c => c.dataset.box)") == ["import", "clean", "people", "share", "settings"]
+    page.click(".box-page > .back")
+    assert page.locator(".box-card").evaluate_all("cs => cs.map(c => c.dataset.box)") == ["checklist", "import", "clean", "people", "share", "settings"]
     assert "extra photo" in page.inner_text(".box-card[data-box=clean]")
     for place in ("events", "people", "archive", "vault"):
         open_tool(page, place)
@@ -216,7 +218,7 @@ def test_every_tool_is_in_one_box_and_opens(page, monkeypatch):
     monkeypatch.setenv("FAMILYPHOTOS_UPDATE_URL", "http://127.0.0.1:9/")
     open_manage(page)
     assert "#/manage" in page.url
-    page.wait_for_selector(".tool-card[data-tool=dupes] .tool-status.todo")
+    page.wait_for_selector(".box-card[data-box=clean] .tool-status:has-text('extra photo')")
     assert page.evaluate("strays()") == []
     tools = page.evaluate("TOOLS.filter((t) => !t.available || t.available()).map((t) => t.key)")
     boxed = page.evaluate("BOXES.flatMap((b) => boxItems(b)).filter((i) => !i.id).map((i) => i.tool || i.place)")
@@ -253,7 +255,7 @@ def test_import_asks_what_to_bring_in(page):
 
 def test_manage_tool_survives_reload_and_back(page):
     open_manage(page)
-    page.click(".tool-card[data-tool=dupes]")
+    open_tool(page, "dupes")
     page.wait_for_selector("h2:has-text('Duplicates')")
     page.reload()
     page.wait_for_selector("h2:has-text('Duplicates')")
