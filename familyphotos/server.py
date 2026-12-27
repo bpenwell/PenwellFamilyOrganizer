@@ -2127,6 +2127,8 @@ def photo_detail(pid: int) -> dict:
     vague = metadata.vague_folder((out["origin"] or {}).get("orig_folder") or r["folder"] or "") if r["date_source"] == "folder" else None
     out["date_said"] = {"when": vague[0], "folder": vague[1]} if vague else None
     out["faces"] = faces.photo_faces(lib, pid)
+    out["pets"] = pets.photo_pets(lib, pid)
+    out["pet_names"] = pets.names(lib) if out["pets"] else []
     return out
 
 

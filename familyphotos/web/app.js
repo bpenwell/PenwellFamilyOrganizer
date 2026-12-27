@@ -2565,6 +2565,7 @@ async function renderViewer(quick) {
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Exact copies'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null);
   if (it.kind === 'photo' && org && !d.archived && d.status !== 'damaged') addRotate(v, it, media, d);
   if (typeof viewerFaces === 'function' && it.kind === 'photo') viewerFaces(it, d, info, media, typing);
+  if (typeof viewerPets === 'function' && it.kind === 'photo') viewerPets(it, d, info, media, typing);
   add(info, slower);
   if (backTo) backTo();
   if (typing) faceTypingOn(info, typing);
