@@ -1,4 +1,6 @@
 """Somebody nobody needs to name: no name, no count, no question, here or in other photos, and easy to bring back."""
+import re
+
 import numpy as np
 import pytest
 
@@ -99,9 +101,11 @@ def test_a_library_from_before_strangers_opens(lib):  # noqa: F811
     from familyphotos.catalog import Library
 
     c = lib.conn()
+    old = re.sub(r"(background INTEGER NOT NULL DEFAULT 0),(.*)\n.*familiar.*", r"\1 \2", faces.SCHEMA)
+    c.execute("DROP TABLE faces")
+    c.executescript(old)
+    assert "familiar" not in {r[1] for r in c.execute("PRAGMA table_info(faces)")}
     fid = _add(lib, 0, BIG, _like(1, 0))
-    c.execute("ALTER TABLE faces DROP COLUMN familiar")
-    c.commit()
     lib.close()
     again = Library(lib.drive_root, lib.lib_dir)
     assert faces.set_stranger(again, [fid])["strangers"] == 1
