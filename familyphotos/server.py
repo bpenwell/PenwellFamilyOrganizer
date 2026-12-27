@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, always, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
                metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
-from . import foldertree
+from . import foldertree, progress
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
 
@@ -292,6 +292,8 @@ def _open_library(d: dict, probe=None) -> dict:
             archive.finish_moves(STATE.lib)  # ... or of archiving: the photo is found where it went
             crop.finish_changes(STATE.lib)  # ... or of a crop or a turn
             snapshots.tidy(STATE.lib)
+            if not STATE.lib.meta_get("scan_unfinished"):  # a drive from before Progress: its start is worked out once
+                progress.begin(STATE.lib, about=True)
         except (OSError, sqlite3.Error):
             pass
         if STATE.warmer:
@@ -1175,6 +1177,11 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
     except Exception:
         out["organize"] = None
     # the guided steps on the Manage page: faces still to name and events Claude wants checked
+    try:
+        out["worked"], out["enough"] = _cached(lib, "progress", "worked", lambda: progress.worked(lib)), progress.enough(lib)
+    except Exception as e:  # noqa: BLE001
+        out["worked"], out["enough"] = False, {}
+        diag.record("Counting what was done", e)
     try:
         c = lib.conn()
         r = c.execute(
@@ -2338,6 +2345,7 @@ class AfterPhotos:
         try:
             if not self._wait(self._more_coming):
                 return
+            progress.arrived(lib)  # how it all began, and what every import brought
             self.at = "dupes"
             if not self._wait(lambda: self._filling(STATE.looks)):
                 return
@@ -2354,6 +2362,7 @@ class AfterPhotos:
             self.at = "blurry"
             if not self._wait(lambda: self._filling(STATE.sharp)):
                 return
+            progress.note(lib, copies=_counts.get(lib.db_path, {}).get("dupes"), blurry=blur.count(lib))
             self.at = "faces"
             if self._wait(self._more_coming) and _faces_wanted(lib):
                 start_faces()
@@ -3329,6 +3338,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(lucky.day(lib, flat) if path == "/api/lucky/day" else lucky.pick(lib, flat))
             except ValueError as e:
                 raise ApiError(400, str(e))
+        if path == "/api/progress":  # Manage › Progress (progress.py)
+            lib = STATE.require_lib()
+            return self._json({**_cached(lib, "progress", "page", lambda: progress.page(lib)), "enough": progress.enough(lib)})
         if path in ("/api/growing", "/api/growing/age", "/api/growing/people"):  # Growing up (growing.py)
             from . import growing
 
@@ -3626,6 +3638,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(crop.undo(lib, int(body.get("id") or 0)))
             except crop.CantCrop as e:
                 raise ApiError(409, str(e))
+        if path == "/api/progress/enough":  # "That's enough" for a step, or open it again
+            try:
+                return self._json({"enough": progress.set_enough(STATE.require_lib(), str(body.get("step")), body.get("on") is not False, int(body.get("left") or 0))})
+            except (TypeError, ValueError):
+                raise ApiError(400, "Unknown step.")
         if path == "/api/blurry/ok":
             lib = STATE.require_lib()
             ids = [int(i) for i in body.get("ids") or []]
@@ -4321,7 +4338,7 @@ class _bump_after:
 # the answers that take seconds on a big library (duplicates and blurry photos read every photo). While a
 # background job commits after every photo, every commit made them stale, so the Manage tab worked them out
 # again on each visit for hours. Then the last answer is kept a little while, unless the family changed something.
-SLOW_KINDS = {"dupes": 30.0, "blurry": 30.0, "thumbs": 30.0}
+SLOW_KINDS = {"progress": 5.0, "dupes": 30.0, "blurry": 30.0, "thumbs": 30.0}
 _slow_last: dict = {}
 USER_CHANGES = [0]  # bumped after every POST: the family's own change always shows at once
 LAST_CHANGE = [-1e9]  # when the last one was: names given quickly are sent one after the other (`saveInTurn`), and an update

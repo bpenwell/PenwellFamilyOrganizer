@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.71.0 — 2026-12-27
+
+You can now see how far you've come with your photos, and who you can find by name.
+
+- On Manage, press "See your progress". The work you did before this update counts too.
+- Had enough of a step? Press "That's enough" on the Progress page. New photos won't undo it.
+
 ## 2.70.1 — 2026-12-27
 
 Fixed: gray empty squares on the import page while your phone sent photos that were already on your drive.
