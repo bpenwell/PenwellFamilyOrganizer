@@ -116,8 +116,9 @@ def test_drive_back_under_another_letter_is_opened_again(lib, env, tmp_path, mon
         # unplugged: a clear message instead of file errors. (Windows can't move a folder with the catalog open,
         # so the drive comes back as a copy at another place and the old place stops looking like our library.)
         moved = str(tmp_path / "other-letter")
-        # the preview cache's side files come and go as the app's threads open and close it
-        shutil.copytree(env, moved, ignore=shutil.ignore_patterns("tiles.sqlite-*"))
+        # the preview cache's side files come and go as the app's threads open and close it, and Windows doesn't let anyone read
+        # the catalog's -shm while one of them holds a lock in it (SQLite makes a new one from the -wal)
+        shutil.copytree(env, moved, ignore=shutil.ignore_patterns("tiles.sqlite-*", "*.sqlite-shm"))
         marker = os.path.join(env, drives.LIB_DIR, drives.MARKER)
         os.replace(marker, marker + ".gone")
         st, body, _ = call(url, "/api/manage")
