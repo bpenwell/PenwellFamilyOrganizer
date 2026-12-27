@@ -72,7 +72,8 @@ def test_a_wrong_code_or_email_uses_nothing_up(app):
     give(app)
     code = code_from(app)
     for bad in ("", "nope", None, 5, "A" * 12, code[:-1]):
-        assert open_gift(app, bad)[0] == 404
+        st, d = open_gift(app, bad)
+        assert st == 409 and "We don't know that code" in d["error"]   # a 404 would lose its words on the live site
     assert open_gift(app, code, "jo@gmial.com")[0] == 400
     assert call(app, "POST", "/api/gift", {"code": code})[1]["state"] == "ready"
 
@@ -157,7 +158,7 @@ def test_stripe_says_what_a_gift_buyer_gets():
 def test_codes_can_be_guessed_at_only_so_often(app):
     head = {"x-viewer-ip": "9.9.9.9"}
     codes = [call(app, "POST", "/api/gift", {"code": "A" * 12}, headers=head)[0] for _ in range(31)]
-    assert codes[0] == 404 and codes[-1] == 429
+    assert codes[0] == 409 and codes[-1] == 429
 
 
 def test_the_pages_say_what_a_gift_needs_and_when_the_30_days_start():
