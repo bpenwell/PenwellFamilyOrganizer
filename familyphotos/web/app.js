@@ -35,7 +35,7 @@ const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Lo
   [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
   [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
   [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Counting what there is to tidy'],
-  [/^\/api\/videos/, 'Loading videos'], [/^\/api\/archive/, 'Opening the Archive'], [/^\/api\/places/, 'Loading places'], [/^\/api\/(growing|lucky|onthisday)/, 'Picking photos'],
+  [/^\/api\/videos/, 'Loading videos'], [/^\/api\/archive/, 'Opening the Archive'], [/^\/api\/places/, 'Loading places'], [/^\/api\/progress/, 'Counting what was done'], [/^\/api\/(growing|lucky|onthisday)/, 'Picking photos'],
   [/^\/api\/(folders|labels|reorganize)/, 'Reading the folders'], [/^\/api\/clone/, 'Measuring your library'], [/^\/api\/drives/, 'Looking for drives'], [/^\/api\/date/, 'Looking up dates'],
   [/^\/api\/transcript/, 'Loading what was said'], [/^\/api\/(licence|ai)/, 'Checking your settings'], [/^\/api\/(diagnostics|notices|changelog|plans)/, 'Opening the list'], [/^\/api\/second-copy/, 'Looking at your second copy']];
 const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job|phones|phones\/preview|phones\/job|phones\/shown|phones\/wifi|second-copy)(\?|$)/; // polling: never flashes the strip
@@ -3478,6 +3478,8 @@ const TOOLS = [
   ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, and how much room they take.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
   ['more', 'carry', '⛁', 'App on drive', 'Put Hand-Down Drive on the drive, so it opens on another computer too.',
     () => '', plain(carryPanel)],
+  ['more', 'progress', '★', 'Progress', 'What was done on this drive so far, and who you can find now.',
+    () => '', panelOf('progressPanel'), () => typeof window.progressPanel === 'function'],
   ['more', 'help', '?', 'Help', 'Answers, keyboard shortcuts and how to reach us.', () => '', panelOf('helpPanel'),
     () => typeof window.helpPanel === 'function'],
   ['more', 'desktop', '▣', 'Desktop icon', 'Open Hand-Down Drive from an icon, without looking for the file.',
