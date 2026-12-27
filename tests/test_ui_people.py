@@ -477,3 +477,34 @@ def test_asked_before_looking_for_faces_and_all_of_it_can_be_deleted(page, monke
     assert not faces.has_data(lib) and page.locator("button.face-delete-all").count() == 0
     page.wait_for_selector("tr[data-person='Alex']")  # named by hand: still on the photo
     assert not page.errors
+
+
+def test_a_name_under_family_and_friends_can_be_read(page):
+    """The name has a line of its own, however long the names are; Enter still saves."""
+    from familyphotos import server as srv_mod
+
+    lib = srv_mod.STATE.lib
+    run_faces(lib)
+    who = "Alexandra Montgomery-Featherstone"
+    faces.name_faces(lib, [face_ids(lib, LAKE2, 0)], who)
+    _people_page(page)
+    page.locator(f"tr[data-person='{who}'] button:has-text('Details')").click()
+    m = page.locator(".modal:has(.person-details)")
+    m.locator("button:has-text('+ Add someone')").click()
+    m.locator("button:has-text('+ Add someone')").click()
+    row, name = m.locator(".link-row").first, m.locator(".link-row input").first
+    name.fill("Samantha Johnson")
+    row.locator("select").select_option("sibling")
+    for width in (1280, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        whole, n, kind = (x.bounding_box() for x in (row, name, row.locator("select")))
+        assert n["width"] > whole["width"] * .85
+        assert name.evaluate("(e) => e.scrollWidth <= e.clientWidth")
+        assert kind["y"] >= n["y"] + n["height"] and kind["width"] > 120
+        assert abs(kind["x"] + kind["width"] - n["x"] - n["width"]) < 1  # both boxes end at the same place
+        assert m.evaluate("(e) => e.scrollWidth <= e.clientWidth")
+    m.locator(".link-row button").nth(1).click()
+    assert m.locator(".link-row").count() == 1
+    name.press("Enter")
+    _toast(page, f"Saved {who}")
+    assert not page.errors

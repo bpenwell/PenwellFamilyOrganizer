@@ -4,7 +4,9 @@ The face finder (faces.py) was made for people: it catches a dog's face only by 
 downloaded once when somebody first asks for it:
 
 1. **Find.** A very quick look (NanoDet, about 10 ms) at each photo's 512 px preview throws out the photos without a pet. The rest get a
-   careful look (YOLOX), which says where the dog or cat is. Only photos with a pet are opened whole.
+   careful look (YOLOX), which says where the dog or cat is. Only photos with a pet are opened whole, to look at that spot twice more
+   from closer up (`Engine._sure`): somebody's hair, a face in the crowd or an ultrasound picture looks like a pet only from afar.
+   A photo that may have a pet but shows none is looked at lying on its side and upside down too.
 2. **Describe.** The pet, cut out of the photo, becomes a list of 512 numbers (`Engine.describe`); the same animal gives similar numbers.
 3. **Group and name.** As with faces: look-alikes form groups, the family names a group, and the other pets are compared
    with the named ones. Close matches get the name (``Pets/<name>``, ``photo_tags.source = 'pet'``), near misses become guesses to check.
@@ -33,6 +35,11 @@ np, cv2 = faces.np, faces.cv2
 # --------------------------------------------------------------------------- tuning (measured: docs/pets.md)
 GATE_SCORE = 0.20           # the quick look: under this there is no pet, and the careful look is skipped
 MIN_SCORE = 0.50            # the careful look
+ZOOMS = (1.5, 2.5)          # then the spot alone, cut out this many times as big as the pet...
+SURE = 0.65                 # ...and the three looks together have to be this sure (the average), and see no person there instead
+TURNED_SURE = 0.80          # stricter in a photo that was turned: three more chances to be wrong
+TURNED_GATE = 0.35          # and turned only when the quick look sees about as much of a pet that way up
+LOOK = 2                    # which way of looking a photo had; raise it and every photo is looked at again
 MIN_SIDE = 0.06             # a pet smaller than this share of the photo's longest side can't be told from another
 GROUP_SIM = 0.50            # two pets this alike go in the same group (cosine similarity)
 AUTO_SIM = 0.50             # named by the app when this alike a pet's named pictures...
@@ -42,6 +49,7 @@ MAX_REFS = 200              # named pictures compared per pet
 SAMPLE = 12
 PAGE = 200
 SPECIES = {15: "cat", 16: "dog"}  # their numbers among the 80 things the finders know (COCO)
+PERSON = 0
 
 _ZOO = "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/"
 MODELS = {
@@ -71,7 +79,8 @@ CREATE TABLE IF NOT EXISTS pets (
     rejected TEXT,                      -- names the family said it is not, one per line
     solo INTEGER NOT NULL DEFAULT 0,    -- taken out of a group by hand
     status TEXT NOT NULL DEFAULT 'ok',  -- ok | ignored (not a pet, or not one of theirs)
-    updated_at TEXT
+    updated_at TEXT,
+    turns INTEGER NOT NULL DEFAULT 0    -- quarter turns clockwise that put this pet the right way up (the box is in the photo as it is)
 );
 CREATE INDEX IF NOT EXISTS ix_pets_photo ON pets(photo_id);
 CREATE INDEX IF NOT EXISTS ix_pets_cluster ON pets(cluster_id);
@@ -80,7 +89,8 @@ CREATE TABLE IF NOT EXISTS pet_scans (
     photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
     quick_hash TEXT,
     pets INTEGER,
-    scanned_at TEXT
+    scanned_at TEXT,
+    look INTEGER NOT NULL DEFAULT 1     -- the LOOK it had
 );
 """
 UNNAMED = "(x.name IS NULL OR x.source='suggested')"
@@ -94,6 +104,11 @@ _changes = threading.RLock()  # naming, matching and grouping, one at a time
 
 def ensure_schema(c) -> None:
     c.executescript(SCHEMA)
+    if "turns" not in {r[1] for r in c.execute("PRAGMA table_info(pets)")}:
+        c.execute("ALTER TABLE pets ADD COLUMN turns INTEGER NOT NULL DEFAULT 0")
+    if "look" not in {r[1] for r in c.execute("PRAGMA table_info(pet_scans)")}:
+        c.execute("ALTER TABLE pet_scans ADD COLUMN look INTEGER NOT NULL DEFAULT 1")
+    c.commit()
 
 
 # --------------------------------------------------------------------------- models
@@ -138,10 +153,10 @@ def download_models(progress=None, stop=None) -> bool:
 
 # --------------------------------------------------------------------------- engine
 class Pet:
-    __slots__ = ("box", "score", "species", "embedding", "crop")
+    __slots__ = ("box", "score", "species", "embedding", "crop", "turns")
 
-    def __init__(self, box, score, species, embedding=None, crop=b""):
-        self.box, self.score, self.species, self.embedding, self.crop = box, score, species, embedding, crop
+    def __init__(self, box, score, species, embedding=None, crop=b"", turns=0):
+        self.box, self.score, self.species, self.embedding, self.crop, self.turns = box, score, species, embedding, crop, turns
 
 
 def _square(img: "np.ndarray", side: int, fill: int) -> tuple["np.ndarray", float]:
@@ -180,29 +195,59 @@ class Engine:
         self.gate_net.setInput(x.astype(np.float32).transpose(2, 0, 1)[None])
         return max(float(o[..., min(SPECIES):max(SPECIES) + 1].max()) for o in self.gate_net.forward(self.gate_out) if o.shape[-1] == 80)
 
-    def find(self, rgb: "np.ndarray") -> list[Pet]:
-        """The careful look: where the cats and dogs are."""
+    def _see(self, rgb: "np.ndarray", floor: float) -> list[tuple]:
+        """The careful look: (what, score, box) for every person, cat and dog, the box as fractions of the picture."""
         sq, s = _square(rgb, self.FIND, 114)
         self.find_net.setInput(sq.astype(np.float32).transpose(2, 0, 1)[None])
         d = self.find_net.forward()[0]
-        both = d[:, 4:5] * d[:, [5 + k for k in SPECIES]]
-        score = both.max(axis=1)
-        keep = np.flatnonzero(score >= MIN_SCORE)
-        if not len(keep):
-            return []
-        d, both, score = d[keep], both[keep], score[keep]
-        mid = (d[:, :2] + self.grid[keep]) * self.stride[keep]
-        size = np.exp(d[:, 2:4]) * self.stride[keep]
         H, W = rgb.shape[:2]
-        lo = np.clip((mid - size / 2) / s, 0, (W, H))
-        hi = np.clip((mid + size / 2) / s, 0, (W, H))
-        boxes = np.concatenate([lo, hi - lo], axis=1)
         out = []
-        for i in np.asarray(cv2.dnn.NMSBoxes(boxes.tolist(), score.tolist(), MIN_SCORE, 0.5)).reshape(-1):  # a dog that also looks like a cat is one pet
-            x, y, w, h = (float(v) for v in boxes[i])
-            if max(w, h) >= MIN_SIDE * max(W, H) and min(w, h) > 0:
-                out.append(Pet((x / W, y / H, w / W, h / H), float(score[i]), list(SPECIES.values())[int(both[i].argmax())]))
+        for kinds in ([PERSON], list(SPECIES)):  # a dog that also looks like a cat is one pet
+            each = d[:, 4:5] * d[:, [5 + k for k in kinds]]
+            score = each.max(axis=1)
+            keep = np.flatnonzero(score >= floor)
+            if not len(keep):
+                continue
+            mid = (d[keep, :2] + self.grid[keep]) * self.stride[keep]
+            size = np.exp(d[keep, 2:4]) * self.stride[keep]
+            lo = np.clip((mid - size / 2) / s, 0, (W, H))
+            hi = np.clip((mid + size / 2) / s, 0, (W, H))
+            boxes = np.concatenate([lo, hi - lo], axis=1)
+            for i in np.asarray(cv2.dnn.NMSBoxes(boxes.tolist(), score[keep].tolist(), floor, 0.5)).reshape(-1):
+                x, y, w, h = (float(v) for v in boxes[i])
+                if min(w, h) > 0:
+                    out.append((kinds[int(each[keep[i]].argmax())], float(score[keep[i]]), (x / W, y / H, w / W, h / H)))
         return out
+
+    def find(self, rgb: "np.ndarray") -> list[Pet]:
+        """Where there may be cats and dogs."""
+        H, W = rgb.shape[:2]
+        return [Pet(box, score, SPECIES[k]) for k, score, box in self._see(rgb, MIN_SCORE)
+                if k in SPECIES and max(box[2] * W, box[3] * H) >= MIN_SIDE * max(W, H)]
+
+    def _spot(self, big: "np.ndarray", box) -> tuple[list[float], float]:
+        """That spot of the whole photo from closer up: how sure it is of a pet there each time, and of a person at most."""
+        H, W = big.shape[:2]
+        x, y, w, h = box[0] * W, box[1] * H, box[2] * W, box[3] * H
+        pet, person = [], 0.0
+        for zoom in ZOOMS:
+            half = max(w, h) * zoom / 2
+            x0, y0 = max(0, int(x + w / 2 - half)), max(0, int(y + h / 2 - half))
+            part = big[y0:max(y0 + 1, min(H, int(y + h / 2 + half))), x0:max(x0 + 1, min(W, int(x + w / 2 + half)))]
+            ph, pw = part.shape[:2]
+            here = ((x - x0) / pw, (y - y0) / ph, w / pw, h / ph)
+            seen = [(k, s, faces._overlap(b, here)) for k, s, b in self._see(part, 0.15)]
+            pet.append(max((s for k, s, o in seen if k in SPECIES and o > 0.4), default=0.0))
+            person = max([person] + [s for k, s, o in seen if k == PERSON and o > 0.5])
+        return pet, person
+
+    def _sure(self, big: "np.ndarray", p: Pet, turns: int = 0, as_is: "np.ndarray | None" = None) -> float:
+        """How sure it is of this pet after the closer looks; 0 when it's more of a person. `big` is the whole photo, turned by `turns`,
+        `as_is` the photo before that: people lying on their side look like dogs, so in a turned photo both have to say it's no person."""
+        pet, person = self._spot(big, p.box)
+        if turns and max(pet) > person:
+            person = self._spot(as_is, faces.turn_box(p.box, -turns))[1]
+        return (p.score + sum(pet)) / (1 + len(pet)) if max(pet) > person else 0.0
 
     def describe(self, crops: list["np.ndarray"]) -> "np.ndarray":
         """One row of numbers for each cut-out pet, unit length."""
@@ -213,21 +258,36 @@ class Engine:
         return v / np.linalg.norm(v, axis=1, keepdims=True)
 
     def analyze(self, small: Image.Image, whole, hint: str = "") -> list[Pet]:
-        """The pets in a photo. `whole()` opens it at a good size, asked for only when there is a pet to cut out."""
-        rgb = np.asarray(small.convert("RGB"))
-        if self.gate(rgb) < GATE_SCORE:
+        """The pets in a photo. `whole()` opens it at a good size, asked for only when there may be a pet in it."""
+        small = small.convert("RGB")
+        first = self.gate(np.asarray(small))
+        if first < GATE_SCORE:
             return []
-        found = self.find(rgb)
-        if not found:
-            return []
-        img = whole() or small
+        img = None
+        for turns in (0, 1, 3, 2):  # lying on its side a pet is missed more often than upright, upside down even more
+            view = np.asarray(faces.turn_image(small, turns))
+            if turns and self.gate(view) < max(TURNED_GATE, first - 0.05):
+                continue
+            maybe = self.find(view)
+            if not maybe:
+                continue
+            img = img or (whole() or small).convert("RGB")
+            up = faces.turn_image(img, turns)
+            big, as_is = np.asarray(up), np.asarray(img)
+            found = [p for p in maybe if self._sure(big, p, turns, as_is) >= (TURNED_SURE if turns else SURE)]
+            if found:
+                return self._cut_out(up, big, found, turns)
+        return []
+
+    def _cut_out(self, img: Image.Image, big: "np.ndarray", found: list[Pet], turns: int) -> list[Pet]:
+        """The small picture and the numbers of each pet, taken the right way up; the box goes back to the photo as it is."""
         W, H = img.size
-        big = np.asarray(img.convert("RGB"))
         cut = []
         for p in found:
             x, y, w, h = p.box
             cut.append(big[int(y * H):max(int(y * H) + 1, round((y + h) * H)), int(x * W):max(int(x * W) + 1, round((x + w) * W))])
             p.crop = faces.crop_jpeg(img, x * W, y * H, w * W / 1.4, h * H / 1.4)  # a pet's box is the whole animal: less room around it
+            p.box, p.turns = faces.turn_box(p.box, -turns), turns
         for p, v in zip(found, self.describe(cut)):
             p.embedding = v
         return found
@@ -399,7 +459,7 @@ class _Ctl(jobs.Job):
 
 
 TODO = (" FROM photos p LEFT JOIN pet_scans s ON s.photo_id=p.id WHERE p.status='ok' AND p.thumb IS NOT NULL AND p.kind IN ('photo','video')"
-        " AND (s.photo_id IS NULL OR COALESCE(s.quick_hash,'')!=COALESCE(p.quick_hash,''))")
+        f" AND (s.photo_id IS NULL OR s.look<{LOOK} OR COALESCE(s.quick_hash,'')!=COALESCE(p.quick_hash,''))")
 
 
 def to_check(lib: Library) -> int:
@@ -466,15 +526,15 @@ class PetJob:
             self.message = self.ctl.note = ""
         self.state = "finding"
         if self.redo_all:
-            c.execute("DELETE FROM pet_scans")
+            c.execute("UPDATE pet_scans SET look=-ABS(look)")
             c.commit()
         if not self.ctl.checkpoint():
             return self._stopped()
         engine = (self.engine_factory or Engine)()
         tried: set[int] = set()
         while True:  # photos that came in meanwhile are looked at too
-            todo = [r for r in c.execute("SELECT p.id, p.path, p.kind, p.thumb, p.quick_hash, s.photo_id AS before" + TODO
-                                         + " ORDER BY p.taken_at DESC").fetchall() if r["id"] not in tried]
+            todo = [r for r in c.execute("SELECT p.id, p.path, p.kind, p.thumb, p.view_turns, p.quick_hash, s.look, s.quick_hash AS was"
+                                         + TODO + " ORDER BY COALESCE(s.pets,0)>0 DESC, p.taken_at DESC").fetchall() if r["id"] not in tried]
             if not todo:
                 break
             tried |= {r["id"] for r in todo}
@@ -503,8 +563,7 @@ class PetJob:
         if not self.ctl.wait_while_paused():
             return r, None
         try:
-            with Image.open(os.path.join(self.lib.lib_dir, *r["thumb"].split("/"))) as im:
-                return r, im.convert("RGB")
+            return r, faces._preview(self.lib, r)
         except Exception:  # noqa: BLE001 - no preview: looked at when it has one again
             return r, None
 
@@ -515,20 +574,25 @@ class PetJob:
             diag.record("Looking for pets in one photo", e)
             found = []
         try:
-            old = []
-            if r["before"] is not None:  # the file changed, or it's looked at again: names stay with the pet in the same spot
-                old = c.execute("SELECT * FROM pets WHERE photo_id=?", (r["id"],)).fetchall()
-                c.execute("DELETE FROM pets WHERE photo_id=?", (r["id"],))
-            for p in found:
-                was = faces._same_spot(old, p.box)
+            old = c.execute("SELECT * FROM pets WHERE photo_id=?", (r["id"],)).fetchall()
+            if abs(r["look"] or 0) == 1 and r["view_turns"]:  # the first way of looking kept the place in the photo as it was turned for viewing
+                old = [{**dict(o), **dict(zip("xywh", faces.turn_box((o["x"], o["y"], o["w"], o["h"]), -r["view_turns"])))} for o in old]
+            # the file changed, or it's looked at again: names stay with the pet in the same spot
+            pairs = [(p, faces._same_spot(old, p.box) or faces._same_turned(old, p)) for p in found]
+            again = {was["id"] for _, was in pairs if was}
+            # what somebody said of a pet in this very file is true, also when it isn't found this time
+            keep = [o for o in old if o["id"] not in again and r["was"] == r["quick_hash"] and (o["source"] == "user" or o["status"] == "ignored")]
+            c.executemany("DELETE FROM pets WHERE id=?", [(o["id"],) for o in old if o not in keep])
+            c.executemany("UPDATE pets SET x=?, y=?, w=?, h=? WHERE id=?", [(o["x"], o["y"], o["w"], o["h"], o["id"]) for o in keep])
+            for p, was in pairs:
                 mine = was is not None and was["source"] == "user"
-                c.execute("INSERT INTO pets(photo_id, x, y, w, h, score, species, embedding, crop, name, source, rejected, solo, status, updated_at)"
-                          " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                c.execute("INSERT INTO pets(photo_id, x, y, w, h, score, species, embedding, crop, name, source, rejected, solo, status, updated_at, turns)"
+                          " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                           (r["id"], *p.box, p.score, p.species, p.embedding.astype(np.float32).tobytes(), p.crop,
                            was["name"] if mine else None, "user" if mine else None, was["rejected"] if was else None,
-                           was["solo"] if was else 0, was["status"] if was else "ok", now()))
-            c.execute("INSERT OR REPLACE INTO pet_scans(photo_id, quick_hash, pets, scanned_at) VALUES (?,?,?,?)",
-                      (r["id"], r["quick_hash"], len(found), now()))
+                           was["solo"] if was else 0, was["status"] if was else "ok", now(), p.turns))
+            c.execute("INSERT OR REPLACE INTO pet_scans(photo_id, quick_hash, pets, scanned_at, look) VALUES (?,?,?,?,?)",
+                      (r["id"], r["quick_hash"], len(found), now(), LOOK))
             c.commit()  # after every photo: the family's own changes never wait for this
             self.found += len(found)
         except sqlite3.IntegrityError:  # deleted or hidden while it was being looked at
@@ -676,15 +740,31 @@ def _row(r) -> dict:
 
 
 def read_crop(lib: Library, pet_id: int) -> bytes | None:
-    r = lib.conn().execute("SELECT x.crop, x.x, x.y, x.w, x.h, p.thumb" + FROM + " WHERE x.id=?", (pet_id,)).fetchone()
+    r = lib.conn().execute("SELECT x.crop, x.x, x.y, x.w, x.h, x.turns, p.thumb, p.view_turns" + FROM + " WHERE x.id=?", (pet_id,)).fetchone()
     if not r or r["crop"] or not r["thumb"]:
         return r["crop"] if r else None
     try:  # left out with its folder and back again: cut out of the preview
-        with Image.open(os.path.join(lib.lib_dir, *r["thumb"].split("/"))) as im:
-            W, H = im.size
-            return faces.crop_jpeg(im.convert("RGB"), r["x"] * W, r["y"] * H, r["w"] * W / 1.4, r["h"] * H / 1.4)
+        im = faces.turn_image(faces._preview(lib, r), r["turns"])
+        W, H = im.size
+        x, y, w, h = faces.turn_box((r["x"], r["y"], r["w"], r["h"]), r["turns"])
+        return faces.crop_jpeg(im, x * W, y * H, w * W / 1.4, h * H / 1.4)
     except Exception:  # noqa: BLE001
         return None
+
+
+def names(lib: Library) -> list[str]:
+    return [r[0] for r in lib.conn().execute("SELECT DISTINCT name FROM pets WHERE source='user' AND status='ok' ORDER BY name COLLATE NOCASE")]
+
+
+def photo_pets(lib: Library, photo_id: int) -> list[dict]:
+    """The pets in a photo from left to right, with their places in it the way it is shown."""
+    out = []
+    for r in lib.conn().execute("SELECT x.id, x.x, x.y, x.w, x.h, x.species, x.name, x.source, p.view_turns" + FROM
+                                + " WHERE x.photo_id=? AND x.status='ok'", (photo_id,)):
+        p = dict(r)
+        p["x"], p["y"], p["w"], p["h"] = faces.turn_box((r["x"], r["y"], r["w"], r["h"]), p.pop("view_turns") or 0)
+        out.append(p)
+    return sorted(out, key=lambda p: p["x"])
 
 
 def summary(lib: Library) -> dict:

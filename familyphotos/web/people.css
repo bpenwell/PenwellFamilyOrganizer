@@ -78,8 +78,12 @@
 .viewer.picking .nav { visibility: hidden; }
 
 .person-details textarea { width: 100%; }
-.link-row { gap: 6px; margin: 4px 0; flex-wrap: nowrap; }
-.link-row input { flex: 1; min-width: 0; }
+/* The name has a line of its own, so all of it can be read; under it "is Sam's" and what they are */
+.link-row { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr) auto; gap: 6px 8px; align-items: center; margin: 6px 0 14px; }
+.link-row input { grid-column: 1 / 3; min-width: 0; }
+.link-row span { grid-column: 1; min-width: 0; overflow-wrap: anywhere; }
+.link-row select { grid-column: 2; min-width: 0; }
+.link-row button { grid-area: 1 / 3; }
 
 .people-map { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; margin-top: 8px; }
 .map-svg { width: 100%; height: auto; display: block; touch-action: none; }
@@ -107,4 +111,5 @@
 .pet-actions { margin-top: 10px; }
 .pet-actions input { flex: 1; min-width: 160px; }
 .face.pet { border-radius: 14px; }
+.vpet img { border-radius: 10px; }
 .face.pet .src { position: absolute; top: 4px; right: 4px; font-size: 10px; line-height: 1; padding: 2px 4px; border-radius: 6px; background: rgba(0,0,0,.62); color: #fff; }

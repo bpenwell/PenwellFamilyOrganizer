@@ -2135,6 +2135,8 @@ def photo_detail(pid: int) -> dict:
     out["date_said"] = {"when": vague[0], "folder": vague[1]} if vague else None
     out["faces"] = faces.photo_faces(lib, pid)
     out["without_face"] = faces.without_face(lib, pid) if r["kind"] == "photo" and not out["archived"] else []
+    out["pets"] = pets.photo_pets(lib, pid)
+    out["pet_names"] = pets.names(lib) if out["pets"] else []
     return out
 
 
