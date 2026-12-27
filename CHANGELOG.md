@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.70.0 — 2026-12-27
+
+You can now find pictures that are almost one color, such as black frames and plain blue strips, and clear them together.
+
+- Open Manage › Clean up › Thumbnails and pick "Almost one color". "Plain photos" lists the full-size ones.
+- "Smallest first" puts the smallest pictures at the top, there and in Photos.
+- Nothing is deleted until you pick it and say yes.
+
 ## 2.69.0 — 2026-12-27
 
 You can now tag a whole set of look-alikes at once, such as the pages of a diary.
