@@ -31,10 +31,21 @@ window.viewThumbs = async function viewThumbs(v, again) {
   const keep = async (ids, on) => {
     if (!await guard(() => api('/api/thumbnails/keep', { ids, on }))) return;
     toast(on ? `Kept ${plural(ids.length, 'picture')}. ${ids.length === 1 ? 'It won\'t' : 'They won\'t'} be listed again.` : `Put ${plural(ids.length, 'picture')} back on the list.`);
-    picked.clear(); reload();
+    drop(ids); reload();
+  };
+  // Pictures that go leave the page at once, and the next ones come in when the app has them. Nobody waits for the drive.
+  const drop = (ids) => {
+    const gone = new Set(ids), n = r.items.filter((x) => gone.has(x.id)).length;
+    r.items = r.items.filter((x) => !gone.has(x.id));
+    r.total = Math.max(r.items.length, r.total - ids.length);
+    if (!TH.kept) r[TH.group] = Math.max(r.items.length, r[TH.group] - ids.length);
+    for (const b of boxes.splice(0)) { if (gone.has(b[1].id)) b[2].remove(); else boxes.push(b); }
+    for (const id of ids) picked.delete(id);
+    if (n && !r.items.length && r.total) put(tiles, h('p', { class: 'muted' }, 'Getting the next ones…'));
+    syncTicks();
   };
   const mayShow = (n) => (n ? `${plural(n, 'picture', 'pictures')} may show a date printed in the picture that nobody has checked. Manage › Clean up › Dates can read it. That date could help you date the video or photo it came from.` : '');
-  const remove = (ids, opts = {}) => deleteFlow([{ ids, keep_id: null }], () => { picked.clear(); reload(); }, { ...opts, done: ifStayed(reload) });
+  const remove = (ids, opts = {}) => deleteFlow([{ ids, keep_id: null }], () => { drop(ids); reload(); }, { ...opts, done: ifStayed(reload) });
   const clearAll = async (btn) => {
     const got = await busy(btn, 'Counting…', () => guard(() => api('/api/thumbnails?all=1' + (TH.printed ? '&printed=1' : ''))));
     if (!got || !got.ids.length) return;
@@ -66,15 +77,17 @@ window.viewThumbs = async function viewThumbs(v, again) {
             TH.group === 'sure' && (r.all || TH.printed) ? h('button', { class: 'primary thumbs-all', onclick: (e) => clearAll(e.currentTarget) }, `Clear all ${r.all.toLocaleString()}…`) : null]),
       h('div', { class: 'row small' },
         TH.kept ? null : h('span', { class: 'seg', role: 'group', 'aria-label': 'Which ones' }, tab('sure', 'Thumbnails', r.sure), tab('check', 'Look at these first', r.check)),
+        TH.kept ? null : infoTip('The app isn\'t sure about these. For some it found no bigger photo, so the small one may be the only copy you have. Others are very small photos, or big pictures that a program made. "Clear all" never takes them.', 'What does "Look at these first" mean?'),
         r.kept || TH.kept ? h('label', {}, h('input', { type: 'checkbox', checked: TH.kept, onchange: (e) => show({ kept: e.target.checked }) }), ` Show ones you kept (${r.kept.toLocaleString()})`) : null,
         !TH.kept && TH.group === 'sure' && r.printed ? h('span', {}, h('label', {}, h('input', { type: 'checkbox', class: 'thumbs-printed', checked: TH.printed, onchange: (e) => { TH.printed = e.target.checked; reload(); } }),
           ` Also clear ${r.printed.toLocaleString()} that may show a printed date `), infoTip('Stills and strips from home videos often have the date in the picture. Manage › Clean up › Dates can read it for you. Once you say yes or no to a date there, that picture is cleared with the others.')) : null,
         reviewSizer(), h('span', { class: 'spacer' }), pager()));
   };
   const syncTicks = () => { boxes.forEach(([b, x, t]) => { b.checked = picked.has(x.id); t.classList.toggle('picked', b.checked); }); renderBar(); };
-  const tiles = h('div', { class: 'blur-grid' }, r.items.map((x, i) => {
+  const tiles = h('div', { class: 'blur-grid' }, r.items.map((x) => {
     const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Pick ${x.filename}` });
     const toggle = (on, shift) => {
+      const i = r.items.indexOf(x);
       const a = shift && TH.last != null ? r.items.findIndex((y) => y.id === TH.last) : -1;
       for (const y of a >= 0 ? r.items.slice(Math.min(a, i), Math.max(a, i) + 1) : [x]) { if (on) picked.add(y.id); else picked.delete(y.id); }
       TH.last = x.id; syncTicks();
@@ -82,7 +95,7 @@ window.viewThumbs = async function viewThumbs(v, again) {
     box.addEventListener('click', (e) => { e.stopPropagation(); toggle(box.checked, e.shiftKey); });
     const tile = h('div', { class: 'blur-tile' },
       h('div', { class: 'blur-img' },
-        x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb, true), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(r.items, i, () => reload()) }) : h('div', { class: 'fd-noimg' }),
+        x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb, true), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(r.items, r.items.indexOf(x), () => reload()) }) : h('div', { class: 'fd-noimg' }),
         h('label', { class: 'blur-check', title: 'Pick (Shift picks a range)' }, box)),
       h('div', { class: 'blur-foot', onclick: (e) => { box.checked = !box.checked; toggle(box.checked, e.shiftKey); } },
         h('div', { class: 'small thumbs-why' }, x.why),
@@ -90,6 +103,8 @@ window.viewThumbs = async function viewThumbs(v, again) {
           x.held ? h('span', { class: 'badge ok', title: 'Clear all leaves this one here' }, x.held) : null,
           x.printed && !x.held ? h('span', { class: 'badge', title: 'Clear all leaves this one here unless you tick the box above' }, 'May show a date') : null,
           x.alone ? h('span', { class: 'badge warnb', title: 'It may be the only copy of this photo you have' }, 'No bigger photo found') : null) : null,
+        x.full ? h('div', { class: 'small' }, h('button', { class: 'link thumbs-full', title: `${x.full.filename} · ${x.full.width}×${x.full.height}`,
+          onclick: (e) => { e.stopPropagation(); openViewerList([x.full, x], 0, () => reload()); } }, 'See the full-size photo')) : null,
         h('div', { class: 'small muted dup-path', title: `${x.first_folder}/${x.filename}` }, `${x.filename} · ${x.width}×${x.height}`),
         h('div', { class: 'small muted dup-path', title: x.first_folder }, x.first_folder.split('/').slice(-2).join(' › '))));
     boxes.push([box, x, tile]);
@@ -100,7 +115,8 @@ window.viewThumbs = async function viewThumbs(v, again) {
     h('p', { class: 'muted' }, TH.kept ? 'Pictures you kept. You can put any of them back on the list.'
       : !r.sure && !r.check ? 'No thumbnails found.'
         : TH.group === 'check' ? 'These may be the only copy you have, or just small photos. Look before you clear them.'
-          : 'Small pictures that other programs made from your photos and videos. Your full-size photos and videos aren\'t in this list.'),
+          : 'Small pictures that other programs made from your photos and videos. Your full-size photos and videos aren\'t in this list.',
+      TH.group === 'sure' && !TH.kept && r.sure ? infoTip('If a thumbnail came from a photo, the app found a bigger photo that looks the same. "See the full-size photo" opens it. Album covers and stills from videos have no bigger photo.') : null),
     r.dates.length && !TH.kept ? h('div', { class: 'panel row thumbs-dates' },
       h('span', { style: { flex: 1 } }, `${plural(r.dates.length, 'thumbnail knows', 'thumbnails know')} when a photo was taken, and the full-size photo doesn't. `,
         infoTip('The date is saved on the full-size photo, as if you had fixed it by hand. You can undo it in Manage › Clean up › Dates.')),

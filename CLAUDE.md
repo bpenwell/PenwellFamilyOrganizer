@@ -226,7 +226,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `blur.py` sharpness score from each preview, Manage › Blurry and filter; "it's fine" marks (`photos.blur_ok`)
   * `toolpics.py` Manage › Thumbnails (`web/toolpics.js`): small pictures other programs made, each for a reason (`WHY`: folder, name, Apple library, album cover, a script's output folder), judged by where
     it was first (`lineage.origins`). "Clear all" leaves out what the family used (`held`: named face or pet, story, heart, own tag or date), thumbnails with no full-size photo here (`full_size`, group
-    `check`) and stills that may show a printed date (`_waiting`, until printed.py found none or somebody answered). `dates`: a thumbnail's date for its undated full-size photo, saved like one fixed by hand
+    `check`) and stills that may show a printed date (`_waiting`, until printed.py found none or somebody answered). `_full_again` remembers which
+    full-size photo each one has, so the page stays quick while others are being deleted. `dates`: a thumbnail's date for its undated full-size photo, saved like one fixed by hand
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap
