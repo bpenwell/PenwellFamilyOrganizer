@@ -278,3 +278,4 @@ p.ph-behind { text-align: center; }
 .ph-phones-foot .ph-phones li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; }
 .ph-why { max-width: 560px; margin: 10px auto 0; font-size: 16px; }
 .ph-add .ph-wifi-status { margin-bottom: 0; }
+.modal .ph-whose-row { display: grid; margin: 10px 0 14px; font-weight: 600; }  /* a dialog makes its labels blocks */
