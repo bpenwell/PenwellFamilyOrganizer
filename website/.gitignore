@@ -1,1 +1,2 @@
-.local/
+# the root .gitignore keeps photos out of this repo; these are drawn (tools/make_blog.py --pictures)
+!site/assets/blog/*.jpg

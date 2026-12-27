@@ -30,4 +30,3 @@ THIRD-PARTY-NOTICES.txt
 !website/site/assets/*.jpg
 # the ad pictures, drawn too (an ad service fetches them from the live site)
 !website/site/assets/ads/*.jpg
-!website/site/assets/blog/*.jpg
