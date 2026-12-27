@@ -553,7 +553,8 @@ class App:
         link = self.store.get_order("gift_" + code) if len(code) == GIFT_LENGTH else None
         order = self.store.get_order(link["order"]) if link else None
         if not order or order.get("gift_code") != code:
-            raise ApiError(404, f"We don't know that code. Check it against the card: it has {GIFT_LENGTH} letters and numbers.")
+            # not a 404: CloudFront puts the site's "not found" page in place of those, and these words would be lost
+            raise ApiError(409, f"We don't know that code. Check it against the card: it has {GIFT_LENGTH} letters and numbers.")
         return order, link.get("to", "")
 
     def gift(self, req):
