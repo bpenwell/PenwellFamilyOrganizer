@@ -599,7 +599,7 @@ function phWifiResult(w) {
     adding: w.adding || (w.on && (w.scanning || w.added > w.in_library)), w, open: w.on && !w.closing, app: phApp(fresh.find((p) => !page(p)) || { session: '' }),
     batches: fresh.map((p) => p.sent - before(p.session, 'sent')).filter((n) => n > 0),
     again: 'Tap Try again on the phone, or pick them again. What came in isn\'t copied twice.',
-    paths: (w.received || []).filter((r) => r.outcome === 'added' && r.path).map((r) => r.path).slice(0, added), away: () => phAway(w) };
+    paths: (w.prints || []).filter((r) => r.path).map((r) => r.path).slice(0, added), away: () => phAway(w) };
 }
 function phHasResult(w) {
   if (!phNews(w)) return false;
@@ -721,7 +721,7 @@ async function phYears(el, r) {
 }
 
 // previews of what just arrived, straight from where it was saved
-const phArrived = (r) => ((r.w || {}).received || []).filter((x) => x.outcome === 'added' && x.kind === 'photo').slice(0, Math.min(5, r.added))
+const phArrived = (r) => ((r.w || {}).prints || []).filter((x) => x.kind === 'photo').slice(0, Math.min(5, r.added))
   .map((x) => `/api/phones/arrived?i=${x.i}&t=${Math.round(performance.timeOrigin)}`);
 // a small fan of the prints that just came in; it only decorates, so anything that doesn't load is left out
 async function phFan(el, r) {
@@ -743,36 +743,38 @@ async function phFan(el, r) {
   }));
 }
 
-// The prints of a phone import, laid down as they land: up to eight places, and a new print drops on an empty place or on
-// top of the oldest, so the ones lying there never move or load again. It only decorates. A video gets a ▶ card, and a
-// picture that doesn't load leaves its place as it was.
+// The prints of a phone import, laid down as they land: up to eight, then a new one drops on top of the oldest, so none
+// loads again. Only new photos (`w.prints`), and a place is made once there is something to put on it: most of what Immich
+// sends the first time can be on the drive already, and empty places looked like photos that didn't load. It only
+// decorates. A video gets a ▶ card, and a picture that doesn't load is left out.
 const PH_PRINTS = 8;
 function phPrints() {
   const el = h('div', { class: 'ph-prints', 'aria-hidden': 'true', hidden: true });
   const t = Date.now();  // the numbers start again with the next import: never a picture kept from this one
   let last = null;
   let turn = 0;
-  const lay = (slot, print) => {
+  let showing = false;
+  const lay = (print) => {
+    if (el.children.length < PH_PRINTS) { el.append(h('span', { class: 'ph-print-place' }, print)); el.hidden = !showing; return; }
+    const slot = el.children[turn++ % PH_PRINTS];
     const under = [...slot.children];
     slot.append(print);
     setTimeout(() => under.forEach((u) => u.remove()), 700);  // once the new one covers it
   };
-  el.phShow = (w, show, total) => {
+  el.phShow = (w, show) => {
     const base = phBase(w);
     const from = last ?? (base && !base.over ? base.last : -1);
-    const came = (w.received || []).filter((r) => r.outcome === 'added' && r.i > from && ['photo', 'video'].includes(r.kind)).reverse();
-    el.hidden = !(show && (total || came.length || last != null));
-    if (el.hidden) return;
-    while (el.children.length < Math.min(PH_PRINTS, Math.max(total, came.length))) el.append(h('span', { class: 'ph-print-place' }));
-    if (!came.length) return;
+    const came = (w.prints || []).filter((r) => r.i > from).reverse();
+    showing = show;
+    el.hidden = !show || !el.children.length;
+    if (!show || !came.length) return;
     // empty places first, then two at each look: the photos on their way matter more
-    const some = came.slice(-Math.max(2, el.children.length - turn));
+    const some = came.slice(-Math.max(2, PH_PRINTS - el.children.length));
     last = came.at(-1).i;
     some.forEach((r) => {
-      const slot = el.children[turn++ % el.children.length];
-      if (r.kind === 'video') { lay(slot, h('span', { class: 'ph-print ph-print-video' }, '▶')); return; }
+      if (r.kind === 'video') { lay(h('span', { class: 'ph-print ph-print-video' }, '▶')); return; }
       const img = h('img', { class: 'ph-print', alt: '' });
-      img.onload = () => lay(slot, img);
+      img.onload = () => lay(img);
       img.src = `/api/phones/arrived?i=${r.i}&t=${t}`;
     });
   };
@@ -805,7 +807,7 @@ const PH_STEP = { choosing: 1, picker_failed: 1, preparing: 1, checking: 2, held
 const phFacts = (left, behind) => h('div', { class: 'ph-facts small muted' }, h('span', { class: 'ph-numbers' }, left), behind ? h('span', { class: 'ph-behind' }, behind) : null);
 // what became of the photos that a title already counted
 const phOutcome = (r) => [r.added ? `${r.already || r.failed ? `${r.added.toLocaleString()} new, saved` : 'All new and saved'} to your drive` : '',
-  r.already ? `${r.already.toLocaleString()} already there` : '', r.failed ? `${r.failed.toLocaleString()} didn't copy` : ''].filter(Boolean).join(' · ');
+  r.already ? `${r.already.toLocaleString()} already ${r.added ? 'there' : 'on your drive'}` : '', r.failed ? `${r.failed.toLocaleString()} didn't copy` : ''].filter(Boolean).join(' · ');
 // what one phone says it is doing (its page reports it every second or so while it works). A phone whose page may be
 // closed gets the code right on its card (qrSrc): the setup page is gone by then.
 // On another network that code is dead, and the banner above offers a new one.
@@ -1213,7 +1215,7 @@ async function phWifi(ui, body, box, info) {
     const step = JSON.stringify([asking, behind, over, going.map((p) => [p.session, p.phase])]);
     if (el.dataset.step !== step) { if (el.dataset.step) watchJobs(); el.dataset.step = step; }
     const sending = going.filter((p) => p.phase === 'sending');
-    prints.phShow(w, sending.length > 0, sending.reduce((n, p) => n + p.batch_total, 0));
+    prints.phShow(w, sending.length > 0);
     ui.setup.hidden = focus || asking;
     phonesFoot.hidden = !focus || !(w.immich && w.immich.phones.length);
     if (!phonesFoot.hidden) phPhoneList(phonesFoot, w, draw);
@@ -1243,6 +1245,7 @@ async function phWifi(ui, body, box, info) {
     const before = !alone || (w.phones || []).length > 1 || sending[0].sent > sending[0].batch_done || came.already || came.failed;
     phUpdate(flow, going.map((p) => phWifiPhone(p, w, qrSrc, { came: alone ? came : null, behind: behind && p === sending[0] ? phBehind(w, 'the earlier ones').line : '' })),
       !(alone && sending[0].open) && before && (came.added || came.already || came.failed) ? h('p', { class: 'ph-saved' }, `${came.failed ? '' : '✓ '}${phTally(came.added, came.already, came.failed, { going: true })}`) : null,
+      sending.some((p) => !p.stale && !p.cut) && came.already && !came.added ? h('p', { class: 'ph-none-new muted' }, 'No new photos yet. New ones show up here as they come in.') : null,
       behind && !sending.length ? h('p', { class: 'ph-behind small muted' }, phBehind(w, 'the earlier ones').line) : null,
       going.length && !going.some((p) => PH_BUSY.includes(p.phase)) ? errorList(w) : null);
     return true;
