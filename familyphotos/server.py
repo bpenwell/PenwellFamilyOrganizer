@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, always, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
+               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -40,6 +40,7 @@ class AppState:
         self.posters = None
         self.looks = None
         self.sharp = None
+        self.shots = None  # screenshots.Finder
         self.tones = None
         self.doc_looks = None  # doclook.Looks: pictures of the documents
         self.keeper = None  # snapshots.Keeper
@@ -312,6 +313,9 @@ def _open_library(d: dict, probe=None) -> dict:
         if STATE.sharp:
             STATE.sharp.stop.set()
         STATE.sharp = blur.Scorer(STATE.lib, busy=_after("warmer", "looks")).start()
+        if STATE.shots:
+            STATE.shots.stop.set()
+        STATE.shots = screenshots.Finder(STATE.lib, busy=_after("warmer", "looks", "sharp")).start()
         _start_bestshot(STATE.lib)
         _start_keeper(STATE.lib)
         if STATE.transcribe:
@@ -360,7 +364,7 @@ def _start_keeper(lib: Library) -> None:
 def close_library() -> None:
     """Stop everything that works on the open library and let go of its drive."""
     with STATE.lock:
-        for job in (STATE.warmer, STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.tones, STATE.bestshot, STATE.sharpening, STATE.keeper):
+        for job in (STATE.warmer, STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.shots, STATE.tones, STATE.bestshot, STATE.sharpening, STATE.keeper):
             if job:
                 job.stop.set()
         _stop_comparing()
@@ -1093,9 +1097,10 @@ def _still_working(lib: Library) -> list[dict]:
     scan = STATE.scan_now()
     if scan:
         s = scan.status()
-        add("scan", ["dupes", "blurry", "naming", "events"], s["done"], s["found"] if s["state"] != "finding" else 0,
+        add("scan", ["screenshots", "dupes", "blurry", "naming", "events"], s["done"], s["found"] if s["state"] != "finding" else 0,
             s["eta_seconds"], s["paused"])
-    for job, what, steps in ((STATE.looks, "looks", ["dupes"]), (STATE.sharp, "sharp", ["blurry"])):
+    for job, what, steps in ((STATE.looks, "looks", ["dupes"]), (STATE.sharp, "sharp", ["blurry"]),
+                            (STATE.shots, "shots", ["screenshots"])):
         if job and job.state in ("starting", "working") and job.lib.lib_dir == lib.lib_dir and job.total:
             st = job.ctl.status()
             add(what, steps, job.done, job.total, st["eta_seconds"], st["state"] == "paused")
@@ -1124,6 +1129,12 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
             out["failed"]["dupes"] = failed
     out["still"] = _still_working(lib) + out.get("still", [])
     out.update({k: v for k, v in _counts.get(lib.db_path, {}).items() if k != "failed"})
+    try:
+        judging = STATE.shots and STATE.shots.lib.lib_dir == lib.lib_dir and STATE.shots.thread.is_alive() and not STATE.shots.judged.is_set()
+        out["screenshots"] = None if judging else screenshots.count(lib, _leaving(lib))
+    except Exception as e:  # noqa: BLE001
+        out["screenshots"] = None
+        out["failed"]["screenshots"] = diag.record("Counting screenshots", e)
     try:
         out["blurry"] = blur.count(lib)
     except Exception as e:  # noqa: BLE001
@@ -3047,6 +3058,7 @@ class Handler(BaseHTTPRequestHandler):
                 "video_previews": STATE.posters.status() if STATE.posters and STATE.lib else None,
                 "look_hashes": STATE.looks.status() if STATE.looks and STATE.lib else None,
                 "people_check": STATE.bestshot.status()["people"] if STATE.bestshot and STATE.lib else None,
+                "screenshots": STATE.shots.status() if STATE.shots and STATE.lib else None,
                 "sharpness": STATE.sharp.status() if STATE.sharp and STATE.lib else None,
                 "library": library_summary(STATE.lib) if STATE.lib and not gone else None,
                 "drive": STATE.drive,
@@ -3140,6 +3152,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/sharpen":
             return self._json({"setup": STATE.sharpen_setup.status(),
                                "job": STATE.sharpening.status() if STATE.sharpening else None})
+        if path == "/api/screenshots":
+            lib = STATE.require_lib()
+            one = {k: v[0] for k, v in params.items()}
+            if one.get("all") == "1":  # what "Clear all" is about
+                return self._json({"ids": screenshots.clearable(lib, _leaving(lib))})
+            return self._json(screenshots.page(lib, one.get("group", "sure"), one.get("kept") == "1", int(one.get("limit") or 60), int(one.get("offset") or 0), _leaving(lib)))
         if path == "/api/blurry":
             lib = STATE.require_lib()
             # the list doesn't wait minutes for the photos to be compared: which ones have a sharper copy is added after
@@ -3622,6 +3640,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(crop.undo(lib, int(body.get("id") or 0)))
             except crop.CantCrop as e:
                 raise ApiError(409, str(e))
+        if path == "/api/screenshots/ok":
+            lib = STATE.require_lib()
+            ids = [int(i) for i in body.get("ids") or []]
+            if not ids:
+                raise ApiError(400, "Pick at least one picture.")
+            return self._json(screenshots.set_ok(lib, ids, body.get("ok", True) is not False))
         if path == "/api/blurry/ok":
             lib = STATE.require_lib()
             ids = [int(i) for i in body.get("ids") or []]
@@ -4416,7 +4440,7 @@ def _busy_writing() -> bool:
     # background helpers that fill in previews, look hashes and sharpness scores row by row ("starting" ones only read,
     # or wait for the one before them)
     return any(getattr(job, "state", None) == "working" for job in (
-        STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.tones, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER)) or bool(STATE.pets and STATE.pets.active and STATE.pets.ctl.status()["state"] == "working") or bool(
+        STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.shots, STATE.tones, STATE.bestshot, STATE.transcribe, ai_tags.RUNNER)) or bool(STATE.pets and STATE.pets.active and STATE.pets.ctl.status()["state"] == "working") or bool(
         STATE.printed and STATE.printed.active and STATE.printed.ctl.status()["state"] == "working")
 
 
@@ -4693,7 +4717,7 @@ def restart_into(new_exe: str) -> None:
         if STATE.warmer:
             STATE.warmer.stop.set()
             STATE.warmer = None
-        for job in (STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.tones, STATE.bestshot, STATE.sharpening, STATE.keeper):
+        for job in (STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.shots, STATE.tones, STATE.bestshot, STATE.sharpening, STATE.keeper):
             if job:
                 job.stop.set()
         if STATE.transcribe:
