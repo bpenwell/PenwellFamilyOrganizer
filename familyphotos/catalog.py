@@ -335,8 +335,8 @@ class Library:
                     from .faces import ensure_schema
 
                     ensure_schema(c)
-                elif not {"unknown", "background", "familiar", "clear"} <= {r[1] for r in c.execute("PRAGMA table_info(faces)")}:
-                    from .faces import ensure_schema  # catalogs made before "don't know yet", "in the background", strangers and the second look
+                elif not {"unknown", "background", "familiar", "turns", "clear"} <= {r[1] for r in c.execute("PRAGMA table_info(faces)")}:
+                    from .faces import ensure_schema  # catalogs made before "don't know yet", "in the background", strangers, faces in turned photos and the second look
 
                     ensure_schema(c)
                 if not {"pets", "pet_scans"} <= have:

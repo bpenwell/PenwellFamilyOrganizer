@@ -16,7 +16,8 @@ of the four scores plus a twentieth of that length:
 ## Faces found before
 
 `faces.clear` is empty for them. Those below 0.90 are looked at once more after the drive opens (`FaceJob._look_again`; not when somebody pressed
-Stop). A name given by hand always stays. A face seen now and not then is added.
+Stop). A name given by hand always stays. A face seen now and not then is added, and one that was seen lying on its
+side (docs/sideways-faces.md) gets the faceprint of the better look.
 
 "Not a face" beside a photo does the same by hand, with Undo.
 

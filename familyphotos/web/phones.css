@@ -220,10 +220,11 @@ p.ph-behind { text-align: center; }
 @media (max-width: 480px) { .ph-finale { padding: 28px 4px 24px; } .ph-fan { height: 124px; } .ph-fan img { width: 92px; height: 92px; margin: 0 -13px; padding: 6px; } .ph-finale-row { width: 100%; } .ph-finale-row button { flex: 1 1 100%; } }
 @media (prefers-reduced-motion: reduce) { div.ph-check, .ph-fan img { animation: none; } }
 
+p.ph-none-new { margin: 34px 0 20px; text-align: center; }
 /* the prints landing while a phone sends */
 /* they are what the page is about: big, four beside each other */
 .ph-prints { --gap: 22px; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--gap); padding: 28px 0 20px; }
-.ph-print-place { position: relative; box-sizing: border-box; width: calc((100% - 3 * var(--gap)) / 4); aspect-ratio: 1; flex: none; border-radius: 4px; background: color-mix(in srgb, var(--line) 30%, transparent); }
+.ph-print-place { position: relative; box-sizing: border-box; width: calc((100% - 3 * var(--gap)) / 4); aspect-ratio: 1; flex: none; border-radius: 4px; }
 .ph-print-place:nth-child(odd) { transform: rotate(-1.4deg) translateY(4px); } .ph-print-place:nth-child(3n + 2) { transform: rotate(1.8deg); } .ph-print-place:nth-child(4n) { transform: rotate(.9deg) translateY(6px); }
 .ph-print { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; object-fit: cover; padding: 10px; background: #fffdf7; border-radius: 4px;
   box-shadow: 0 6px 20px rgba(20, 10, 4, .26); animation: ph-land .55s cubic-bezier(.2, .9, .3, 1) both; }

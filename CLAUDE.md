@@ -59,6 +59,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     strangers (`set_stranger`, `status='stranger'`): somebody nobody needs to name. Out of every list, count and question that says `status='ok'`; `match` is empty when somebody said it, and only those are
     compared with: each check sets the same stranger aside in other photos (`STRANGER_SIM`, never a face as much like somebody named, or while a name on the photo waits for its face), and takes it back when the
     stranger was undone. `familiar` keeps one that was brought back from being set aside again. Whoever is a stranger to a relative stays open here (`merge.py`)
+    a photo without a clear face is looked at turned too (docs/sideways-faces.md): boxes are in the photo as it is, `turns` puts a face upright; `photo_faces` gives them as shown
     naming is group-first (the family asked for it): `name_group` confirms the faces that were on screen and the rest that clearly belong, remembers the ones clicked away, and leaves the
     doubtful ones to the matching; `_trusted` keeps a wrongly confirmed face from teaching it; `_settle_groups` moves corrected faces to the right group after each check (`cluster_all` takes half a minute, so never per change)
   * `pets.py` People › Pets (docs/pets.md): dogs and cats found (NanoDet, then YOLOX), told apart and named like faces, tag group `Pets` (source `pet`), never
@@ -81,6 +82,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     lock (every POST not in `FREE_POSTS` answers 402, apart from naming the first `FREE_NAMES` people), admin override `auto` (unlocked while `KEYS_REQUIRED` is False) / `off` / `on` (from source only); `web/licence.js` Manage › Product key, and without one the Unlock everything page; work the app starts by itself asks `unlocked_for(lib)`; `count_computer` tells the website which computers use a key (2 each, any drives; no answer never locks)
   * `onecopy.py` one copy of the app at a time and one for each library: `claim`/`let_go` (a named mutex on Windows, a lock in the temp folder elsewhere, nothing on the
     drive), taken before the app starts and in `_open_library`; a second start brings the first forward (`first_copy`)
+  * `progress.py` Manage › Progress (`web/progress.js`, "See your progress" on the Next up card): who can be found now, then what was done, counted from what the catalog keeps anyway, so work from before it existed counts.
+    Done and left are never one fraction or a percentage (the family asked for this). `progress_marks` keeps the start and every import, never a total of the library (it would tell that a photo was hidden); a copy handed down begins its own.
+    "That's enough" (meta `progress_enough`) finishes a step: `stepTodo` in manage.js, not `stepLeft`, is what is still offered
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `portable.py` the app carried on the photo drive (docs/run-from-drive.md): `home_drive` (the exe's own drive, opened
     at start by `server.open_home_drive`), Manage › App on drive (`copy_to_drive`, `_PhotoLibrary/app.json`),

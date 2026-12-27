@@ -22,7 +22,8 @@ class Sees:
         self.found = found
 
     def analyze(self, img, hint=""):
-        return [Face(box, score, np.asarray(v, dtype=np.float32), b"jpg", clear) for box, score, v, clear in self.found]
+        return [Face(box, score, np.asarray(v, dtype=np.float32), b"jpg", *more) for box, score, v, clear, *turns in self.found
+                for more in [(*(turns or [0]), clear)]]
 
 
 def _old(lib, n, box, v, score=0.84, **more):  # noqa: F811
@@ -101,6 +102,15 @@ def test_a_face_missed_before_is_added(lib):  # noqa: F811
     run_faces(lib, Sees((HAND, 0.84, v, 1.3), ((0.1, 0.2, 0.3, 0.4), 0.95, _vec((2, 1)), None)))
     rows = lib.conn().execute("SELECT id, x, status FROM faces WHERE photo_id=? ORDER BY x", (_face(lib, old)["photo_id"],)).fetchall()
     assert [(r["x"], r["status"]) for r in rows] == [(0.1, "ok"), (0.6, "ok")] and rows[1]["id"] == old
+
+
+def test_a_face_seen_on_its_side_gets_the_better_look(lib):  # noqa: F811
+    old = _old(lib, 0, HAND, _vec((1, 1)), person="Ann", person_source="user")
+    _all_scanned(lib)
+    run_faces(lib, Sees((HAND, 0.95, _vec((1, 2)), None, 1)))
+    r = _face(lib, old)
+    assert (r["person"], r["person_source"], r["turns"], r["score"]) == ("Ann", "user", 1, 0.95)
+    assert r["embedding"] == _vec((1, 2)).tobytes() and faces.read_crop(lib, old) == b"jpg"
 
 
 @pytest.mark.parametrize("state, starts", [("done", True), ("stopped", False)])
