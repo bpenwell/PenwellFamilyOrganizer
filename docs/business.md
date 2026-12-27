@@ -12,6 +12,9 @@ here. Those are private (see *Start here* in [CLAUDE.md](../CLAUDE.md)).
 | Family key | $69 once | The same for the buyer and 4 relatives |
 | 2 TB drive with a key | $209 / $239 | A new drive with the app on it, shipped in the US |
 
+Launch price, January 2027: the Family key is $39 through January 10, then $69 again, and with a drive $209 instead of $239. It is `deal` in
+`tiers.json`, ends by itself, and is never shown as a crossed-out price.
+
 Prices live only in [`website/backend/tiers.json`](../website/backend/tiers.json). The seller is InstantlyAnalyze LLC. US buyers only, for Windows 10 and 11, macOS 15 or newer and 64-bit Linux,
 30-day refund. Keys come by email and are checked offline ([licensing.md](licensing.md)).
 Either key can be bought as a gift: the buyer gets a card to print, and the key goes to whoever types its code on `/gift`.

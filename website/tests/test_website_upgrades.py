@@ -104,11 +104,19 @@ def test_the_keys_page_offers_family_for_the_difference(shop):
 def test_the_offer_follows_the_prices(shop):
     shop.pay(shop.open())
     family = next(t for t in shop.app.s.tiers["tiers"] if t["id"] == "family")
-    family["price_cents"] = 4900
+    family["usual_cents"] = 4900
     assert shop.call("GET", "/api/account", email=ANN)[1]["upgrade"]["price_cents"] == 1000
-    family["price_cents"] = 3900   # nothing to pay: nothing to sell
+    family["usual_cents"] = 3900   # nothing to pay: nothing to sell
     assert "upgrade" not in shop.call("GET", "/api/account", email=ANN)[1]
     assert shop.call("POST", "/api/upgrade", email=ANN)[0] == 409
+
+
+def test_a_launch_price_hides_the_offer_until_there_is_a_difference_again(shop):
+    shop.pay(shop.open())
+    shop.app.s.tiers["deal"] = {"tier": "family", "name": "Launch price", "price_cents": 3900, "last_day": "January 10", "ends": "2999-01-01T00:00:00Z"}
+    assert "upgrade" not in shop.call("GET", "/api/account", email=ANN)[1] and shop.call("POST", "/api/upgrade", email=ANN)[0] == 409
+    shop.app.s.tiers["deal"]["ends"] = "2020-01-01T00:00:00Z"
+    assert shop.call("GET", "/api/account", email=ANN)[1]["upgrade"]["price_cents"] == 3000
 
 
 def test_who_gets_no_offer(shop):

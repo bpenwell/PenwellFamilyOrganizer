@@ -58,6 +58,8 @@ orders can't be refunded or shipped.
 
 All prices and seat counts are in [`backend/tiers.json`](backend/tiers.json). The page, the checkout
 and the invite limits read that file, so a price change is a one-line edit.
+A price for a while is the `deal` block there: which key, the price, the last day and the moment it ends. The server puts the
+usual price back by itself (`config.apply_deal`), and the banner on the home page goes with it.
 
 | id | name | price | keys |
 | --- | --- | --- | --- |
@@ -102,14 +104,14 @@ KS1.<payload>.<signature>      both base64url; payload is JSON:
 
 The signature is Ed25519 over `b"kinshelf-licence-v1\n" + payload`, made with a private key only the site
 holds. The desktop app will keep the public key and check keys **offline** (`licence.read_key`), so keys
-keep working with no network and even if this website goes away. `ed25519.py` is a plain-Python RFC 8032
+work with no network. `ed25519.py` is a plain-Python RFC 8032
 implementation (Lambda has no compiled crypto packages); the tests check it against the RFC's vectors and
 the `cryptography` package.
 
 * **Keys page.** Opened from an emailed link (`account.html#link=…`, 7 days), which the page swaps for a
   30-day session in the browser tab. "Email me a link" sends a fresh one (at most one per 10 minutes, and
   the same answer whether or not the email has keys). "Sign out everywhere" ends every link and session.
-* **Personal to Family** (`upgrades.py`). The keys page offers Family for the difference between today's two prices. The key keeps its id and its
+* **Personal to Family** (`upgrades.py`). The keys page offers Family for the difference between today's two prices (while a deal makes both cost the same, there is no offer). The key keeps its id and its
   computers and is signed again with the bigger plan, so the old text and the new one both work and nobody is locked out. It is a Family key
   while one of the payments for the move stands. If the first payment is refunded too, the key stops and the owner gets a "REFUND NEEDED" email
   for the rest. On Stripe it uses the Family product with the smaller amount, and discount codes don't apply. The numbers page counts the money, not

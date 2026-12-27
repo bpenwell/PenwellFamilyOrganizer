@@ -55,6 +55,7 @@ import urllib.parse
 
 from . import ai_prompt, auth, emails, licence, numbers, waitlist
 from .analytics import make_analytics
+from .config import apply_deal
 from .mailer import make_mailer
 from .payments import PaymentError, make_payments, new_order_id, verify_stripe_signature
 from .store import make_store
@@ -158,6 +159,7 @@ class App:
         fn = self.routes.get((req.method, req.path.rstrip("/") or "/"))
         if not fn:
             return self._json(404, {"error": "Not found"})
+        apply_deal(self.s.tiers)
         try:
             return self._json(200, fn(req))
         except ApiError as e:
@@ -269,7 +271,7 @@ class App:
         return {"currency": self.s.tiers["currency"], "payments": self.pay.name,
                 "sales_open": self.s.sales_open, "presale": bool(self.s.tiers.get("presale")), "viewer": self.s.tiers.get("viewer"),
                 "tiers": [{k: t[k] for k in ("id", "name", "price_cents", "list_price_cents", "invites", "seats",
-                                              "pcs", "blurb", "features", "featured") if k in t}
+                                              "pcs", "blurb", "features", "featured", "deal") if k in t}
                           for t in self.s.tiers["tiers"]],
                 "drives": {k: v for k, v in (self.s.tiers.get("drives") or {}).items() if k != "note"}}   # the note is for us
 
