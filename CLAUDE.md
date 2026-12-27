@@ -66,6 +66,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     the photos beside it, its first folder). `who` is asked wherever a date is offered (Fix the date, printed dates, AI tags), so none is from before somebody's birth
   * `tapedates.py` printed dates in home videos: ffmpeg gives a still for every other second, `days` turns the reads into the days on the tape and where each starts (`printed_dates.spans`,
     listed on the video's page). Part of `PrintedJob`, after the photos; `ask` puts the video somebody has open first
+    `Engine` reads a blank line of the widest size first: with a narrow one first, OpenCV 5.1 ends the whole app on Windows at the next wide one
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Report problem" details (was Copy diagnostics), watches every catalog save (who holds the
