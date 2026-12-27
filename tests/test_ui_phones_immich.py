@@ -27,7 +27,7 @@ def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):
     first = page.locator(".ph-apps button").first
     assert "Whole albums" in first.inner_text() and "Recommended" in first.inner_text() and first.get_attribute("aria-pressed") == "true"
     said = page.locator(".ph-type").all_inner_texts()
-    assert said == [f"http://{rx.ip}:{rx.immich.port}", immich.EMAIL, rx.immich.password]
+    assert said == [f"http://{rx.ip}:{rx.immich.port}", "me@home", rx.immich.password]
     assert not page.is_visible(".ph-qr") and "Enable Backup" in page.inner_text(".ph-how") and "Free Up Space" in page.inner_text(".ph-do")
     assert "Keep Immich open on your phone while it sends" in page.inner_text(".ph-open")
     _shot(page, "pc-immich")

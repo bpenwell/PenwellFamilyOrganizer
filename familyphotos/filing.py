@@ -4,7 +4,7 @@ sorted into the family's folders, without anyone pressing anything (the family a
 `phones.py` saves each file into "From phones/<phone>/<month>/" and notes it here (`queue`). Then the app
 (`server._settle`) does, in this order:
 
-1. a scan of just those folders: dates, previews, events. `fix_dates` runs before the events are made: a picture without
+1. a scan of just those folders: dates, previews, events, and the name of the phone as a tag (`tag_phones`). `fix_dates` runs before the events are made: a picture without
    a date of its own (a screenshot, a saved message) gets the date the phone had for it, instead of 1 January;
 2. `sort_plan`: the same plan file as Manage › Folders, for these photos only, with the layout picked there
    (or its first choice: year, then month). `reorganize.Reorganizer` applies it, with its undo file, so an import can be
@@ -23,7 +23,7 @@ import os
 from datetime import datetime, timedelta
 
 from . import lineage, metadata, reorganize
-from .catalog import Library
+from .catalog import Library, now
 
 FRESH = timedelta(days=2)  # a phone's date this close to the import may only be the day it was sent
 _READY: set[str] = set()
@@ -99,6 +99,31 @@ def fix_dates(lib: Library) -> int:
             _event_span(c, e)
     c.commit()
     return n
+
+
+def tag_phones(lib: Library) -> int:
+    """Photos from a phone that somebody gave a name ("Mom's phone") keep that name as a tag, so they can be found by it."""
+    from . import phones
+
+    c = lib.conn()
+    ensure_schema(c, lib.db_path)
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE name='phone_imports'").fetchone():
+        return 0
+    rows = c.execute("SELECT DISTINCT p.id, i.device FROM to_sort q JOIN photos p ON p.path=q.path JOIN phone_imports i ON i.path=q.path"
+                     " AND i.outcome='added' WHERE i.device LIKE 'wifi:%'").fetchall()
+    named = phones.phone_names(lib)
+    n = 0
+    for pid, device in rows:
+        if device in named:
+            n += c.execute("INSERT OR IGNORE INTO photo_tags(photo_id, tag_id, source, confidence, status, note, updated_at)"
+                           " VALUES (?,?,'file',1.0,'ok','phone',?)", (pid, lib.tag_id("Keywords", named[device]), now())).rowcount
+    c.commit()
+    return n
+
+
+def before_events(lib: Library) -> None:
+    fix_dates(lib)
+    tag_phones(lib)
 
 
 def follow_dates(lib: Library, ids: list[int]) -> list[str]:

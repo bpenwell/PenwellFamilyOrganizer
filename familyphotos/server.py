@@ -1483,7 +1483,7 @@ def _phone_scan(folders: list[str], lib_dir: str | None = None):
         docs = any(safety.under(f, [phones.DOC_DEST]) for f in folders)  # they were asked for in the import itself
         scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders, include_documents=docs, beside=beside)
         scan.skip = labels.left_out(lib)
-        scan.before_events = filing.fix_dates
+        scan.before_events = filing.before_events
         if beside:
             STATE.phone_scan = scan
         else:
@@ -2014,6 +2014,18 @@ def phones_post(path: str, body: dict) -> dict:
                 raise ApiError(409, "The import isn't on any more. Open it again.")
             rx.use_immich()
             return rx.status()
+        if path in ("/api/phones/wifi/immich/name", "/api/phones/wifi/immich/again", "/api/phones/wifi/immich/remove"):
+            im = STATE.wifi.immich if STATE.wifi and STATE.wifi.on else None
+            if im is None:
+                raise ApiError(409, "The import isn't on any more. Open it again.")
+            login = str(body.get("id") or "")
+            if path.endswith("/name"):
+                im.rename(login, str(body.get("name") or ""))
+            elif path.endswith("/again"):
+                im.again(login)
+            else:
+                im.remove(login)
+            return STATE.wifi.status()
         if path == "/api/phones/wifi/answer":  # a phone with LocalSend asks to send: let it in or not
             rx = STATE.wifi
             if rx is None or not rx.on or rx.localsend is None:
@@ -3063,7 +3075,9 @@ class Handler(BaseHTTPRequestHandler):
 
             if STATE.wifi is None or not STATE.wifi.on:
                 raise ApiError(404, "Wi-Fi import isn't on.")
-            return self._send(200, qr.svg(STATE.wifi.url).encode(), "image/svg+xml", {"Cache-Control": "no-store"})
+            code = (params.get("in") or [""])[0]  # one phone's sign-in for Immich (`phones.login_page`)
+            code = f"in/{code}" if code.isascii() and code.isalnum() and len(code) < 20 else ""
+            return self._send(200, qr.svg(STATE.wifi.url + code).encode(), "image/svg+xml", {"Cache-Control": "no-store"})
         if path == "/api/phones/arrived":  # a print for the "Sending" step: by its number, never by a path
             i = (params.get("i") or [""])[0]
             data = STATE.wifi.arrived(int(i)) if STATE.wifi and i.isascii() and i.isdigit() and len(i) < 9 else None
