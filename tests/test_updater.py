@@ -227,7 +227,10 @@ def test_macs_never_hold_back_a_release_and_get_only_what_was_tested():
     assert {j for j, t in jobs.items() if "contents: write" in t} == {"mac_publish"}
     assert 'part: ["1/2", "2/2"]' in jobs["mac_tests"]
     assert "grep -qv '^cancelled after 0 steps: '" in jobs["mac_again"]  # a test that failed isn't tried until it passes
-    assert "!cancelled()" in jobs["mac_again"]   # a run replaced by a newer one doesn't start one more
+    # GitHub counts a job it found no Mac for as cancelled, so !cancelled() would leave out the very runs this is for. Its note on the
+    # job tells them from a run replaced by a newer one, which doesn't start one more
+    assert "if: ${{ always() && " in jobs["mac_again"] and "!cancelled() &&" not in jobs["mac_again"]
+    assert "not acquired by Runner" in jobs["mac_again"] and "checks: read" in jobs["mac_again"]
     version = _jobs(build)["version"]
     assert '"$macs" -ge 2' in version and '"$busy" -gt 0' in version   # a change to the website only starts no Mac
     assert "import familyphotos" not in version   # next_release.py has just rewritten that file: an import can give the version before
