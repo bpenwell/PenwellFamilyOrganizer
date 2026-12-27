@@ -2504,6 +2504,7 @@ async function renderViewer(quick) {
     d.days && d.days.length ? h('div', { class: 'vdays' }, h('span', { class: 'small muted' }, 'Days in this video'), d.days.map((x) =>
       h('button', { class: 'tline', title: 'Play from here', onclick: () => { media.goTo(x.at); media.play().catch(() => {}); } }, h('span', { class: 'tt' }, fmtClock(x.at * 1000)), ' ', x.label)))
       : d.other_dates && d.other_dates.length ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Also from ', d.other_dates.join(' · ')) : null,
+    earlyLine(d),
     ageLine ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Ages: ', ageLine) : null,
     d.last_crop ? h('div', { class: 'small muted', style: { marginTop: '4px' } }, `${d.last_crop.kind === 'rotate' ? 'Turned' : 'Cropped'} in the app ${fmtDate(d.last_crop.made, true)}. `,
       h('button', { class: 'link', style: { color: '#8fd3bd', padding: 0 }, onclick: () => undoCropDialog(it) }, 'Put the original back')) : null,
@@ -3440,8 +3441,8 @@ const TOOLS = [
     (m) => m.blurry == null ? 'Looking for blurry photos…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
   ['act', 'thumbs', '▫', 'Thumbnails', 'Finds small pictures that other programs made from your photos and videos, so you can clear them out.',
     (m) => m.thumbs == null ? '' : m.thumbs ? `${plural(m.thumbs, 'thumbnail')} to check` : 'None found', (el) => window.viewThumbs(el), null, 'warn', true],
-  ['act', 'dates', '◷', 'Dates', 'Reads the dates printed on photos and home videos, and saves the dates you fixed in the photo files.',
-    (m) => m.printed ? `${plural(m.printed, 'printed date')} to check` : m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
+  ['act', 'dates', '◷', 'Dates', 'Finds dates that can\'t be right, reads the ones printed on photos and videos, and saves the dates you fixed in the photo files.',
+    (m) => m.early ? `${plural(m.early, 'date')} can't be right` : m.printed ? `${plural(m.printed, 'printed date')} to check` : m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
   ['act', 'organize', '▦', 'Folders', 'Sorts your photos and videos into tidy folders, by year, event, person or place. You see every move first, and you can undo it.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
     () => typeof window.organizePanel === 'function', 'warn'],
@@ -3573,12 +3574,12 @@ async function fixDateDialog(ids, after) {
     const q = typed.value.trim();
     parsed = null;
     if (!q) { put(saysAs, HINT); notBad('small muted fd-says'); return null; }
-    const r = await apiRaw(`/api/date-parse?q=${encodeURIComponent(q)}`).catch(() => null);
+    const r = await apiRaw(`/api/date-parse?q=${encodeURIComponent(q)}${ids.length === 1 ? `&id=${ids[0]}` : ''}`).catch(() => null);
     if (!r || typed.value.trim() !== q) return null;
     if (r.error) { bad(r.error); return null; }
     parsed = r.date;
     put(saysAs, 'Saves as ', h('b', {}, r.label), r.date.length < 10 ? ' (sorts as its first day)' : '',
-      r.more.length ? [', and also shows up for ', h('b', {}, r.more.join(' · '))] : '');
+      r.more.length ? [', and also shows up for ', h('b', {}, r.more.join(' · '))] : '', earlyLine(r));
     notBad('small fd-says ok');
     return parsed;
   };
@@ -4333,7 +4334,7 @@ async function viewArchive(v, again) {
 // (the photo gets its old date back) before anything is written. Writing asks once more, showing the photos.
 function dateFixPanel() {
   const waiting = datesToSave();
-  return h('div', {}, printedPanel(() => waiting.reload()), waiting.box);
+  return h('div', {}, earlyPanel(() => waiting.reload()), printedPanel(() => waiting.reload()), waiting.box);
 }
 function datesToSave() {
   const box = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Checking…'));

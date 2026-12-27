@@ -185,6 +185,7 @@ function photoEditPanel(it, d, after) {
     h('div', { class: 'pe-head' },
       h('b', {}, d.date_said ? d.date_said.when : fmtDate(d.taken_at, true)),
       d.other_dates && d.other_dates.length ? h('div', { class: 'small muted' }, 'Also from ', d.other_dates.join(' · ')) : null,
+      earlyLine(d),
       canEdit ? h('button', { class: 'link', onclick: () => fixDateDialog([it.id], after) }, 'Wrong date?') : null,
       h('div', { class: 'small muted pe-file', title: d.path }, d.filename)),
     h('div', { class: 'pe-sec' },

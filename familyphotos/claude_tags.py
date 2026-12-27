@@ -14,7 +14,7 @@ import os
 import re
 import sqlite3
 
-from . import paths, tagkinds
+from . import paths, tagkinds, tooearly
 from .catalog import Library, now
 
 AUTO_APPLY = 0.8  # at or above: applied; below: sent to Review
@@ -178,6 +178,8 @@ def _apply_date_estimate(lib: Library, pids: list[int], est: dict) -> int:
         return 0
     n = 0
     for pid in pids:
+        if tooearly.who(c, pid, str(date)[:10]):
+            continue  # somebody in it wasn't born yet
         cur = c.execute(
             "UPDATE photos SET taken_at=?, date_source='claude' WHERE id=? AND date_source IN ('folder','suspect','file')",
             (str(date)[:10] + "T12:00:00", pid),
