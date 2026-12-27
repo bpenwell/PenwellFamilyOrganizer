@@ -500,7 +500,7 @@ function drawFacePanel(box, v, st) {
 
   const counts = sm.faces ? `${plural(sm.faces, 'face')}: ${sm.confirmed.toLocaleString()} named by you, ${sm.auto.toLocaleString()} recognized by the app` : '';
   const findBtn = sm.photos_to_check || !sm.photos_checked
-    ? start({}, sm.photos_checked ? `Check ${plural(sm.photos_to_check, 'new photo')}` : 'Look for faces', 'primary') : null;
+    ? start({}, sm.photos_checked ? `Check ${plural(sm.photos_to_check, 'more photo')}` : 'Look for faces', 'primary') : null;
   const rematchBtn = sm.faces ? start({ refresh_only: true }, 'Check the other faces again', edits ? 'primary' : '',
     'Looks for the people you\'ve named in all the other faces. The app learns from every name and correction you give. It takes a minute or less.') : null;
   const editsLine = sm.faces && edits ? h('div', { class: 'small muted' }, `${plural(edits, 'face')} named or corrected since the last check`) : null;

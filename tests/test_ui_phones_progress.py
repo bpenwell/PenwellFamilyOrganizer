@@ -181,17 +181,18 @@ def test_the_photos_land_as_prints_while_they_come_in(page, tmp_path):  # noqa: 
     def send(name, data):
         assert _req(rx, "POST", f"/{rx.token}/upload?name={name}&size={len(data)}&offset=0", data)[0] == 200
 
-    files = [open(f, "rb").read() for f in _photos(tmp_path, 9)]
+    files = [open(f, "rb").read() for f in _photos(tmp_path, 10)]
     _say(rx, phase="sending", total=10, sent=0, bytes_total=10_000_000, bytes_sent=0)
-    page.wait_for_selector(".ph-prints:visible")
-    assert page.locator(".ph-print-place").count() == 8 and page.locator(".ph-print").count() == 0
-    assert page.locator(".ph-print-place").first.bounding_box()["width"] > 220  # the photos are what the page is about
+    page.wait_for_selector(".ph-phone[data-phase=sending]")
+    assert page.locator(".ph-print-place").count() == 0 and not page.is_visible(".ph-prints")  # no gray places before there are photos
     assert page.get_attribute(".ph-prints", "aria-hidden") == "true"
     for i in range(2):
         send(f"IMG_{i}.JPG", files[i])
     send("IMG_2.MOV", b"\0" * 5000)
-    send("IMG_3.JPG", b"not a picture")  # its place just stays empty
+    send("IMG_3.JPG", b"not a picture")  # just left out
     page.wait_for_function("document.querySelectorAll('.ph-print').length === 3", timeout=8000)
+    assert page.locator(".ph-print-place").count() == 3
+    assert page.locator(".ph-print-place").first.bounding_box()["width"] > 220  # the photos are what the page is about
     page.evaluate("document.querySelectorAll('.ph-print').forEach((p) => { p.mark = 1; })")
     n = len(asked)
     page.wait_for_timeout(3500)  # two more looks: nothing is asked for again
@@ -202,8 +203,10 @@ def test_the_photos_land_as_prints_while_they_come_in(page, tmp_path):  # noqa: 
         send(f"IMG_{i}.JPG", files[i])
     page.wait_for_function("document.querySelectorAll('.ph-print').length === 7", timeout=8000)
     send("IMG_8.JPG", files[8])
+    page.wait_for_function("document.querySelectorAll('.ph-print').length === 8", timeout=8000)
+    send("IMG_9.JPG", files[9])
     page.wait_for_function("!document.querySelector('.ph-print-place .ph-print').mark", timeout=8000)
-    page.wait_for_function("document.querySelectorAll('.ph-print').length === 7", timeout=8000)
+    page.wait_for_function("document.querySelectorAll('.ph-print').length === 8", timeout=8000)
     page.emulate_media(reduced_motion="reduce")
     assert page.evaluate("getComputedStyle(document.querySelector('.ph-print')).animationName") == "none"
     # the page shows how far it is, so the bottom bar doesn't, and a small window fits the whole header
