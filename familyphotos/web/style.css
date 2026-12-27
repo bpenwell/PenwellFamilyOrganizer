@@ -386,6 +386,17 @@ button.busy::after { content: ""; display: inline-block; width: 10px; height: 10
 .dup-all-panel .bar { margin: 8px 0 6px; }
 .dup-all-panel ul { margin: 4px 0 0; }
 
+/* tags, date, event and story for a whole set (together.js) */
+.modal.together { width: min(620px, 94vw); }
+.tg-strip { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; margin: 0 0 6px; }
+.tg-strip img, .tg-strip .fd-noimg, .tg-more { width: 100%; height: 72px; object-fit: cover; border-radius: 5px; }
+.tg-more { display: grid; place-items: center; font-weight: 600; border: 1px solid var(--line); }
+.tg-tag { display: flex; gap: 8px; margin: 0 0 6px; }
+.modal .tg-tag select { width: auto; flex: 0 0 auto; }
+.tg-tag input { flex: 1; min-width: 0; }
+.modal .tg-not { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
+.tg .fd-says:empty { display: none; }
+
 /* search home: one big box, like a search engine */
 main.hero { margin: 0 auto; padding: 12vh 24px 60px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
 .hero-title { font-size: 34px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
