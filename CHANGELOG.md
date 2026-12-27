@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.70.1 — 2026-12-27
+
+Fixed: gray empty squares on the import page while your phone sent photos that were already on your drive.
+
+- Only new photos are shown now, as they come in. If there are none yet, the page says so.
+- They are still shown when you leave the page and come back.
+
 ## 2.70.0 — 2026-12-27
 
 You can now find pictures that are almost one color, such as black frames and plain blue strips, and clear them together.
