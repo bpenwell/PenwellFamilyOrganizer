@@ -1080,7 +1080,23 @@ async function viewPeople(v) {
 // People in the background without a name are folded away below the others.
 let bgFacesOpen = null;  // the photo whose folded faces were opened: still open when the panel redraws
 const faceDrafts = new Map();  // names typed on a face that couldn't be saved: still there when the panel redraws
-function viewerFaces(it, d, info, media) {
+// The name box somebody is in while the panel is filled again, and what they typed so far. The old box must not save
+// that half name when it goes, so it is switched off.
+function faceTyping(info) {
+  const box = document.activeElement;
+  if (!box || !info.contains(box) || !box.matches('.vface input') || box.disabled) return null;
+  const at = { face: Number(box.closest('.vface').dataset.face), text: box.value, from: box.selectionStart, to: box.selectionEnd };
+  box.disabled = true;
+  return at;
+}
+function faceTypingOn(info, at) {
+  const box = info.querySelector(`.vface[data-face="${at.face}"] input`);
+  if (!box || box.disabled) return;
+  box.value = at.text;
+  box.focus({ preventScroll: true });
+  box.setSelectionRange(at.from, at.to);
+}
+function viewerFaces(it, d, info, media, typing = null) {
   const list = d.faces || [];
   if (!list.length) return;
   ensurePeopleList();
@@ -1100,7 +1116,7 @@ function viewerFaces(it, d, info, media) {
   // only this photo: if they've moved on to the next one, a name half typed there stays
   const typingFace = () => { const a = document.activeElement; return !!a && a.matches('.vface input') && !a.disabled && !!a.value.trim(); };  // saving that name draws it again
   const redraw = { key: `viewer:${it.id}`, run: () => { S.tagsCache = null; peopleNamesAt = 0; return $('.viewer') && !typingFace() && (vItems()[viewerIdx] || {}).id === it.id ? renderViewer() : null; } };
-  const row = (f, typing) => {
+  const row = (f, asked) => {
     const named = f.person && f.person_source !== 'suggested', guess = f.person && !named;
     const input = h('input', { type: 'text', list: 'peoplelist', placeholder: f.person ? 'Who is it then?' : 'Who is this?', 'aria-label': 'Name for this face', disabled: !org, value: faceDrafts.get(f.id) || '' });
     const save = async () => {
@@ -1119,7 +1135,7 @@ function viewerFaces(it, d, info, media) {
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
     input.addEventListener('change', save);
     // a face with a name, or a guess at one, shows that alone: the box to type another name opens when asked for
-    const asks = !f.person || typing || faceDrafts.has(f.id);
+    const asks = !f.person || asked || faceDrafts.has(f.id);
     const rename = () => { const next = row(f, true); el.replaceWith(next); next.querySelector('input').focus(); };
     const not = (label) => h('button', { class: guess ? '' : 'link', title: `This isn't ${f.person}: take the name off this face and the photo`, onclick: (e) => spinning(e.currentTarget, () => saveInTurn(`Taking ${f.person} off a face`, async () => {
       await saveFaces('/api/faces/not', { face_ids: [f.id], name: f.person });
@@ -1152,10 +1168,10 @@ function viewerFaces(it, d, info, media) {
   };
   const inBack = (f) => !!f.background && (!f.person || f.person_source === 'suggested');
   const front = list.filter((f) => !inBack(f)), back = list.filter(inBack);
-  const sec = h('div', { class: 'viewer-faces' }, h('div', { class: 'small muted' }, `Faces (${list.length})`), front.map((f) => row(f)),
+  const sec = h('div', { class: 'viewer-faces' }, h('div', { class: 'small muted' }, `Faces (${list.length})`), front.map((f) => row(f, !!typing && typing.face === f.id)),
     back.length ? h('details', { class: 'vface-back', open: bgFacesOpen === it.id || back.some((f) => f.id === it.face_id || faceDrafts.has(f.id)),
       ontoggle: (e) => { if (e.currentTarget.open) bgFacesOpen = it.id; else if (bgFacesOpen === it.id) bgFacesOpen = null; } },
-    h('summary', { class: 'small muted' }, `${back.length === 1 ? '1 person' : `${back.length} people`} in the background`), back.map((f) => row(f))) : null);
+    h('summary', { class: 'small muted' }, `${back.length === 1 ? '1 person' : `${back.length} people`} in the background`), back.map((f) => row(f, !!typing && typing.face === f.id))) : null);
   const stories = info.querySelector('.vstories');
   if (stories) info.insertBefore(sec, stories); else add(info, sec);
   const focus = list.find((f) => f.id === it.face_id);

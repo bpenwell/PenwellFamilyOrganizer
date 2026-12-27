@@ -2,12 +2,23 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.69.0 — 2026-12-27
+
+You can now tag a whole set of look-alikes at once, such as the pages of a diary.
+
+- In Duplicates, press "Tag all" above the set, then fill in tags, a date, an event or a story.
+- The set leaves Duplicates, and every photo in it is kept. Undo puts everything back.
+
 ## 2.68.3 — 2026-12-27
 
 Fixed: on Windows, the app could suddenly close by itself while it read the dates printed on your photos and videos.
 
 - It could happen on any page, often soon after you opened a drive.
 - You don't need to do anything. Reading the dates goes on by itself after the update.
+
+Fixed: "Always receive from my phone" could disappear for a few seconds right after you ticked it.
+
+A name box you opened beside a photo stays open while the last name is being saved.
 
 ## 2.68.2 — 2026-12-27
 

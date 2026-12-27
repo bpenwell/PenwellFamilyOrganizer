@@ -6,6 +6,22 @@ from .test_ui_phones import page  # noqa: F401
 from .test_ui_phones_localsend import _open, _shot
 
 
+def test_the_switch_stays_on_when_the_drive_answers_slowly(page):  # noqa: F811
+    """The page is drawn again after the tick: its new switch says so at once, not only when the next answer is here."""
+    _open(page)
+    page.wait_for_selector(".ph-always")
+    page.evaluate("""() => { const real = window.fetch;
+      window.fetch = async (u, o) => { const r = await real(u, o);
+        if (String(u).endsWith('/api/phones/always') && (!o || !o.method || o.method === 'GET')) await new Promise((d) => setTimeout(d, 2500));
+        return r; };
+      document.querySelector('.ph-always').id = 'old'; }""")
+    page.click("#old .ph-always-tick")
+    page.wait_for_selector(".ph-always:not(#old)", state="attached")
+    assert page.is_visible(".ph-always") and page.is_checked(".ph-always-tick")
+    assert "On" in page.inner_text(".ph-always-say")
+    assert not page.errors, page.errors
+
+
 def test_turn_it_on_leave_the_page_and_turn_it_off(page, tmp_path, monkeypatch):  # noqa: F811
     from familyphotos import always, immich
     from familyphotos import server as srv_mod

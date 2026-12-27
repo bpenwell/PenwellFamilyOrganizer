@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, ahead, ai_tags, always, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
-               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, tooearly, toolpics, transcribe, updater, vault, videos)
+               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -918,7 +918,7 @@ _counts: dict = {}     # db_path -> what Manage's comparison last found, or the 
 _compared: dict = {}  # question -> the last comparison: what it found, and what it rested on
 OTHER_CHANGES = [0]  # goes up after every POST that may change the duplicates in another way than taking photos out
 # deletes, archiving, hiding, putting back and "Not duplicates" are worked into the last list instead of comparing every photo again
-ONLY_TAKES_OUT = frozenset({"/api/vault/hide", "/api/delete", "/api/duplicates/all", "/api/duplicates/keep-all", "/api/second-copy/look", "/api/delete/look"})
+ONLY_TAKES_OUT = frozenset({"/api/vault/hide", "/api/delete", "/api/duplicates/all", "/api/duplicates/keep-all", "/api/together", "/api/second-copy/look", "/api/delete/look"})
 
 
 def _after_removals(lib: Library, key) -> dict | None:
@@ -2684,6 +2684,71 @@ def edit_tags(body: dict) -> dict:
             "match_later": bool(people_removed) and faces.match_due(lib)}
 
 
+def tag_together(body: dict) -> dict:
+    """Tags, a date, an event and a story for every photo of a set at once (web/together.js). Everything is checked before the first
+    change, and all of it is one Undo (together.py)."""
+    from .scanner import CantMove, move_to_event
+
+    lib = STATE.require_organize()
+    ids = together.live(lib, body.get("ids") or [])
+    if not ids:
+        raise ApiError(400, "Those photos aren't in the library any more.")
+    tags = body.get("tags") or []
+    if any(tagkinds.kind(t.get("group") or "") not in claude_tags.GROUPS or not (t.get("name") or "").strip() for t in tags):
+        raise ApiError(400, "Pick a kind of tag and type a name.")
+    date, event, story = str(body.get("date") or "").strip(), body.get("event") or {}, str(body.get("story") or "").strip()
+    if date:
+        try:
+            datefix.parse_typed_dates(date)
+        except ValueError as e:
+            raise ApiError(400, str(e))
+    eid, name = event.get("id"), str(event.get("name") or "").strip()
+    if eid and not lib.conn().execute("SELECT 1 FROM events WHERE id=?", (int(eid),)).fetchone():
+        raise ApiError(400, "That event isn't there any more.")
+    if not (tags or date or eid or name or story):
+        raise ApiError(400, "Fill in at least one of the boxes.")
+    was = together.Before(lib, ids)
+    out = {"photos": len(ids), "moving": 0, "waits": 0, "split_into": []}
+    if date:  # first, so the event's own dates are worked out from the new one
+        r = edit_tags({"ids": ids, "date": date})
+        out.update(moving=r["moving"], waits=r["waits"])
+    if eid or name:
+        try:
+            moved = move_to_event(lib, ids, int(eid) if eid else None, None if eid else name)
+        except CantMove as e:
+            raise ApiError(400, str(e))
+    if tags:  # after the event: moving takes the old event's name off the photos
+        out["split_into"] = edit_tags({"ids": ids, "add": tags})["split_into"]
+    stories, author = [], str(body.get("author") or "")
+    if story and name and not eid:  # the new event holds just these photos: one story, changed in one place
+        stories.append(lib.save_story("event", str(moved["event_id"]), story, author=author))
+    elif story:  # an event that was there already has other photos too
+        c = lib.conn()
+        for i in ids:
+            path = c.execute("SELECT path FROM photos WHERE id=?", (i,)).fetchone()[0]
+            stories.append(lib.save_story("photo", path, story, author=author, export=False))
+        lib.export_stories()
+    key = str(body.get("not_duplicates") or "") or None
+    if key:
+        dupes.keep_all(lib, [key])
+    else:
+        OTHER_CHANGES[0] += 1  # the set stays on the page, with its new date and tags
+    out["run"] = was.keep(lib, stories, key)
+    return out
+
+
+def undo_together(body: dict) -> dict:
+    lib = STATE.require_organize()
+    r = together.undo(lib, int(body.get("run") or 0))
+    if r is None:
+        raise ApiError(409, "This can't be undone here any more. Open a photo to change its tags, date or event.")
+    if r["hidden"]:
+        dupes.keep_all(lib, [r["hidden"]], on=False)
+    if r["dated"]:
+        _dates_changed(lib, r["dated"])
+    return {"photos": len(r["ids"])}
+
+
 def date_suggestions(pid: int) -> dict:
     """Dates this photo probably should have: its copies and look-alikes, and its neighbours in the folder."""
     lib = STATE.require_lib()
@@ -3738,6 +3803,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(lib.describe())
         if path == "/api/tags":
             return self._json(edit_tags(body))
+        if path == "/api/together":
+            return self._json(tag_together(body))
+        if path == "/api/together/undo":
+            return self._json(undo_together(body))
         if path == "/api/this-is":
             lib = STATE.require_organize()
             try:
