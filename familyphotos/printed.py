@@ -188,7 +188,7 @@ class Engine:
     # the reader knows 18,000 signs, most of them Chinese; these are the ones a date can have, and where they are in its list
     SIGNS = {33 + i: ch for i, ch in enumerate("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")}
     SIGNS |= {7: "'", 12: ",", 13: "-", 14: ".", 15: "/", 16: ":", 28: "'", 702: "'", 703: "'", 18709: " "}
-    TALL = 48
+    TALL, WIDEST = 48, 960
 
     def __init__(self):
         got = {k: find_model(k) for k in MODELS}
@@ -197,6 +197,9 @@ class Engine:
         self.find_net = cv2.dnn.readNet(got["finder"])
         self.read_net = cv2.dnn.readNet(got["reader"])
         self.lock = threading.Lock()
+        # The widest line first, a blank one. OpenCV 5.1 gets a part of the reader ready for the first line it sees: when that is a narrow one
+        # (up to 96 dots), a wider one later is written past the end of its memory, and Windows ends the app at once (0xC0000409 in cv2.pyd).
+        self.read(np.zeros((self.TALL, self.WIDEST, 3), np.uint8))
 
     def lines(self, rgb: "np.ndarray") -> list[tuple[float, float, float, float]]:
         """Where there is a line of writing: x, y, w, h as fractions of the picture, the lowest first."""
@@ -226,7 +229,7 @@ class Engine:
     def read(self, cut: "np.ndarray") -> tuple[str, float]:
         """What a line says, and how sure the reader was of the letter it was least sure of."""
         h, w = cut.shape[:2]
-        x = cv2.resize(cut, (min(960, max(48, round(self.TALL * w / h / 8) * 8)), self.TALL), interpolation=cv2.INTER_CUBIC)
+        x = cv2.resize(cut, (min(self.WIDEST, max(48, round(self.TALL * w / h / 8) * 8)), self.TALL), interpolation=cv2.INTER_CUBIC)
         self.read_net.setInput((x[:, :, ::-1].astype(np.float32) / 127.5 - 1).transpose(2, 0, 1)[None])
         p = self.read_net.forward()[0]
         text, score, before = "", 1.0, 0

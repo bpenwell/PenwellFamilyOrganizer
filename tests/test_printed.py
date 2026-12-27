@@ -306,3 +306,35 @@ def test_a_catalog_from_before_videos_gets_the_new_columns(lib):  # noqa: F811
     c.executescript("DROP TABLE printed_dates; CREATE TABLE printed_dates (photo_id INTEGER PRIMARY KEY, quick_hash TEXT, date TEXT)")
     printed.ensure_schema(c)
     assert {"at", "spans"} <= {r[1] for r in c.execute("PRAGMA table_info(printed_dates)")}
+
+
+def test_the_reader_starts_with_the_widest_line(monkeypatch):
+    """OpenCV on Windows ends the whole app when the first line it reads is narrow and a later one is wide (0xC0000409)."""
+    if printed.cv2 is None:
+        pytest.skip("no OpenCV")
+    widths = []
+
+    class Net:
+        def setInput(self, x):
+            widths.append(x.shape[-1])
+
+        def forward(self):
+            return printed.np.zeros((1, 4, 10), printed.np.float32)
+
+    monkeypatch.setattr(printed, "find_model", lambda kind: kind)
+    monkeypatch.setattr(printed.cv2.dnn, "readNet", lambda path: Net())
+    eng = printed.Engine()
+    for w in (60, 5000):
+        eng.read(printed.np.zeros((48, w, 3), printed.np.uint8))
+    assert widths[0] == max(widths) and widths[1] < 100
+
+
+@pytest.mark.skipif(not all(printed.find_model(k) for k in printed.MODELS), reason="date readers not downloaded")
+def test_a_narrow_line_and_then_a_wide_one():
+    import os
+    import subprocess
+    import sys
+
+    code = "import numpy as np; from familyphotos import printed; e = printed.Engine(); [e.read(np.zeros((48, w, 3), np.uint8)) for w in (72, 960)]; print('fine')"
+    p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert p.returncode == 0 and "fine" in p.stdout, p.stderr[-500:]
