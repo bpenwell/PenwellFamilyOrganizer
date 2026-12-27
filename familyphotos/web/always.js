@@ -2,6 +2,7 @@
 /* Import › "Always receive from my phone" (always.py): a switch at the foot of the import page, there at every step of an import,
    so turning it off is where the bottom bar's "Open import" leads. */
 
+let alwaysTurned = null;  // the answer to the tick, for the switch on the page that is drawn again right after
 window.phAlways = function phAlways(onTurned) {
   const tick = h('input', { type: 'checkbox', class: 'ph-always-tick' });
   const say = h('div', { class: 'small muted ph-always-say', role: 'status' });
@@ -16,23 +17,28 @@ window.phAlways = function phAlways(onTurned) {
       : st.listening ? 'On. Photos from Immich come in whenever Hand-Down Drive is open. Untick this to stop.'
         : `On, but not ready yet. ${st.trouble || 'Getting ready…'}`;
   };
+  let turns = 0;  // an answer asked for before the tick no longer counts
   tick.onchange = async () => {
     const on = tick.checked;
+    turns += 1;
     tick.disabled = true;
     const st = await guard(() => api(on ? '/api/phones/always' : '/api/phones/always/off', {}));
     tick.disabled = false;
     if (!st) { tick.checked = !on; return; }
     draw(st);
-    if (on && onTurned) onTurned();
+    if (on && onTurned) { alwaysTurned = st; onTurned(); }
   };
   let there = false;
   const look = async () => {
     if (there && !el.isConnected) return;
     there = there || el.isConnected;
+    const asked = turns;
     const st = document.hidden ? null : await api('/api/phones/always').catch(() => null);
-    if (st && !tick.disabled) draw(st);
+    if (st && !tick.disabled && asked === turns) draw(st);
     setTimeout(look, 3000);
   };
+  if (alwaysTurned) draw(alwaysTurned);
+  alwaysTurned = null;
   look();
   return el;
 };
