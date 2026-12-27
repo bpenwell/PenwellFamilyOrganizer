@@ -1,6 +1,6 @@
 # Import with the Immich phone app
 
-The first choice on Import › From phone, called "Whole albums". "Photos you pick" (LocalSend, up to 999 at a time) is beside it. [Immich](https://immich.app) is a free phone app that backs up whole albums. It is made for people who
+The first choice on Import › Phone photos, called "Whole albums". "Hand-picked" (LocalSend, up to 999 at a time) is beside it. [Immich](https://immich.app) is a free phone app that backs up whole albums. It is made for people who
 run Immich's own photo server at home. Hand-Down Drive answers the phone app itself (`familyphotos/immich.py`), so there is no server to install.
 
 * **Cost:** the app is free in both stores. No account with anyone, no cloud, nothing for us to run.
@@ -38,9 +38,9 @@ Several phones on one Wi-Fi can send at the same time (`familyphotos/phonelogins
 * **Waiting for iCloud** (`icloud`): seen in a real import, three photos every 5 minutes for more than an hour, mostly older ones, while recent ones took a second or two each. The likely reason is
   that Immich gives up on an original in iCloud after 5 minutes. A few photos, then a gap of about 5 minutes, is read as this. We can't see it from here for sure.
 
-## Always receive from my phone
+## Import new photos automatically
 
-A switch at the foot of the import page (`familyphotos/always.py`, `web/always.js`), off until somebody ticks it. While the app is open and the drive is plugged in,
+A tick in Whole albums, and under the phones during an import (`familyphotos/always.py`, `web/always.js`), off until somebody ticks it. While the app is open and the drive is plugged in,
 Immich can send without the import page, and the 10 and 30 minute stops don't apply.
 
 * Kept for each library on this computer, never on the drive: opening somebody else's drive doesn't bring this phone's photos into it.

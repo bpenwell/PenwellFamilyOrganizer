@@ -142,7 +142,7 @@ function sorterBody(opts) {
   const grid = h('div', { class: 'faces sorter-grid' });
   grid.style.setProperty('--face', faceSize() + 'px');
   const count = h('span', { class: 'small muted' });
-  const big = h('div', { class: 'sorter-preview' }, h('div', { class: 'small muted' }, 'Point at a face to see it bigger here. Double-click to see the whole photo.'));
+  const big = h('div', { class: 'sorter-preview' }, h('div', { class: 'small muted' }, 'Point at a face to see it bigger. Double-click for the whole photo.'));
   const pickedBox = h('div', { class: 'sorter-picked' });
   const nameBox = h('input', { type: 'text', list: 'peoplelist', placeholder: opts.mode === 'person' ? 'Move them to… (any name)' : 'Who is this?', 'aria-label': 'Name for the picked faces' });
   const body = h('div', { class: 'sorter' });
@@ -396,7 +396,7 @@ window.faceQuestion = function faceQuestion(box) {
     if (!r.ask || !box.isConnected) return;
     const say = async (btn, yes) => {
       if (!await busy(btn, yes ? 'Starting…' : 'Saving…', () => answerFaces(yes))) return;
-      put(card, h('p', { role: 'status' }, yes ? 'The app will look for faces after it has compared your photos. You can keep using it.' : 'The app won\'t look for faces. You can start it later on the People page.'));
+      put(card, h('p', { role: 'status' }, yes ? 'The app looks for faces next. You can keep using it.' : 'The app won\'t look for faces. You can start it later on the People page.'));
     };
     const card = h('section', { class: 'home-hello face-ask', 'aria-label': FACE_ASK }, h('h2', {}, FACE_ASK), h('p', {}, FACE_WHY),
       h('p', { class: 'small muted' }, FACE_HOW),
@@ -427,7 +427,7 @@ function deleteFacesDialog(sm, after) {
 }
 
 const FACE_RUNNING = ['starting', 'downloading', 'finding', 'matching', 'grouping'];
-const FACE_TIP = 'This happens on this computer. Your photos are never uploaded or changed. The first time, it may download a free face finder (about 39 MB). After that, new photos are checked by themselves. You can delete all face data under Options.';
+const FACE_TIP = 'This happens on this computer. Nothing is uploaded. The first time, it may download a free face finder (about 39 MB). You can delete all face data under Options.';
 function facePanel(v, st) {
   const box = v.querySelector('.face-status') || h('div', { class: 'panel face-status' });
   if (st) drawFacePanel(box, v, st);
@@ -481,7 +481,7 @@ function drawFacePanel(box, v, st) {
   const findBtn = sm.photos_to_check || !sm.photos_checked
     ? start({}, sm.photos_checked ? `Check ${plural(sm.photos_to_check, 'new photo')}` : 'Look for faces', 'primary') : null;
   const rematchBtn = sm.faces ? start({ refresh_only: true }, 'Check the other faces again', edits ? 'primary' : '',
-    'Looks for the people you\'ve named in all the other faces. The app learns from every name and correction you give. It takes a minute or less.') : null;
+    'Looks for the people you\'ve named in the other faces. Takes about a minute.') : null;
   const editsLine = sm.faces && edits ? h('div', { class: 'small muted' }, `${plural(edits, 'face')} named or corrected since the last check`) : null;
 
   const part = (title, text, ...rest) => h('div', { class: 'face-step' }, h('h3', {}, title), h('p', { class: 'small muted' }, text), ...rest);
@@ -489,7 +489,7 @@ function drawFacePanel(box, v, st) {
     h('summary', {}, 'Options'),
     findBtn || !sm.photos_checked ? null : h('p', {}, `✓ Every photo has been checked (${sm.photos_checked.toLocaleString()})`),
     sm.faces ? part('People in the background',
-      ['The app leaves out people who are only in the background of a photo. ', infoTip('Their faces are much smaller than the biggest one, or small and unclear or near the edge. You can name them on this page, under In the background. If the app knows someone well, they still get their name.')],
+      ['The app leaves out people who are only in the background of a photo. ', infoTip('You can still name them, under In the background.')],
       h('label', { class: 'row small' }, h('input', { type: 'checkbox', class: 'show-background', checked: sm.show_background, onchange: async (e) => {
         const box = e.currentTarget, on = box.checked;
         box.disabled = true;
@@ -750,7 +750,7 @@ async function tidyPeople(v) {
   };
   return h('div', { class: 'panel tidy' },
     h('h3', { style: { marginTop: 0 } }, `Tidy up names (${r.suggestions.length})`),
-    h('p', { class: 'small muted' }, 'Some names look like two people, or like the same person twice. Nothing changes until you press a button.'),
+    h('p', { class: 'small muted' }, 'These may be two people in one name, or one person twice.'),
     splits.length > 1 ? h('div', { class: 'row' }, h('button', { onclick: async (e) => {
       let n = 0;
       await busy(e.currentTarget, 'Splitting…', async () => { for (const x of splits) { if (await guard(() => api('/api/people/split', { name: x.name }))) n++; } });
@@ -1045,11 +1045,11 @@ async function viewPeople(v) {
     panel,
     groups.total ? [
       h('h2', {}, `Who are they? (${plural(groups.total, 'group')}) `,
-        infoTip('A few wrong faces are fine: the app leaves out the ones that don\'t clearly belong, and you can take a name off a face later. One person can have several groups, such as baby and grown-up. Give them all the same name.')),
+        infoTip('A few wrong faces are fine. One person can have several groups, such as baby and grown-up. Give them all the same name.')),
       h('p', { class: 'muted small' }, 'One name covers the whole group. Click a face that\'s someone else to leave it out.'),
       groupBox, more] : null,
     org ? await tidyPeople(v) : null,
-    h('h2', {}, 'Everyone ', infoTip('Add a birth date, and you can search for "Alex when he was 10". Is a name on the wrong face? Click the number of faces, pick the wrong ones and move them to the right person.')),
+    h('h2', {}, 'Everyone ', infoTip('Is a name on the wrong face? Click the number of faces, pick the wrong ones and move them to the right person.')),
     r.people.length ? h('div', { class: 'row small people-few', style: { marginBottom: '10px' } },
       h('label', {}, 'Who to list ', fewPick),
       infoTip('Nothing is deleted, and search still finds everyone. Anyone with a birth date, a nickname, details or faces to check is always listed.'),

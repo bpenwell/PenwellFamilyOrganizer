@@ -461,13 +461,11 @@ button.back:hover .svg-icon { transform: translateX(-2px); }
 .presets { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; gap: 2px; margin-bottom: 6px; }
 .presets .preset { border: none; border-radius: 999px; padding: 5px 16px; background: transparent; }
 .presets .preset.on { background: var(--accent); color: var(--accent-ink); }
-.fine-tune, .why-slow { margin-top: 8px; }
+.fine-tune { margin-top: 8px; }
 .done-tasks { margin-top: 8px; }
 .done-tasks summary { cursor: pointer; }
 .done-task { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0 3px 16px; }
-.fine-tune summary, .why-slow summary { cursor: pointer; }
-.why-slow ul { margin: 6px 0 0; padding-left: 20px; }
-.why-slow li { margin: 3px 0; }
+.fine-tune summary { cursor: pointer; }
 .limit input[type=range] { flex: 1; min-width: 160px; accent-color: var(--accent); }
 /* what was said in a video */
 .transcript { margin-top: 16px; }

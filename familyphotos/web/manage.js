@@ -67,26 +67,26 @@ const STEPS = [
     left: (m) => m.dupes ?? null },
   { key: 'blurry', tool: true, first: true, title: 'Blurry',
     why: 'Look through blurry photos. Keep the ones that matter and set the rest aside.',
-    tip: 'Photos that look out of focus. Keep the ones that matter (or make a sharpened copy), and archive the rest. Marking one "it\'s fine" takes it off the list.',
+    tip: 'You can also make a sharpened copy. "It\'s fine" takes a photo off the list.',
     left: (m) => m.blurry ?? null },
   // while faces aren't turned on in this library, the step says so: "Look for faces" on its page starts it
   { key: 'naming', page: 'people', title: 'People',
     why: 'Type a name once, and the app looks for that person in your other photos.',
-    tip: 'The app looks for faces on this computer. Nothing is uploaded. Faces that look alike are grouped together. A guess is a face the app thinks it knows, waiting for your yes or no.',
+    tip: 'Nothing is uploaded. A guess is a face waiting for your yes or no.',
     left: (m) => (!('dupes' in m) ? null : m.faces_off ? 1 : m.faces_groups == null ? undefined : m.faces_groups + (m.faces_guesses || 0)),
     line: (n, m) => m.faces_off ? 'Faces aren\'t turned on yet' : [m.faces_groups ? plural(m.faces_groups, 'group') + ' to name' : '', m.faces_guesses ? plural(m.faces_guesses, 'guess', 'guesses') + ' to check' : ''].filter(Boolean).join(' · '),
     open: () => { S.sub = null; openTab('people'); } },
   { key: 'events', page: 'events', title: 'Events',
     idle: 'Nothing yet. AI tags find these.',
     why: 'Check the names the AI gave your events. A good name makes the day easy to find again.',
-    tip: 'AI tags give events a name. When the AI isn\'t sure of a name or a place, the event waits here for you to confirm or fix.',
+    tip: 'Events the AI wasn\'t sure about wait here.',
     left: (m) => m.events_review ?? null,
     line: (n) => `${plural(n, 'event')} to confirm`,
     open: () => { S.eventsStatus = 'review'; openTab('events'); } },
   { key: 'review', place: 'review', page: 'review', title: 'AI suggestions',
     idle: 'Nothing yet. AI tags find these.',
     why: 'A yes or no for each tag, one at a time or many at once.',
-    tip: 'When the AI isn\'t sure of a place, an event or a thing, the tag waits here. Keep it, remove it or rename it. Nothing changes until you answer.',
+    tip: 'Nothing changes until you answer.',
     left: () => S.lib.stats.review || 0,
     line: (n) => `${plural(n, 'tag')} the AI wasn't sure about`,
     open: () => openTab('review') },
@@ -98,7 +98,7 @@ const STEPS = [
   // only when there are some: most drives have none
   { key: 'thumbs', tool: true, optional: true, title: 'Thumbnails',
     why: 'Clear out small pictures that other programs made from your photos and videos.',
-    tip: 'Photo libraries, music players and other programs save small copies for themselves. They came along when your folders were added. Nothing goes without asking.',
+    tip: 'They came along with your folders. Nothing goes without asking.',
     left: (m) => m.thumbs ?? null },
   // only when it has something waiting
   { key: 'deleted', tool: true, optional: true, title: 'Deleted folder',
@@ -277,7 +277,7 @@ function nextUpCard(m, prog, redraw) {
     h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(100 * prog.done / prog.total)}%` } })),
     h('span', { class: 'small' }, `${prog.done.toLocaleString()} of ${prog.total.toLocaleString()} cleared`,
       prog.today > 0 ? h('b', { class: 'next-today' }, ` · ${prog.today.toLocaleString()} today`) : null,
-      infoTip('Counts the duplicates cleared, faces named and tags checked so far. The count is kept on this computer.'))) : null;
+      null)) : null;
   if (!nx) {
     return h('section', { class: 'next-up done' + (counting ? ' counting' : '') },
       h('div', { class: 'next-kicker' }, counting ? 'Counting what\'s waiting…' : 'All caught up'),
@@ -352,7 +352,7 @@ function manageHub(v) {
     const list = empty ? null : h('details', { class: 'checklist', open: box.querySelector('.checklist') ? box.querySelector('.checklist').open : PREF.get('stepsOpen', false) },
       h('summary', {}, h('span', {}, 'Your checklist'),
         h('span', { class: 'muted small manage-count' }, [`${done} done`, todo ? `${todo} to do` : '', idle ? `${idle} nothing yet` : ''].filter(Boolean).join(' · ')),
-        infoTip('The box above always has your next step. Open this list to see every step, or to do one out of turn.')),
+        null),
       h('div', { class: 'tool-cards steps' }, steps.map((st, i) => stepRow(st, m, i))));
     if (list) list.addEventListener('toggle', () => PREF.set('stepsOpen', list.open));
     put(box,

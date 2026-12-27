@@ -130,7 +130,7 @@ def file_of(lib: Library, pid: int) -> str:
     if not here or os.path.splitext(p)[1].lower() not in metadata.DOC_EXTS:
         raise CantOpen("That document can't be opened from here.")
     if not os.path.isfile(p):
-        raise CantOpen("The document isn't on your drive any more. Press Import, then Refresh, to bring the list up to date.")
+        raise CantOpen("The document isn't on your drive any more. Use Manage › Settings and help › Refresh to bring the list up to date.")
     return p
 
 

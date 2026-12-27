@@ -1421,7 +1421,7 @@ class WifiReceiver:
       a phone, or the family presses Cancel, Finish or Stop. After the family leaves the page it carries on in the
       background only if a phone has connected, and stops by itself once the phone says it's finished or nothing
       new has happened for `BACKGROUND_IDLE` (about a minute after leaving if no phone ever connected).
-      With "Always receive from my phone" (`always`, always.py) it stays on for as long as the app is open.
+      With "Import new photos automatically" (`always`, always.py) it stays on for as long as the app is open.
       A phone in the middle of sending is told first (`GOODBYE`, a couple of seconds, no new files taken).
     * It listens on the home-network address only, and answers only on `/<token>/...`, where the token is
       a long random string that is only in the QR code. Every other address gets a plain 404.
@@ -1440,7 +1440,7 @@ class WifiReceiver:
     OLD_NEWS = 10 * 60   # receiving all day (`always`): a phone that left in the middle isn't in the bottom bar for longer
     BACKGROUND_IDLE = 10 * 60  # page left, phone connected but not sending: how long to wait for more
     QUIET_PICK = 10 * 60       # a phone choosing or preparing that says nothing for this long closed its page
-    FIREWALL_HINT_AFTER = 25
+    FIREWALL_HINT_AFTER = 60
     QUIET_ADD = 6        # seconds without uploads before what came in is added to the library (page still open)
     GOODBYE = 2.5        # when it stops: how long to stay reachable so a phone that is sending hears it
     LAST_FILE = 20       # Finish waits for files on their way, as long as they got something in the last seconds
@@ -1548,7 +1548,7 @@ class WifiReceiver:
                     self.immich = Immich(self).start()
                 except (OSError, sqlite3.Error) as e:
                     diag.record("Import with Immich", e)
-                    raise CantImport("Hand-Down Drive couldn't get ready for Immich. Send photos you pick with LocalSend, or restart the app and try again.") from None
+                    raise CantImport("Hand-Down Drive couldn't get ready for Immich. Choose Hand-picked, or restart the app and try again.") from None
 
     def hello(self, device: str) -> None:
         """A phone reached this computer (its page, or LocalSend)."""
@@ -2395,7 +2395,7 @@ class _PhoneHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         r = self._route()
         if r == "":
-            self._send(200, phone_page().encode("utf-8"), "text/html; charset=utf-8")
+            self._send(200, phone_page(*([self.rx.localsend.name] if self.rx.localsend else [])).encode("utf-8"), "text/html; charset=utf-8")
         elif r and r.startswith("in/"):
             self._send(200, login_page(self.rx, r[3:]).encode("utf-8"), "text/html; charset=utf-8")
         elif r == "app":  # is LocalSend on this phone? (it answered the computer's announcement)
@@ -2501,8 +2501,9 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                 return
 
 
-def phone_page() -> str:
-    return PHONE_PAGE
+def phone_page(name: str = "Hand-Down Drive") -> str:
+    """`name`: what LocalSend calls this computer (localsend.name_for)."""
+    return PHONE_PAGE.replace("__NAME__", html.escape(name))
 
 
 def login_page(rx: WifiReceiver, password: str) -> str:
@@ -2687,7 +2688,6 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
   <div id="fin-list"></div>
   <button class="big" id="finish-btn">Done</button>
   <button class="second" id="fin-more">Send more</button>
-  <p class="muted hide" id="fin-keep">These are on one drive. Keep them on your phone until you've made a second copy.</p>
   <details class="hide" id="fin-how">
     <summary>How to close this tab</summary>
     <ol>
@@ -2765,10 +2765,9 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
 </div>
 
 <div class="card" id="ls-card">
-  <h1 id="ls-title" tabindex="-1">Send your photos home</h1>
+  <h1 id="ls-title" tabindex="-1">Send your photos</h1>
   <ul class="checks" role="list">
     <li class="ok">Connected to the computer</li>
-    <li class="ok">Full-size originals <span class="muted">The app always sends them.</span></li>
     <li id="ls-check" role="status">LocalSend app <span class="muted" id="ls-note">Free, made by other people. Needed once.</span></li>
   </ul>
   <div id="ls-stores" role="group" aria-labelledby="ls-ask">
@@ -2780,9 +2779,9 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
   <ol class="how" role="list">
     <li id="ls-open">Open <b>LocalSend</b>. <span class="muted">The first time, allow it to use your local network and your photos.</span></li>
     <li>Tap <b>Send</b>, then <b>Media</b>, and pick your photos.</li>
-    <li>Tap <b>Hand-Down Drive</b> under Nearby devices.</li>
+    <li>Tap <b>__NAME__</b>.</li>
   </ol>
-  <p class="muted">Phone nearly full? Send a few hundred at a time. Live Photos arrive as still photos.</p>
+  <p class="muted">Live Photos arrive as still photos.</p>
   <p class="muted" id="ls-side" role="status"></p>
   <button class="stop-send" id="ls-again" type="button" hidden>LocalSend isn't on this phone?</button>
 </div>
@@ -2848,7 +2847,7 @@ $('ls-again').addEventListener('click', () => {
   $('ls-stores').hidden = false;
   $('ls-again').hidden = true;
   $('ls-check').className = '';
-  $('ls-title').textContent = 'Send your photos home';
+  $('ls-title').textContent = 'Send your photos';
   $('ls-note').textContent = 'Free, made by other people. Needed once.';
   $('ls-get').focus();
 });
@@ -3146,8 +3145,7 @@ function showFinish(c) {
   const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
   put('fin-title', title);
   put('fin-line', line);
-  put('fin-left', !c.removed ? '' : `${many(c.removed)} left out because ${c.removed === 1 ? 'it was' : 'they were'} deleted or hidden before. Keep ${c.removed === 1 ? 'it' : 'them'} on this phone if you still want ${c.removed === 1 ? 'it' : 'them'}.`);
-  $('fin-keep').classList.toggle('hide', !c.sent && !arrived);
+  put('fin-left', !c.removed ? '' : `${many(c.removed)} left out: you deleted or hid ${c.removed === 1 ? 'it' : 'them'} before. Keep ${c.removed === 1 ? 'it' : 'them'} on this phone if you still want ${c.removed === 1 ? 'it' : 'them'}.`);
   $('alldone').classList.toggle('fail', bad);
   $('retry').classList.toggle('hide', !bad || gone);
   put('retry', cut && !problem ? 'Send the rest' : 'Try again');

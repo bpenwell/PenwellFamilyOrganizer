@@ -10,7 +10,7 @@ from .sample_drive import _img
 from .test_app import env  # noqa: F401  (fixture)
 from .test_phones import IPHONE, _req, setup, wifi  # noqa: F401  (fixtures)
 from .test_ui_phones import page  # noqa: F401  (fixture)
-from .manage_boxes import by_hand, open_tool
+from .manage_boxes import by_hand, from_card, open_tool
 
 
 def _open(page):  # noqa: F811
@@ -164,7 +164,7 @@ def test_computer_updates_in_place(page):  # noqa: F811
     _say(rx, phase="checking", total=25)
     page.wait_for_selector(".ph-phone[data-phase=checking]", timeout=8000)
     assert "iPhone picked 25. Checking which are new" in page.locator(".ph-phone").inner_text()
-    assert page.locator(".ph-flow li.now").inner_text().endswith("Saving to the drive")
+    assert page.locator(".ph-flow li.now").inner_text().endswith("Save")
     _say(rx, session="s2", phase="choosing")
     page.wait_for_selector(".ph-phone[data-session=s2]", timeout=8000)
     page.click(".ph-cancel")
@@ -227,7 +227,7 @@ def test_a_card_says_what_it_is_doing(page, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(phones.FolderSource, "fetch", slow)
     _open(page)
-    page.click(".ph-found button")
+    from_card(page)
     page.click(".ph-go", timeout=15000)
     page.wait_for_selector(".ph-progress h3:has-text('Getting the first files')")
     page.wait_for_selector(".ph-progress .ph-line:has-text('files')")
@@ -348,6 +348,6 @@ def test_phone_waits_calmly_with_reduced_motion(page):  # noqa: F811
     assert phone.locator("#wait-time").inner_text() == "1 second so far"
     assert phone.evaluate("() => getComputedStyle(document.querySelector('#waiting .bar'), '::after').animationName") == "none"
     page.wait_for_selector(".ph-phone[data-phase=preparing]", timeout=8000)
-    assert page.locator(".ph-flow li.now").inner_text().endswith("Pick photos")
+    assert page.locator(".ph-flow li.now").inner_text().endswith("Pick")
     assert not phone.errors, phone.errors
     phone.context.close()

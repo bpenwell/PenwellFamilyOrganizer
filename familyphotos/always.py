@@ -1,4 +1,4 @@
-"""Import › "Always receive from my phone": while the app is open, the phone's Immich app (immich.py) can send at any time, without
+"""Import › "Import new photos automatically": while the app is open, the phone's Immich app (immich.py) can send at any time, without
 the import page and without the ways an import ends by itself. Off until somebody turns it on.
 
 * Kept for each library on this computer (`settings.json`), never on the drive: opening somebody else's drive doesn't pour this

@@ -34,16 +34,16 @@
     };
     const phone = typeof window.openPhones !== 'function' ? null : h('div', { class: 'first-phone' },
       h('div', { class: 'first-text' }, h('h2', {}, 'Bring in photos from your phone'),
-        h('p', {}, 'iPhone or Android, over your home Wi-Fi. Send whole albums or only some photos. Nothing is deleted from the phone.'), locked),
+        h('p', {}, 'iPhone or Android, over your home Wi-Fi. Nothing is deleted from the phone.'), locked),
       h('button', { class: 'primary big', onclick: start }, 'Start with my phone'));
     if (phone && typeof licenceStatus === 'function') licenceStatus().then(showLock);
     return h('section', { class: 'first-photos' }, phone,
       h('h3', { class: 'first-other' }, 'Already on a computer or another drive?'),
       h('ol', { class: 'first-steps' },
-        step(1, 'Open the drive\'s folder', 'It opens in a window of its own. Leave what\'s already there: that\'s the app.',
+        step(1, 'Open the drive\'s folder', 'Leave what\'s already in it: that\'s the app.',
           h('button', { onclick: (e) => busy(e.currentTarget, 'Opening…', () => guard(() => api('/api/drive-folder', {}))) }, 'Open the folder')),
-        step(2, 'Copy your photos in', 'Drag your photo folders into that window, and wait until they\'re all copied.'),
-        step(3, 'Press Refresh', 'The app finds your photos and makes a thumbnail of each one. Then you can browse.',
+        step(2, 'Copy your photos in', 'Drag your photo folders into it, and wait until they\'re all copied.'),
+        step(3, 'Press Refresh', 'Your photos then show up here.',
           h('button', { onclick: async () => { if (await guard(() => api('/api/scan', {}))) showScan(S.drive, S.lib.name); } }, 'Refresh'))));
   };
 

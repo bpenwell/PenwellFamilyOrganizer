@@ -36,7 +36,7 @@ def test_not_now_is_remembered(page, app_url, monkeypatch):  # noqa: F811
     page.click("#tabs button[data-tab=videos]")
     page.wait_for_selector(".videos-page .speech-offer")
     words = page.inner_text(".speech-offer")
-    assert "6 long videos, about 12 hours in all" in words and "on this computer" in words and "476 MB" in words and "hours, and you can pause it" in words
+    assert "6 long videos, about 12 hours in all" in words and "Nothing is uploaded" in words and "476 MB" in words and "and you can pause it" in words
     shot(page, "videos-light")
     page.fill("header.top input[type=search]", "garden party")  # looking for something: it stays out of the way
     page.wait_for_selector("#vchips .chip")

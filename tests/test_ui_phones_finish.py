@@ -8,10 +8,10 @@ from .sample_drive import _img
 from .test_app import env  # noqa: F401  (fixture)
 from .test_phones import _req
 from .test_ui_phones import page  # noqa: F401  (fixture)
-from .manage_boxes import by_hand, open_import, open_tool
+from .manage_boxes import by_hand, from_card, open_import, open_tool
 
 SHOTS = os.environ.get("PHONE_SHOTS")
-GONE = (".ph-qr", ".ph-head", ".ph-how", ".ph-found", ".ph-finish", ".ph-recv", ".ph-flow li.now", ".ph-phone", ".tool-head")
+GONE = (".ph-qr", ".ph-head", ".ph-how", ".ph-found", ".ph-finish", ".ph-recv", ".ph-flow", ".ph-phone", ".tool-head")
 
 
 def shots(pg, name):
@@ -81,19 +81,17 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     assert rx.on and rx.in_library == 6
     only_the_finish(pg)
     assert pg.locator(".ph-see").is_enabled() and pg.get_by_text("Sort into folders").count() == pg.get_by_role("button", name="Folders", exact=True).count() == 0  # it happened by itself
-    pg.wait_for_selector(".ph-year")
-    assert pg.locator(".ph-year").all_inner_texts() == ["2025 6"] and "under 2025" in pg.inner_text(".ph-years")
     pg.wait_for_function("() => { const i = [...document.querySelectorAll('.ph-fan img')]; return i.length === 5 && i.every((x) => x.naturalWidth); }")
-    assert "until you've made a second copy" in pg.inner_text(".ph-keep")
-    assert "read back from the drive" in pg.inner_text(".ph-safe")
+    said = pg.inner_text(".ph-finale")  # the number, the button and nothing else (the family asked for this)
+    assert pg.locator(".ph-year").count() == 0 and "read back" not in said and "second copy" not in said and pg.locator(".ph-times:visible").count() == 0
     shots(pg, "finish")
     pg.wait_for_function("() => document.querySelector('.ph-say').textContent === '6 photos saved to your drive'")
     # polling leaves it alone: focus stays, nothing is rebuilt or read out again
     pg.evaluate("() => { window.changes = 0; new MutationObserver((m) => { changes += m.length; }).observe(document.querySelector('.ph-focus-view'), { childList: true, subtree: true, characterData: true }); }")
-    pg.focus(".ph-year")
+    pg.focus(".ph-more")
     ph.say("finished")
     pg.wait_for_timeout(3500)
-    assert pg.evaluate("document.activeElement.className").endswith("ph-year") and pg.evaluate("changes") == 0
+    assert pg.evaluate("document.activeElement.className").endswith("ph-more") and pg.evaluate("changes") == 0
     # the phone picks more: progress again, then the total of this import
     rx.QUIET_ADD = 0.5
     ph.say("choosing")
@@ -103,36 +101,13 @@ def test_wifi_finish_takes_over_by_itself(wifi):
     ph.send(7, 8)
     ph.say("done", sent=8)
     pg.wait_for_selector(".ph-done-title:text('8 photos saved to your drive')", timeout=20000)
-    pg.wait_for_selector(".ph-year:has-text('8')")
+    pg.wait_for_selector(".ph-see:enabled", timeout=20000)
     pg.click(".ph-see")
     pg.wait_for_function("() => document.querySelectorAll('.cell').length === 8")
     pg.wait_for_selector(".chip:has-text('Just imported')")
     pg.go_back()
     open_import(pg)
     by_hand(pg)
-    assert not pg.errors, pg.errors
-
-
-def test_before_you_clear_your_phone(wifi):
-    pg, ph, rx = wifi
-    rx.QUIET_ADD = 0.5
-    ph.say("sending", total=2)
-    ph.send(61, 62)
-    ph.say("done", sent=2)
-    pg.click(".ph-clear", timeout=20000)
-    pg.wait_for_selector(".modal.clear-phone")
-    steps = pg.locator(".clear-phone .clear-steps li").all_inner_texts()
-    assert len(steps) == 5
-    for said, words in zip(steps, ("Do they look right?", "Make a second copy on another drive", "never deletes them for you", "on your other devices too", "Recently Deleted")):
-        assert words in said
-    assert "Live Photos sent with LocalSend arrive as still photos" in pg.inner_text(".clear-phone")
-    shots(pg, "clear")
-    pg.click(".clear-phone button:has-text('Close')")
-    assert pg.locator(".ph-finale").is_visible()
-    pg.click(".ph-clear")
-    pg.click(".clear-phone button:has-text('Make a second copy')")
-    pg.wait_for_selector(".clone-intro")
-    assert not pg.locator(".modal").count()
     assert not pg.errors, pg.errors
 
 
@@ -204,8 +179,7 @@ def test_not_done_while_a_phone_still_has_photos(wifi, tmp_path):
     pg.wait_for_selector(".ph-finale.partly")
     assert title(pg) == "Stopped: 2 photos saved to your drive"
     assert "6 not sent yet" in pg.locator(".ph-done-line").inner_text()
-    assert pg.locator(".ph-clear").count() == 0  # not all here: no word about clearing
-    assert "only on your phone" in pg.inner_text(".ph-not-here")
+    assert "Don't delete the rest from your phone" in pg.inner_text(".ph-not-here")
     only_the_finish(pg)
     pg.wait_for_selector(".ph-see:enabled", timeout=20000)
     shots(pg, "stopped")
@@ -242,7 +216,7 @@ def test_failed_files_are_folded_away(wifi):
     assert title(pg) == "4 photos checked, 2 new ones saved to your drive, 1 didn't copy"
     assert pg.locator(".ph-done-line").count() == 0  # the title has every number
     assert pg.locator(".ph-errors summary").inner_text() == "See what didn't copy"
-    assert pg.locator(".ph-clear").count() == 0
+    assert "Don't delete that one from your phone" in pg.inner_text(".ph-not-here")
     assert not pg.locator(".ph-errors ul").is_visible()
     shots(pg, "failed")
     pg.click(".ph-errors summary")
@@ -270,28 +244,24 @@ def test_finish_button_and_videos_only(wifi):
 
 
 def test_card_finish_and_import_more(page):  # noqa: F811
-    open_tool(page, "phones")
-    by_hand(page)
-    page.click(".ph-found button")
+    from_card(page)
     page.wait_for_selector(".ph-go", timeout=15000)
     page.click(".ph-go")
     page.wait_for_selector(".ph-finale", timeout=30000)
     assert title(page) == "4 photos saved to your drive"
-    assert page.locator(".ph-keep, .ph-clear").count() == 0  # a card isn't a phone
     only_the_finish(page)
-    assert page.locator(".ph-flow li.done").count() == 4  # every step ticked
     page.wait_for_function("() => { const i = [...document.querySelectorAll('.ph-fan img')]; return i.length > 1 && i.every((x) => x.naturalWidth); }")
     shots(page, "card")
     page.click("#tabs button[data-tab=photos]")
     open_import(page)
     page.wait_for_selector(".ph-finale")  # not acted on yet: still there
-    page.click(".ph-more")  # nothing is left on the card: back to the start, with its line still there
-    by_hand(page)
+    page.click(".ph-more")  # nothing is left on the card: back to the drives, with its line still there
+    page.wait_for_selector(".ph-pick")
     assert page.locator(".ph-finale").count() == 0
     page.click(".ph-found button")
     page.wait_for_selector(".ph-allin", timeout=15000)
     page.click(".ph-back")
-    by_hand(page)
+    page.wait_for_selector(".ph-pick")
     assert not page.errors, page.errors
 
 
@@ -307,7 +277,7 @@ def test_it_counts_what_is_saved_and_never_calls_a_deleted_photo_here(wifi):
     pg.wait_for_selector(".ph-finale", timeout=20000)
     assert title(pg) == "5 photos checked, 4 new ones saved to your drive"
     assert pg.locator(".ph-done-line").count() == 0
-    assert "2 left out because they were deleted or hidden before" in pg.inner_text(".ph-left-out")
+    assert "2 left out: you deleted or hid them before" in pg.inner_text(".ph-left-out")
     shots(pg, "left-out")
     assert not pg.errors, pg.errors
 
@@ -322,12 +292,9 @@ def test_the_finish_screen_says_what_took_the_time(wifi, monkeypatch):  # noqa: 
     ph.say("sending", total=2, bytes_total=100)
     ph.send(1, 2)
     ph.say("finished", total=2, sent=2, bytes_total=100, bytes_sent=100)
-    line = pg.locator(".ph-times summary")
-    line.wait_for()
-    assert line.inner_text() == "Saved in 2 minutes. Most of that was photos coming in over the Wi-Fi."
-    line.click()
-    rows = pg.locator(".ph-times").inner_text()
-    assert "Reading each one back to check it" in rows and "1 min 10 s" in rows and "74%" in rows
-    importclock.later("t1", sorting=12)  # known later: it shows up, and what was opened stays open
-    pg.wait_for_function("() => document.querySelector('.ph-times[open]') && document.querySelector('.ph-times').innerText.includes('Sorting them')")
+    pg.wait_for_selector(".ph-times:visible")
+    assert pg.inner_text(".ph-times b") == "Took 1 min 35 s" and "%" not in pg.inner_text(".ph-times")
+    assert [t.strip() for t in pg.locator(".ph-times-key > span").all_inner_texts()] == ["Wi-Fi 1 min 10 s", "Drive 25 s"]
+    wide = [pg.locator(f".ph-times-bar i[data-who={w}]").bounding_box()["width"] for w in ("wifi", "drive")]
+    assert 2.4 < wide[0] / wide[1] < 3.2  # as long as the time it took
     shots(pg, "times")
