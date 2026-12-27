@@ -1,8 +1,9 @@
 """Whole albums with Immich, the first choice on the import page, with LocalSend beside it."""
+import os
 import socket
 import time
 
-from .manage_boxes import by_hand, open_tool
+from .manage_boxes import by_hand, open_import, open_tool
 from .test_app import env  # noqa: F401
 from .test_immich import Phone
 from .test_localsend import _photos
@@ -124,4 +125,39 @@ def test_cancel_while_immich_sends_says_it_was_stopped(page, tmp_path):  # noqa:
     assert page.locator(".ph-finale .ph-check").inner_text() == "!" and page.locator(".ph-flow:visible").count() == 0
     page.wait_for_selector(".ph-finale .ph-see:not([disabled])")
     _shot(page, "pc-immich-cancelled")
+    assert not page.errors, page.errors
+
+
+def test_photos_that_are_here_already_leave_no_empty_places(page, env, tmp_path, monkeypatch):  # noqa: F811
+    """The first time, Immich sends whole albums: long runs of photos the drive has, with a new one here and there."""
+    from familyphotos import immich
+
+    rx = _open(page)
+    monkeypatch.setattr(immich.Immich, "QUIET", 120)
+    phone = Phone(rx)
+    assert phone.sign_in()[0] == 201
+    here = os.path.join(env, "Pictures", "2005 Lake Trip", "DSC0001.jpg")
+
+    def copies(n):
+        for _ in range(n):
+            assert phone.send(here)[1]["status"] == "duplicate"
+
+    copies(9)
+    page.wait_for_selector(".ph-none-new:has-text('No new photos yet')", timeout=8000)
+    assert page.locator(".ph-print-place").count() == 0 and not page.is_visible(".ph-prints")
+    assert page.inner_text(".ph-numbers") == "9 already on your drive"
+    _shot(page, "pc-immich-only-copies")
+    for f in _photos(tmp_path, 2):
+        assert phone.send(f)[1]["status"] == "created"
+    page.wait_for_function("document.querySelectorAll('.ph-print').length === 2", timeout=8000)
+    assert page.locator(".ph-print-place").count() == 2 and page.locator(".ph-none-new").count() == 0
+    _shot(page, "pc-immich-two-new")
+    # a long run of copies later the page is opened again: the new ones are still there to see
+    copies(45)
+    assert all(r["outcome"] == "dupe" for r in rx.status()["received"])
+    page.goto(page.url.split("#")[0] + "#/photos")
+    page.wait_for_selector("header.top .phones-btn")
+    open_import(page)
+    page.wait_for_function("document.querySelectorAll('.ph-print').length === 2", timeout=15000)
+    assert page.locator(".ph-print-place").count() == 2
     assert not page.errors, page.errors
