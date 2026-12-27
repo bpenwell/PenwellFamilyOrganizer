@@ -1,5 +1,5 @@
 'use strict';
-/* The five boxes on Manage (Import, Clean up, People and tags, Share and back up, Settings and help), and the page each
+/* The boxes on Manage (Your checklist, Import, Clean up, People and tags, Share and back up, Settings and help), and the page each
    one opens: a short list of choices. Everything in TOOLS and PLACES (app.js) belongs to one box; a new tool that isn't
    named here shows under Settings and help › More settings, so nothing gets lost. */
 
@@ -9,6 +9,9 @@ const art = (key, icon) => (STEP_ART[key] ? stepArt(key) : icon);  // the checkl
 
 // A choice is a tool or a place (by its key), with its own title or line where the box says it better.
 const BOXES = [
+  { key: 'checklist', title: 'Your checklist', blurb: 'Tidy your photos, one step at a time.', items: [], page: (v, b) => checklistPage(v, b),
+    when: () => !emptyLibrary(),
+    status: (m) => { if (!('dupes' in m)) return ''; const n = stepCounts(m).todo; return n ? `${n} to do` : 'All done'; } },
   { key: 'import', icon: '⇣', title: 'Import', blurb: 'From a phone, a memory card or another drive.',
     items: [
       { tool: 'phones', title: 'Phone photos', line: 'Over your home Wi-Fi' },
@@ -20,7 +23,8 @@ const BOXES = [
     items: [{ tool: 'screenshots' }, { tool: 'dupes' }, { tool: 'blurry' }, { tool: 'thumbs' }, { tool: 'samefolders' }, { tool: 'organize', line: 'Sort everything by year, event, person or place.', status: true },
       { tool: 'original', line: 'Open a folder by the name it had before it was sorted.' }, { tool: 'dates' }, { place: 'archive' }, { tool: 'deleted', when: (m) => m.deleted > 0 }],
     status: (m) => [m.screenshots ? plural(m.screenshots, 'screenshot') : '', m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
-      m.early ? `${plural(m.early, 'date')} can't be right` : '', m.printed ? `${plural(m.printed, 'printed date')} to check` : '', m.dates ? `${plural(m.dates, 'date')} to save` : ''].filter(Boolean).join(' · ') },
+      m.early ? `${plural(m.early, 'date')} can't be right` : '', m.printed ? `${plural(m.printed, 'printed date')} to check` : '', m.dates ? `${plural(m.dates, 'date')} to save` : '',
+      toMove(m) ? `${plural(toMove(m), 'photo')} to move` : ''].filter(Boolean).join(' · ') },
   { key: 'people', icon: '☺', title: 'People and tags', blurb: 'Name faces and events. Let AI suggest tags.',
     items: [{ place: 'people', line: 'Name faces and pets. Add birthdays.' }, { place: 'events' }, { tool: 'tagging' }, { place: 'review', when: () => S.lib.stats.review > 0 }, { tool: 'transcribe' }],
     status: (m) => (m.faces_off ? 'Faces aren\'t turned on yet'
@@ -32,6 +36,8 @@ const BOXES = [
     more: [{ tool: 'library' }, { tool: 'videos' }, { tool: 'tidy' }, { tool: 'fingerprints' }, { tool: 'opensource' }],
     status: () => (updateReady() ? 'A new version is ready' : '') },
 ];
+// photos that stay where they are until somebody says they may move to the folder of their new date (copycheck.py, `waiting`)
+const toMove = (m) => (m.second_copy && m.second_copy.waiting) || 0;
 const boxItems = (b) => [...b.items, ...(b.more || [])];
 // a tool or page nobody put in a box
 const strays = () => TOOLS.filter((t) => !BOXES.some((b) => boxItems(b).some((i) => i.tool === t.key))).map((t) => ({ tool: t.key }));
@@ -52,10 +58,10 @@ window.openImport = () => {
 };
 
 function boxCards(m) {
-  return h('div', { class: 'box-cards' }, BOXES.map((b) => {
+  return h('div', { class: 'box-cards' }, BOXES.filter((b) => !b.when || b.when()).map((b) => {
     const st = b.status ? b.status(m) : '';
     return h('button', { class: 'tool-card box-card' + (b.key === 'settings' && updateReady() ? ' shine' : ''), 'data-box': b.key, onclick: () => openTool(boxKey(b.key)) },
-      h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, art({ clean: 'dupes', people: 'naming', share: 'clone' }[b.key], b.icon)),
+      h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, art({ clean: 'dupes', people: 'naming', share: 'clone' }[b.key] || b.key, b.icon)),
       h('span', { class: 'tool-text' }, h('b', {}, b.title), h('span', { class: 'muted' }, b.blurb),
         st ? h('span', { class: 'tool-status small todo' }, st) : null));
   }));
@@ -81,7 +87,7 @@ function boxRow(i, m) {
 // The rows again with newer counts. A row that is there already stays the same button: swapped for a new one while
 // somebody is pressing it, the click would be lost.
 function drawRows(box, rows) {
-  const key = (r) => r.dataset.place || r.dataset.tool;
+  const key = (r) => r.dataset.place || r.dataset.tool || r.dataset.step;
   const old = new Map([...box.children].map((r) => [key(r), r]));
   const next = rows.filter(Boolean).map((r) => {
     const was = old.get(key(r));
@@ -94,6 +100,7 @@ function drawRows(box, rows) {
 }
 
 function boxPage(v, b) {
+  if (b.page) { b.page(v, b); return; }
   sameLibrary();
   const list = h('div', { class: 'box-list' });
   const more = h('details', { class: 'box-more', open: PREF.get('moreTools', false) }, h('summary', {}, 'More settings'), h('div', { class: 'box-list' }));

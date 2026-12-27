@@ -6,6 +6,7 @@
 const ORG = { info: null, preview: null };
 
 window.organizeCardStatus = (m) => {
+  if (toMove(m)) return `${plural(toMove(m), 'photo')} to move`;
   if (m.organize == null) return 'Pick how folders look';
   return m.organize ? `${plural(m.organize, 'photo')} not sorted yet` : 'All sorted';
 };
@@ -204,6 +205,7 @@ window.organizePanel = async function organizePanel(box) {
     h('p', { class: 'org-lead' }, 'Put your photos and videos into tidy folders. You see every move first.', infoTip(ORG_SAFETY)),
     info.cant ? h('p', { class: 'org-cant' }, info.cant, ' You can still preview.') : null,
     info.busy ? h('p', { class: 'org-cant' }, info.busy) : null,
+    waitingMoves(info.held, () => window.organizePanel(box)),
     old,
     step(1, 'How should your folders look?', layoutCards),
     step(2, 'Fine-tune', h('div', { class: 'org-opts' }, monthRow, decades, together, keep, work, undated, more)),

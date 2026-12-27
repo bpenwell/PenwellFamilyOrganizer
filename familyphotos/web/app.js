@@ -1358,6 +1358,7 @@ const ICON = {
   auto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16v4"/></svg>',
   dark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6 8.5 12l6 6"/></svg>',
+  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11M7.5 10.500 12 15l4.500-4.500M4 16.500v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
   phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
 };
 function svgIcon(name) { const s = h('span', { class: 'svg-icon', 'aria-hidden': 'true' }); s.innerHTML = ICON[name]; return s; }
@@ -1445,7 +1446,7 @@ function showLibrary() {
       h('span', { class: 'spacer' }),
       typeof window.freeBadge === 'function' ? window.freeBadge() : null,
       typeof window.luckyButton === 'function' ? window.luckyButton() : null,
-      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, '📱 Import'),
+      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, svgIcon('download'), 'Import'),
       themeSwitch()),
     h('div', { id: 'arriving', role: 'status', hidden: true }),
     h('div', { id: 'view' }));
@@ -3459,7 +3460,7 @@ const TOOLS = [
   ['act', 'organize', '▦', 'Folders', 'Sort by year, event, person or place. You see every move first.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
     () => typeof window.organizePanel === 'function', 'warn'],
-  ['act', 'deleted', '⌫', 'Deleted folder', 'Photos that older versions of the app set aside. Move them to the Archive, where you can put them back.',
+  ['act', 'deleted', '⌫', 'Deleted folder', 'Photos that older versions of the app set aside.',
     (m) => m.deleted == null ? '' : m.deleted ? `${plural(m.deleted, 'file')} waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
   ['run', 'phones', '📱', 'Import', 'New photos from a phone, another drive or a memory card.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel', 'ph-page'),
@@ -3468,7 +3469,7 @@ const TOOLS = [
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
   ['run', 'secondcheck', '✓', 'Check copy', 'Does your second copy have everything?',
-    () => (typeof window.secondCheckStatus === 'function' ? window.secondCheckStatus() : ''), panelOf('secondCheckPanel'),
+    (m) => (typeof window.secondCheckStatus === 'function' ? window.secondCheckStatus(m) : ''), panelOf('secondCheckPanel'),
     () => typeof window.secondCheckPanel === 'function', null, true],
   ['run', 'merge', '⇄', 'Names and tags', 'Add the names a relative already gave to the photos you both have.',
     () => (typeof window.mergeCardStatus === 'function' ? window.mergeCardStatus() : ''), panelOf('mergePanel'),
@@ -3479,35 +3480,35 @@ const TOOLS = [
      () => '', panelOf('originalPanel'), () => typeof window.originalPanel === 'function'],
   ['run', 'samefolders', '⧉', 'Duplicate folders', 'Folders with the same photos in them.',
      () => '', panelOf('sameFoldersPanel'), () => typeof window.sameFoldersPanel === 'function'],
-  ['run', 'labels', '⌂', 'Family folders', 'Choose which folders are for the family. The others stay out of your library, AI tags and copies.',
+  ['run', 'labels', '⌂', 'Family folders', 'Choose which folders belong in your library.',
     () => '', panelOf('labelsPanel'), () => typeof window.labelsPanel === 'function'],
   ['run', 'tagging', '✦', 'AI tags', 'AI suggests places, events and things to search for.',
     () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} without tags` : 'Every event has tags', panelOf('aiTagsPanel'),
     () => typeof window.aiTagsPanel === 'function'],
   ['run', 'transcribe', '♪', 'Speech', 'Search what people say in your home videos.',
     (m) => (m.speech ? `${window.speechHours(m.speech.hours)} of long videos to do` : ''), panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
-  ['more', 'jobs', '≡', 'Activity', 'See what the app is working on, pause it, or make it go slower or faster.',
+  ['more', 'jobs', '≡', 'Activity', 'See what the app is working on, or pause it.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
-  ['more', 'videos', '▶', 'Video thumbnails', 'The small still picture you see for each video before you play it.',
+  ['more', 'videos', '▶', 'Video thumbnails', 'The small picture you see for each video.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
   ['more', 'tidy', '✎', 'Old AI tags', 'Tidy tags that earlier versions of AI tags added.', () => '', plain(cleanupPanel)],
   ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, and how much room they take.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
-  ['more', 'carry', '⛁', 'App on drive', 'Put Hand-Down Drive on the drive, so it opens on another computer too.',
+  ['more', 'carry', '⛁', 'App on drive', 'Put the app on the drive, so it opens on another computer too.',
     () => '', plain(carryPanel)],
   ['more', 'progress', '★', 'Progress', 'What was done on this drive so far, and who you can find now.',
     () => '', panelOf('progressPanel'), () => typeof window.progressPanel === 'function'],
   ['more', 'help', '?', 'Help', 'Answers, keyboard shortcuts and how to reach us.', () => '', panelOf('helpPanel'),
     () => typeof window.helpPanel === 'function'],
-  ['more', 'desktop', '▣', 'Desktop icon', 'Open Hand-Down Drive from an icon, without looking for the file.',
+  ['more', 'desktop', '▣', 'Desktop icon', 'Open the app from an icon on your desktop.',
     () => '', plain(desktopPanel)],
   ['more', 'quit', '⏻', 'Close app', 'Closing this browser tab doesn\'t end the app. Close it before you unplug your drive.',
     () => '', plain(quitPanel), () => S.inBrowser],
-  ['more', 'updates', '↑', 'Updates', 'Get the newest version of the app, and see what has changed.',
+  ['more', 'updates', '↑', 'Updates', 'Get the newest version, and see what changed.',
     () => (UPD.status && UPD.status.available ? 'A new version is ready' : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
   ['more', 'licence', '⚿', 'Product key', 'Your key and what it unlocks.',
     () => (typeof window.licenceCardStatus === 'function' ? window.licenceCardStatus() : ''), panelOf('licencePanel'),
     () => typeof window.licencePanel === 'function', undefined, true],
-  ['more', 'diagnostics', '⚕', 'Report problem', 'Something went wrong? Tell us, and send the details that help us fix it.', () => '', plain(diagnosticsPanel)],
+  ['more', 'diagnostics', '⚕', 'Report problem', 'Something went wrong? Tell us.', () => '', plain(diagnosticsPanel)],
   ['more', 'opensource', '§', 'Open-source parts', 'The free software that Hand-Down Drive is built with, and its licenses.', () => '', plain(openSourcePanel)],
   ['more', 'fingerprints', '#', 'File list', 'Only if you once made a list of your files with a survey tool (inventory.csv).', () => '', plain(inventoryPanel)],
   ['more', 'drives', '⏏', 'Switch drive', 'Close this drive\'s photos and open another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],
@@ -3515,14 +3516,14 @@ const TOOLS = [
 
 // the pages that used to be tabs, as the first row of Manage
 const PLACES = [
-  ['events', '❖', 'Events', 'Photos taken around the same time, grouped together. You name them, or AI suggests a name.',
+  ['events', '❖', 'Events', 'Photos taken around the same time, grouped together.',
     () => `${n0(S.lib.stats.events)} events${S.lib.stats.events_untagged ? ` · ${n0(S.lib.stats.events_untagged)} without a name` : ''}`, () => 0],
   ['people', '☺', 'People', 'Name people. Add birth dates, nicknames and places.', () => 'Names, faces and places', () => 0],
-  ['review', '?', 'AI suggestions', 'The AI wasn\'t sure about these tags. Say which are right, one photo or many at a time.',
+  ['review', '?', 'AI suggestions', 'Tags the AI wasn\'t sure about. Say which are right.',
     () => S.lib.stats.review ? `${n0(S.lib.stats.review)} to check` : 'Nothing to check', () => S.lib.stats.review || 0],
   ['archive', '▤', 'Archive', 'Photos you set aside. Put them back, or delete them for good.',
     () => S.lib.stats.archived ? `${n0(S.lib.stats.archived)} archived` : 'Nothing archived', () => 0],
-  ['vault', '🔒', 'Hidden photos', 'Photos only you can open, with a passcode. They never go into a copy of the drive.',
+  ['vault', '🔒', 'Hidden photos', 'Photos only you can open, with a passcode.',
     () => (typeof window.vaultCardStatus === 'function' ? window.vaultCardStatus() : ''), () => 0],
 ];
 
@@ -3544,9 +3545,9 @@ async function viewManage(v) {
     tool.render(body);
     return;
   }
-  const opened = boxByTool(S.tool);  // boxes.js: one of the five boxes on Manage, opened
+  const opened = boxByTool(S.tool);  // boxes.js: one of the boxes on Manage, opened
   if (opened) boxPage(v, opened);
-  else manageHub(v);  // manage.js: Next up, the checklist, the five boxes
+  else manageHub(v);  // manage.js: Next up and the boxes
 }
 
 // ---------------------------------------------------------------- dates, duplicates, deleting
@@ -3609,7 +3610,7 @@ async function fixDateDialog(ids, after) {
     if (after) after();
     if (r.moving && ids.length === 1) showMoved(ids[0]);
     toastAction((ids.length > 1 ? `Date fixed for ${plural(ids.length, 'photo')}.` : 'Date fixed.') + (r.moving ? ` ${ids.length > 1 ? 'They\'re' : 'It\'s'} moving to the right folder.` : '')
-      + (r.waits ? ` ${ids.length > 1 ? 'The files stay' : 'The file stays'} where ${ids.length > 1 ? 'they are' : 'it is'} until you answer a question in Manage.` : ''), 'Undo', async () => {
+      + (r.waits ? ` ${ids.length > 1 ? 'The files stay' : 'The file stays'} where ${ids.length > 1 ? 'they are' : 'it is'} until you move ${ids.length > 1 ? 'them' : 'it'} in Manage › Clean up › Folders.` : ''), 'Undo', async () => {
       const u = await guard(() => api('/api/datefix/forget', { ids }));
       if (u) { toast('Put the old date back.'); if (after) after(); }
     });

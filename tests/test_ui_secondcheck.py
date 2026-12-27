@@ -47,8 +47,8 @@ def test_check_fill_and_pass(page, copy, monkeypatch):  # noqa: F811
     assert os.path.isfile(copy) and "has everything" in page.inner_text(".sc-passed")
     page.goto(page.url.split("#")[0] + "#/manage")
     page.reload()
-    page.wait_for_selector(".copy-state")
-    assert "are also on Backup, checked" in page.inner_text(".copy-state")
+    page.click(".box-card[data-box=share]")
+    page.wait_for_selector(".box-row[data-tool=secondcheck]:has-text('Everything is on Backup')")
     assert not page.errors
 
 

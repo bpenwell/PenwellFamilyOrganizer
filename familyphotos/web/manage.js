@@ -2,12 +2,11 @@
 //
 // * "Next up" at the top: the one step to do now, with a big Start button. If you were in the middle of a
 //   step that still has work, it offers to pick that up instead ("Pick up where you left off").
-// * The checklist, folded until someone opens it: every step, always in the same order with the same number, each
-//   with what's left, one ✓ when it's done ("Nothing yet" when nothing ever came up for it) and an ⓘ.
-//   A bar shows how much has been cleared since the work arrived, and how much today.
+// * The checklist, a box like the others (boxes.js) that opens a page: every step, always in the same order with the
+//   same number, each with what's left, one ✓ when it's done ("Nothing yet" when nothing ever came up for it) and an ⓘ.
 // * Inside a step, a guide bar replaces the plain "‹ Manage" link: Step 3 of 6, what's left, and a Next
 //   button to the next step that has work, so nobody has to come back to the list to find it.
-// * Everything else is in five boxes, each opening a short list of choices (boxes.js).
+// * Everything else is in the boxes beside it, each opening a short list of choices (boxes.js).
 // Progress is kept on this computer only (localStorage), per library.
 
 let manageSummary = {};
@@ -37,6 +36,8 @@ function infoTip(text, label = 'What is this?') {
 // The steps' own pictures: drawn alike, so they stay clear at any size (letters and signs looked thin, and a ✓ as the
 // picture of a step read as "done")
 const STEP_ART = {
+  import: '<path d="M12 3.5v11"/><path d="m7.500 10.500 4.500 4.500 4.500-4.500"/><path d="M4 16.500v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+  checklist: '<path d="m3.500 6.500 1.700 1.700 3-3.400M3.500 16.500l1.700 1.700 3-3.400"/><path d="M12 7h8.500M12 17h8.500"/>',
   screenshots: '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M10 7h4M10 10h4M10 13h2.500"/><path d="M11.500 18.500h1"/>',
   dupes: '<rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 4h11a2 2 0 0 1 2 2v11"/><path d="m3.5 17 3.5-3.5 3 3 2-2 3.5 3.5"/>',
   blurry: '<path d="M12 3.5s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11Z"/><path d="M9.5 15a2.7 2.7 0 0 0 2.5 2.6"/>',
@@ -68,11 +69,11 @@ const STEPS = [
     tip: 'Pictures of a phone or computer screen, found by their name, their folder or a note the phone leaves in the file.',
     left: (m) => m.screenshots ?? null },
   { key: 'dupes', tool: true, first: true, title: 'Duplicates',
-    why: 'Clear out extra copies. Every one you clear is one less photo to name and tag.',
+    why: 'Clear out extra copies.',
     tip: 'Exact copies: the same file in more than one place. Nearly identical: the same picture with a small change in the file, such as the date. Look-alikes: smaller or edited versions, and shots taken moments apart.',
     left: (m) => m.dupes ?? null },
   { key: 'blurry', tool: true, first: true, title: 'Blurry',
-    why: 'Look through blurry photos. Keep the ones that matter and set the rest aside.',
+    why: 'Keep the ones that matter. Set the rest aside.',
     tip: 'You can also make a sharpened copy. "It\'s fine" takes a photo off the list.',
     left: (m) => m.blurry ?? null },
   // while faces aren't turned on in this library, the step says so: "Look for faces" on its page starts it
@@ -84,26 +85,26 @@ const STEPS = [
     open: () => { S.sub = null; openTab('people'); } },
   { key: 'events', page: 'events', title: 'Events',
     idle: 'Nothing yet. AI tags find these.',
-    why: 'Check the names the AI gave your events. A good name makes the day easy to find again.',
+    why: 'Check the names the AI gave your events.',
     tip: 'Events the AI wasn\'t sure about wait here.',
     left: (m) => m.events_review ?? null,
     line: (n) => `${plural(n, 'event')} to confirm`,
     open: () => { S.eventsStatus = 'review'; openTab('events'); } },
   { key: 'review', place: 'review', page: 'review', title: 'AI suggestions',
     idle: 'Nothing yet. AI tags find these.',
-    why: 'A yes or no for each tag, one at a time or many at once.',
+    why: 'Say yes or no to each tag.',
     tip: 'Nothing changes until you answer.',
     left: () => S.lib.stats.review || 0,
     line: (n) => `${plural(n, 'tag')} the AI wasn't sure about`,
     open: () => openTab('review') },
   { key: 'dates', tool: true, title: 'Dates',
     idle: 'Nothing yet. Dates you fix wait here.',
-    why: 'Save your fixed dates in the photo files, so other apps sort these photos right too.',
+    why: 'Save your fixed dates in the files, so other apps show them too.',
     tip: 'Hand-Down Drive shows the dates you fixed already. Only other apps need them in the file.',
     left: (m) => (m.dates == null ? null : m.dates + (m.printed || 0) + (m.early || 0)) },
   // only when there are some: most drives have none
   { key: 'thumbs', tool: true, optional: true, title: 'Thumbnails',
-    why: 'Clear out small pictures that other programs made from your photos and videos.',
+    why: 'Clear out small pictures that other programs made.',
     tip: 'They came along with your folders. Nothing goes without asking.',
     left: (m) => m.thumbs ?? null },
   // only when it has something waiting
@@ -280,7 +281,7 @@ function nextUpCard(m, prog, redraw) {
         h('div', { class: 'next-text' },
           h('h3', {}, counting ? 'One moment' : 'Time to enjoy the photos'),
           h('p', { class: 'muted' }, counting ? 'Looking for duplicates, blurry photos and faces.'
-            : finalAvailable() ? 'Your library is tidy: a good moment to hand a copy to the family.'
+            : finalAvailable() ? 'A good moment to hand a copy to the family.'
               : 'New photos bring new steps here.'))),
       counting ? null : h('div', { class: 'next-actions' },
         finalAvailable() ? h('button', { class: 'primary next-final', onclick: openToolStep('clone') }, `${FINAL_STEP.title} ›`) : null,
@@ -289,7 +290,7 @@ function nextUpCard(m, prog, redraw) {
         soFar));
   }
   const { st, resume } = nx;
-  const steps = shownSteps(m), rest = steps.filter((s) => s !== st && stepTodo(s, m) > 0), others = rest.length;
+  const steps = shownSteps(m), others = steps.some((s) => s !== st && stepTodo(s, m) > 0);
   // nothing done here yet: this is the start. Finding faces takes hours by itself, so it's offered beside the first steps
   const fresh = !resume && !prog.worked;
   const faces = st.first && m.faces_off && STEPS.find((s) => s.key === 'naming');
@@ -306,9 +307,7 @@ function nextUpCard(m, prog, redraw) {
       h('button', { class: 'primary next-go', onclick: () => goStep(st) }, resume ? 'Keep going ›' : `Start ›`),
       others ? h('button', { class: 'link', onclick: () => { manageSkipped.add(st.key); PREF.set(`manageLast.${(S.lib && S.lib.id) || 'lib'}`, null); redraw(); } }, 'Skip for now') : null,
       faces ? h('button', { class: 'link next-faces', title: faces.tip, onclick: () => goStep(faces) }, 'Look for faces meanwhile') : null,
-      soFar),
-    others ? h('div', { class: 'next-then small' }, h('span', { class: 'muted' }, 'Also waiting: '),
-      rest.map((s) => h('button', { class: 'link', title: stepLine(s, m), onclick: () => goStep(s) }, `${steps.indexOf(s) + 1}. ${s.title}`))) : null);
+      soFar));
 }
 
 function stepRow(st, m, i) {
@@ -326,35 +325,49 @@ function stepRow(st, m, i) {
     h('span', { class: 'step-go', 'aria-hidden': 'true' }, done ? '' : '›'));
 }
 
+// how many steps are done, to do and without anything yet: every step is in one of these, so the numbers add up to what's there
+function stepCounts(m) {
+  const steps = shownSteps(m);
+  const idle = steps.filter((st) => stepIdle(st, m)).length, done = steps.filter((st) => stepDone(st, m)).length - idle;
+  return { done, idle, todo: steps.length - done - idle };
+}
+
+// The page behind the box "Your checklist" (boxes.js): its rows look like the rows of the other boxes
+function checklistPage(v, b) {
+  sameLibrary();
+  const count = h('p', { class: 'muted small manage-count' });
+  const list = h('div', { class: 'box-list steps' });
+  put(v, h('main', { class: 'content manage box-page checklist' },
+    backButton('Manage', () => openTab('manage')),
+    h('h2', { class: 'manage-title' }, b.title), count, list));
+  const draw = (m) => {
+    noteSeen(m);
+    const n = stepCounts(m);
+    put(count, [`${n.done} done`, n.todo ? `${n.todo} to do` : '', n.idle ? `${n.idle} nothing yet` : ''].filter(Boolean).join(' · '));
+    drawRows(list, shownSteps(m).map((st, i) => stepRow(st, m, i)));
+  };
+  draw(manageSummary);
+  const here = () => list.isConnected && S.view === 'manage' && S.tool === boxKey(b.key);
+  // drawn again while someone reads an ⓘ or is on a row with the keyboard: that stays as it is until the next time
+  const follow = (m) => { if (!list.querySelector('.info-tip:hover, .info-tip.show, :focus-visible')) draw(m); };
+  loadManageSummary().then((m) => { if (here()) { draw(m); followCounts(here, follow); } }).catch(() => { if (here()) draw(manageSummary); });
+}
+
 function manageHub(v) {
   S.tool = null;
   sameLibrary();
   const box = h('div', { class: 'manage-sections' });
   put(v, h('main', { class: 'content manage' },
     h('div', { class: 'manage-head' },
-      h('h2', { class: 'manage-title' }, 'Manage'),
-      h('p', { class: 'muted manage-sub' }, emptyLibrary() ? 'Put some photos on the drive first. The steps to tidy them show up here.'
-        : 'One step at a time. Stop whenever you like.')),
+      h('h2', { class: 'manage-title' }, 'Manage')),
     box));
   const draw = (m) => {
     const empty = emptyLibrary() && typeof window.firstPhotos === 'function';  // no photos: nothing is "tidy" or "done" yet
     const prog = manageProgress(m);
-    const steps = shownSteps(m);
-    // every box is in one of these, so the numbers add up to what's there
-    const idle = steps.filter((st) => stepIdle(st, m)).length, done = steps.filter((st) => stepDone(st, m)).length - idle;
-    const todo = steps.length - done - idle;
-    const list = empty ? null : h('details', { class: 'checklist', open: box.querySelector('.checklist') ? box.querySelector('.checklist').open : PREF.get('stepsOpen', false) },
-      h('summary', {}, h('span', {}, 'Your checklist'),
-        h('span', { class: 'muted small manage-count' }, [`${done} done`, todo ? `${todo} to do` : '', idle ? `${idle} nothing yet` : ''].filter(Boolean).join(' · ')),
-        null),
-      h('div', { class: 'tool-cards steps' }, steps.map((st, i) => stepRow(st, m, i))));
-    if (list) list.addEventListener('toggle', () => PREF.set('stepsOpen', list.open));
     put(box,
       typeof window.viewerNote === 'function' ? window.viewerNote() : null,
       empty ? h('section', { class: 'next-up first-up' }, h('div', { class: 'next-kicker' }, 'Start here'),
         h('h3', {}, 'No photos on this drive yet'), window.firstPhotos()) : nextUpCard(m, prog, (again) => (again ? load(true) : draw(manageSummary))),
-      list,
-      empty ? null : copyState(m, () => load(true)),
       h('h3', { class: 'box-ask' }, 'What would you like to do?'),
       boxCards(m));
   };

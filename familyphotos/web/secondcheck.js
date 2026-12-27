@@ -8,10 +8,12 @@ const scPath = (p) => p.replace(/\//g, ' › ');
 const scName = (x) => x.label || x.letter || x.name;
 const scBad = (r) => r.missing + r.differ + r.unread + r.changed;
 
-window.secondCheckStatus = () => {
+window.secondCheckStatus = (m) => {
   const j = SC.job;
-  return j && SC_ACTIVE.includes(j.state) ? (j.total ? `Checking · ${Math.round((100 * j.done) / j.total)}%` : 'Checking') : '';
+  return j && SC_ACTIVE.includes(j.state) ? (j.total ? `Checking · ${Math.round((100 * j.done) / j.total)}%` : 'Checking') : lastCopy(m && m.second_copy);
 };
+// nothing without a copy: the row itself says what the page is for
+const lastCopy = (c) => (!c || !c.copy ? '' : c.uncovered ? `${plural(c.uncovered, 'photo')} not on ${c.copy.name}` : `Everything is on ${c.copy.name}`);
 
 // It ends hours later, when somebody is on another page: say so there
 window.secondCheckWatch = (all) => {
@@ -195,7 +197,7 @@ window.secondCheckPanel = async function secondCheckPanel(box) {
   const draw = (info) => {
     const last = info.last;
     const error = !last && info.job && info.job.state === 'failed' ? h('p', { class: 'warn' }, info.job.detail) : null;
-    put(box, intro(), error, last ? result(last, info) : null, last ? h('details', { class: 'sc-other' }, h('summary', {}, 'Check another copy'), picker(info)) : picker(info));
+    put(box, intro(), error, last ? result(last, info) : null, last ? h('details', { class: 'sc-other' }, h('summary', {}, 'Check another copy'), picker(info)) : picker(info), askAgainLine(info.went_on, load));
   };
 
   await load();

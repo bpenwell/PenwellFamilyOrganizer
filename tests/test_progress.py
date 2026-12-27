@@ -6,6 +6,7 @@ import pytest
 from familyphotos import faces, lineage, progress, server as srv_mod, vault
 
 from .test_app import env, lib  # noqa: F401  (fixtures)
+from .manage_boxes import open_checklist
 from .test_birthdays import album, playwright  # noqa: F401  (fixture)
 from .test_ui import app_url  # noqa: F401  (fixture)
 
@@ -189,8 +190,11 @@ def test_enough_takes_a_step_off_the_list_for_good(page):
     lib.conn().commit()
     page.goto(page.url0 + "#/manage")
     page.reload()
-    page.wait_for_selector(".step.done[data-step=events]:has-text('Finished. 1 new since')")
+    page.wait_for_selector(".next-up:not(.counting)")
     assert "Events" not in page.inner_text(".next-up")
+    open_checklist(page)
+    page.wait_for_selector(".step.done[data-step=events]:has-text('Finished. 1 new since')")
+    page.click(".box-page > .back")
     page.click(".next-sofar")
     page.click(".prog-left li[data-step=events] .prog-enough")
     page.wait_for_selector(".prog-left li:not(.done)[data-step=events]")
