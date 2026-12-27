@@ -1,8 +1,11 @@
 """The pages themselves: every local file they use exists and is in git, downloads wait for sales to open, help is easy to find."""
 import ast
+import importlib.util
 import json
 import re
 import subprocess
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -176,7 +179,40 @@ def test_guides_keep_their_address_and_say_who_wrote_them(page):
     assert "ooking is free" not in html and "<style" not in html
 
 
-@pytest.mark.parametrize("page", ["index.html", *GUIDES])
+BLOG_PAGES = [p for p in PAGES if p.startswith("blog")]
+
+
+def blog_tool():
+    spec = importlib.util.spec_from_file_location("make_blog", HERE / "tools" / "make_blog.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    return tool
+
+
+def test_the_blog_pages_are_as_new_as_the_posts():
+    made = blog_tool().build()
+    assert sorted(n for n in made if n.startswith("blog") and n.endswith(".html")) == BLOG_PAGES
+    old = [name for name, html in made.items() if text(name) != html]
+    assert not old, "run python website/tools/make_blog.py and commit what it writes"
+
+
+def test_blog_posts_have_what_they_need():
+    posts = blog_tool().posts()
+    assert len({p["slug"] for p in posts}) == len(posts) >= 1
+    tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).date().isoformat()
+    for p in posts:
+        assert re.fullmatch(r"[a-z0-9-]+", p["slug"]) and p["picture_alt"] and p["summary"] and len(p["related"]) >= 2, p["slug"]
+        assert p["published"] <= p.get("updated", p["published"]) <= tomorrow, p["slug"]
+        assert (SITE / "assets" / "blog" / f"{p['slug']}.jpg").stat().st_size < 250_000, p["slug"]
+        body = (HERE / "blog" / f"{p['slug']}.html").read_text("utf-8")
+        # prices live in tiers.json; docs/wording.md: no em dashes
+        assert 'href="/#prices"' in body and not re.search(r"\$\d", body) and "\u2014" not in body, p["slug"]
+        assert f'href="blog-{p["slug"]}"' in text("blog.html") and "drafted with AI help" in text(f"blog-{p['slug']}.html")
+    assert f'href="blog-{posts[0]["slug"]}"' in text("index.html")
+    ET.fromstring(text("blog.xml"))
+
+
+@pytest.mark.parametrize("page", ["index.html", *GUIDES, *BLOG_PAGES])
 def test_links_to_our_own_pages_land_somewhere(page):
     """The page exists, and so does the #part it points to."""
     p = Links()

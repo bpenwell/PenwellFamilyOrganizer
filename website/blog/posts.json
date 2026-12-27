@@ -1,0 +1,29 @@
+[
+  {
+    "slug": "scanned-photos-wrong-date",
+    "title": "Scanned photos show the wrong date: how to fix it in Windows",
+    "description": "Old prints you scanned show up under the day you scanned them. How to change the date taken for one photo or a whole folder in Windows, and what to do when you only know the year.",
+    "summary": "Change one photo or a whole folder in Windows, also when you only know the year.",
+    "published": "2026-12-27",
+    "picture_alt": "A drawn photo of children fishing with their grandfather. The computer says it was taken on December 3, 2026, the day it was scanned. It was really taken in July 1974.",
+    "related": ["guide-label-scanned-photos", "guide-parents-photos"]
+  },
+  {
+    "slug": "google-photos-names",
+    "title": "Moving from Google Photos to your own drive: what happens to the names",
+    "description": "Google Takeout gives you your photos, but the names you gave to faces are not inside them. How to keep the names by making an album for each person before you download.",
+    "summary": "The names you gave to faces aren't inside the photos you download. Make an album for each person first.",
+    "published": "2026-12-27",
+    "picture_alt": "A drawn folder list: a photo named IMG_2041.jpg and its JSON file inside the folder Photos from 2019, and the same photo in a folder named Theo.",
+    "related": ["guide-copy-photos-with-names", "guide-phone-photos-to-pc-without-cable"]
+  },
+  {
+    "slug": "aae-mov-files-iphone-photos",
+    "title": "What are the AAE and MOV files next to iPhone photos? Can you delete them?",
+    "description": "AAE files hold the edits made on an iPhone. A short MOV with the same name as a photo is the moving part of a Live Photo. What you lose if you delete each one, and which to keep.",
+    "summary": "One iPhone photo can be four files on a computer. Here is what each one does, and which to keep.",
+    "published": "2026-12-27",
+    "picture_alt": "Four files that belong to one iPhone photo: IMG_1234.HEIC is the photo, IMG_1234.MOV is the moving part, IMG_1234.AAE is the list of edits, and IMG_E1234.HEIC is the edited photo.",
+    "related": ["guide-phone-photos-to-pc-without-cable", "guide-copy-photos-with-names"]
+  }
+]
