@@ -317,7 +317,7 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     with what's left and a Next button. Coming back offers to pick up where you left off."""
     page.wait_for_selector(".next-up:not(.counting) .next-go")
     assert "Duplicates" in page.locator(".next-up h3").inner_text()
-    assert page.locator(".next-up .next-progress").count() == 1
+    assert page.locator(".next-up .next-progress").count() == 0  # what was done is on Manage > Progress (test_progress.py)
     steps = page.locator(".tool-cards.steps .step").evaluate_all("cs => cs.map(c => c.dataset.tool || c.dataset.place || c.dataset.step)")
     assert steps == ["screenshots", "dupes", "blurry", "events", "review", "dates"]
     review = page.locator(".step[data-place=review]")  # AI tags were never used: nothing somebody finished
