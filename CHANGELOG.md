@@ -2,6 +2,70 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.71.2 — 2026-12-27
+
+Fixed: under "Family and friends" in a person's details, the box for the name was too narrow to read. It now has a line of its own.
+
+## 2.71.1 — 2026-12-27
+
+Fixed: faces were missed in photos that lie on their side or upside down.
+
+- Photos where no face was found are checked once more by themselves. Your photo files aren't changed.
+
+## 2.71.0 — 2026-12-27
+
+You can now see how far you've come with your photos, and who you can find by name.
+
+- On Manage, press "See your progress". The work you did before this update counts too.
+- Had enough of a step? Press "That's enough" on the Progress page. New photos won't undo it.
+
+## 2.70.1 — 2026-12-27
+
+Fixed: gray empty squares on the import page while your phone sent photos that were already on your drive.
+
+- Only new photos are shown now, as they come in. If there are none yet, the page says so.
+- They are still shown when you leave the page and come back.
+
+## 2.70.0 — 2026-12-27
+
+You can now find pictures that are almost one color, such as black frames and plain blue strips, and clear them together.
+
+- Open Manage › Clean up › Thumbnails and pick "Almost one color". "Plain photos" lists the full-size ones.
+- "Smallest first" puts the smallest pictures at the top, there and in Photos.
+- Nothing is deleted until you pick it and say yes.
+
+## 2.69.0 — 2026-12-27
+
+You can now tag a whole set of look-alikes at once, such as the pages of a diary.
+
+- In Duplicates, press "Tag all" above the set, then fill in tags, a date, an event or a story.
+- The set leaves Duplicates, and every photo in it is kept. Undo puts everything back.
+
+## 2.68.3 — 2026-12-27
+
+Fixed: on Windows, the app could suddenly close by itself while it read the dates printed on your photos and videos.
+
+- It could happen on any page, often soon after you opened a drive.
+- You don't need to do anything. Reading the dates goes on by itself after the update.
+
+Fixed: "Always receive from my phone" could disappear for a few seconds right after you ticked it.
+
+A name box you opened beside a photo stays open while the last name is being saved.
+
+## 2.68.2 — 2026-12-27
+
+If the app ever closes by itself, it now keeps a note of what it was doing, so we can find out why.
+
+- Open Manage, then Report problem, and send us the details.
+- Fixed: on Linux, the app could close by itself while it read printed dates and looked for people at the same time.
+
+## 2.68.1 — 2026-12-27
+
+You can now keep looking through your thumbnails while others are being deleted. They leave the page as soon as you confirm.
+
+- An ⓘ explains "Look at these first": the app isn't sure about these pictures, and "Clear all" never takes them.
+- "See the full-size photo" opens the bigger photo the app found for a thumbnail.
+
 ## 2.68.0 — 2026-12-27
 
 You can now sign in each phone by itself, so several people can send photos over the same Wi-Fi.

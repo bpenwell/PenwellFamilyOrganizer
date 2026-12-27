@@ -57,10 +57,27 @@ except Exception:  # pragma: no cover
     cv2 = None
 
 
+def _share_opencv() -> None:
+    """How many processor threads OpenCV uses: said once, before anything uses it, and never again. All tasks share its threads, and
+    another number throws them away while a task may be in the middle of a photo: that ends the whole app without a word
+    (seen on Linux; on Windows OpenCV has other threads, and millions of tries did no harm).
+    A limit picked later is kept by `jobs`: the cap on the whole app on Windows, the rests at each `checkpoint()` elsewhere."""
+    if cv2 is not None and jobs.threads_for_program() < jobs.CPUS:
+        cv2.setNumThreads(jobs.threads_for_program())
+
+
+_share_opencv()
+
+
 # --------------------------------------------------------------------------- tuning
 DETECT_SIDE = 1280          # longest side the detector sees
 MIN_FACE_PX = 28            # smaller faces make poor faceprints
 MIN_SCORE = 0.82            # detector confidence
+# the detector only knows faces the right way up: of the photos lying on their side it misses more than 9 in 10 (docs/sideways-faces.md)
+SURE_UPRIGHT = 0.90         # with a face this clear the photo is the right way up, and isn't looked at turned
+TURNED_SCORE = {1: 0.85, 2: 0.88, 3: 0.85}  # a face in the photo turned clockwise this many quarters: three more looks, so a little stricter
+QUICK_SIDE = 640            # the turned photo is looked at this small first...
+QUICK_SCORE = 0.50          # ...and at full size only when there may be a face in it
 GROUP_SIM = 0.50            # two faces this alike go in the same group (cosine similarity)
 AUTO_SIM = 0.52             # named automatically when this alike a person's confirmed faces...
 AUTO_MARGIN = 0.06          # ...and clearly more alike them than anyone else
@@ -118,7 +135,8 @@ CREATE TABLE IF NOT EXISTS faces (
     status TEXT NOT NULL DEFAULT 'ok',  -- ok | ignored (not a face)
     unknown INTEGER NOT NULL DEFAULT 0, -- "don't know them" yet: out of the groups, still nameable later
     updated_at TEXT,
-    background INTEGER NOT NULL DEFAULT 0 -- only in the background of the photo: no groups, no guesses
+    background INTEGER NOT NULL DEFAULT 0, -- only in the background of the photo: no groups, no guesses
+    turns INTEGER NOT NULL DEFAULT 0    -- quarter turns clockwise that put this face the right way up (the box is in the photo as it is)
 );
 CREATE INDEX IF NOT EXISTS ix_faces_photo ON faces(photo_id);
 CREATE INDEX IF NOT EXISTS ix_faces_cluster ON faces(cluster_id);
@@ -128,7 +146,8 @@ CREATE TABLE IF NOT EXISTS face_scans (
     quick_hash TEXT,
     faces INTEGER,
     source TEXT,                        -- original | preview | none
-    scanned_at TEXT
+    scanned_at TEXT,
+    turned INTEGER NOT NULL DEFAULT 0   -- 1: looked at lying on its side and upside down too
 );
 CREATE TABLE IF NOT EXISTS person_refs ( -- pictures of somebody a relative shared (sharefile.py): a face to go by, in no photo here
     id INTEGER PRIMARY KEY,
@@ -148,6 +167,10 @@ def ensure_schema(c) -> None:
         c.execute("ALTER TABLE faces ADD COLUMN unknown INTEGER NOT NULL DEFAULT 0")
     if "background" not in cols:
         c.execute("ALTER TABLE faces ADD COLUMN background INTEGER NOT NULL DEFAULT 0")
+    if "turns" not in cols:
+        c.execute("ALTER TABLE faces ADD COLUMN turns INTEGER NOT NULL DEFAULT 0")
+    if "turned" not in {r[1] for r in c.execute("PRAGMA table_info(face_scans)")}:
+        c.execute("ALTER TABLE face_scans ADD COLUMN turned INTEGER NOT NULL DEFAULT 0")
     c.commit()
 
 
@@ -226,13 +249,37 @@ def download_models(dest: str | None = None, progress=None, models: dict | None 
 
 # --------------------------------------------------------------------------- engine
 class Face:
-    __slots__ = ("box", "score", "embedding", "crop")
+    __slots__ = ("box", "score", "embedding", "crop", "turns")
 
-    def __init__(self, box, score, embedding, crop):
+    def __init__(self, box, score, embedding, crop, turns=0):
         self.box = box              # (x, y, w, h) fractions
         self.score = score
         self.embedding = embedding  # np.float32[128], unit length
-        self.crop = crop            # JPEG bytes
+        self.crop = crop            # JPEG bytes, the face the right way up
+        self.turns = turns          # quarter turns clockwise that put it the right way up
+
+
+def turn_box(box, turns: int) -> tuple:
+    """Where a box (x, y, w, h as fractions) is once the photo is turned clockwise by so many quarters."""
+    x, y, w, h = box
+    for _ in range(turns % 4):
+        x, y, w, h = 1 - y - h, x, h, w
+    return x, y, w, h
+
+
+def turn_image(img: Image.Image, turns: int) -> Image.Image:
+    """The picture turned clockwise by so many quarters."""
+    how = {1: Image.Transpose.ROTATE_270, 2: Image.Transpose.ROTATE_180, 3: Image.Transpose.ROTATE_90}.get(turns % 4)
+    return img if how is None else img.transpose(how)
+
+
+def _overlap(a, b) -> float:
+    """How much two boxes cover the same place: 0 to 1."""
+    iw = max(0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    ih = max(0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    both = iw * ih
+    union = a[2] * a[3] + b[2] * b[3] - both
+    return both / union if union > 0 else 0
 
 
 def crop_jpeg(img: Image.Image, x: float, y: float, w: float, h: float) -> bytes:
@@ -266,16 +313,41 @@ class Engine:
             scale = DETECT_SIDE / max(img.size)
             img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))),
                              Image.Resampling.BILINEAR)
-        W, H = img.size
+        out = self._faces_in(img, 0, MIN_SCORE)
+        if not any(f.score >= SURE_UPRIGHT for f in out):
+            for turns in self._ways_up(img):
+                for f in self._faces_in(turn_image(img, turns), turns, TURNED_SCORE[turns]):
+                    same = [o for o in out if _overlap(o.box, f.box) > 0.3]
+                    if all(f.score > o.score for o in same):  # the clearest look at a face is the right way up
+                        out = [o for o in out if o not in same] + [f]
+        return out
+
+    def maybe_turned(self, img: Image.Image) -> bool:
+        """A quick look at a small picture: may there be a face in it that isn't the right way up?"""
+        return bool(self._ways_up(img.convert("RGB")))
+
+    def _detect(self, img: Image.Image, score: float):
+        """What the detector sees (its rows), and the pixels it looked at."""
         bgr = np.ascontiguousarray(np.asarray(img)[:, :, ::-1])
-        self.det.setInputSize((W, H))
+        self.det.setInputSize(img.size)
+        self.det.setScoreThreshold(score)
         _, found = self.det.detect(bgr)
+        return ([] if found is None else found), bgr
+
+    def _ways_up(self, img: Image.Image) -> list[int]:
+        """The turns after which there may be a face the right way up."""
+        small = img.copy()
+        small.thumbnail((QUICK_SIDE, QUICK_SIDE), Image.Resampling.BILINEAR)
+        return [t for t in TURNED_SCORE if any(_level(row) for row in self._detect(turn_image(small, t), QUICK_SCORE)[0])]
+
+    def _faces_in(self, img: Image.Image, turns: int, score: float) -> list[Face]:
+        """The faces in a photo that was turned by `turns`, their boxes as they are in the photo before that."""
+        W, H = img.size
+        rows, bgr = self._detect(img, score)
         out: list[Face] = []
-        if found is None:
-            return out
-        for row in found:
+        for row in rows:
             x, y, w, h = (float(v) for v in row[:4])
-            if min(w, h) < MIN_FACE_PX or float(row[-1]) < MIN_SCORE:
+            if min(w, h) < MIN_FACE_PX or float(row[-1]) < score or turns and not _level(row):
                 continue
             aligned = self.rec.alignCrop(bgr, row)
             feat = self.rec.feature(aligned).reshape(-1).astype(np.float32)
@@ -284,21 +356,20 @@ class Engine:
                 continue
             x0, y0 = max(0.0, x), max(0.0, y)
             box = (x0 / W, y0 / H, min(w, W - x0) / W, min(h, H - y0) / H)
-            out.append(Face(box, float(row[-1]), feat / n, crop_jpeg(img, x, y, w, h)))
+            out.append(Face(turn_box(box, -turns), float(row[-1]), feat / n, crop_jpeg(img, x, y, w, h), turns))
         return out
 
 
-def _cap_opencv_threads():
-    def cap(_pct=None) -> None:
-        if cv2 is not None:
-            try:
-                cv2.setNumThreads(jobs.threads_for_program())
-            except Exception:
-                pass
+def _level(row) -> bool:
+    """Is the face in this row of the detector more upright than lying on its side? (By the line between the eyes.)"""
+    dx, dy = float(row[6] - row[4]), float(row[7] - row[5])
+    return dx > 0 and abs(dy) <= dx
 
-    cap._faces = True
-    cap()
-    return cap
+
+def _preview(lib: Library, row) -> Image.Image:
+    """The photo's preview the way the file is, also when somebody turned the photo for viewing."""
+    with Image.open(os.path.join(lib.lib_dir, *row["thumb"].split("/"))) as im:
+        return turn_image(im.convert("RGB"), -(row["view_turns"] or 0) if "view_turns" in row.keys() else 0)
 
 
 def load_for_faces(lib: Library, row) -> tuple[Image.Image | None, str]:
@@ -317,8 +388,7 @@ def load_for_faces(lib: Library, row) -> tuple[Image.Image | None, str]:
             pass
     if row["thumb"]:
         try:
-            with Image.open(os.path.join(lib.lib_dir, *row["thumb"].split("/"))) as im:
-                return im.convert("RGB"), "preview"
+            return _preview(lib, row), "preview"
         except Exception:
             pass
     return None, "none"
@@ -337,14 +407,15 @@ def read_crop(lib: Library, face_id: int) -> bytes | None:
         return data
     # crops can be remade from the preview if faces.sqlite was deleted
     r = lib.conn().execute(
-        "SELECT f.x, f.y, f.w, f.h, p.thumb FROM faces f JOIN photos p ON p.id=f.photo_id WHERE f.id=?", (face_id,)
+        "SELECT f.x, f.y, f.w, f.h, f.turns, p.thumb, p.view_turns FROM faces f JOIN photos p ON p.id=f.photo_id WHERE f.id=?", (face_id,)
     ).fetchone()
     if not r or not r["thumb"]:
         return None
     try:
-        with Image.open(os.path.join(lib.lib_dir, *r["thumb"].split("/"))) as im:
-            W, H = im.size
-            data = crop_jpeg(im.convert("RGB"), r["x"] * W, r["y"] * H, r["w"] * W, r["h"] * H)
+        im = turn_image(_preview(lib, r), r["turns"])
+        W, H = im.size
+        x, y, w, h = turn_box((r["x"], r["y"], r["w"], r["h"]), r["turns"])
+        data = crop_jpeg(im, x * W, y * H, w * W, h * H)
     except Exception:
         return None
     crop_store(lib).put(str(face_id), data)
@@ -560,12 +631,13 @@ def mark_background(lib: Library, photo_ids=None) -> int:
     updates = []
     for where, args in parts:
         by_photo: dict[int, list] = {}
-        for r in c.execute("SELECT f.photo_id, f.id, f.x, f.y, f.w, f.h, f.score, f.background, f.status, p.width, p.height"
+        for r in c.execute("SELECT f.photo_id, f.id, f.x, f.y, f.w, f.h, f.score, f.background, f.status, p.width, p.height, f.turns"
                            " FROM faces f JOIN photos p ON p.id=f.photo_id" + where, args):
             by_photo.setdefault(r[0], []).append(tuple(r)[1:])
         for rows in by_photo.values():
             rows = [r for r in rows if r[7] == "ok"]  # a pattern that isn't a face says nothing about the others
-            flags = [False] * len(rows) if everyone else background_flags([r[1:6] for r in rows], *(rows[0][8:] if rows else ()))
+            flags = [False] * len(rows) if everyone else background_flags(
+                [(*turn_box([v or 0 for v in r[1:5]], r[10]), r[5]) for r in rows], *(rows[0][8:10] if rows else ()))  # its bottom edge is where the feet are
             updates += [(int(b), r[0]) for r, b in zip(rows, flags) if int(b) != r[6]]
     c.commit()
     if updates:
@@ -1065,6 +1137,18 @@ class _FaceCtl(jobs.Job):
         _set_wanted(self.db_path, "stopped")
 
 
+# photos to look at: never checked, or changed since. And once more where no face was found before the app also looked at photos turned
+_NEW = "(s.photo_id IS NULL OR COALESCE(s.quick_hash,'') != COALESCE(p.quick_hash,''))"
+_TO_CHECK = (" FROM photos p LEFT JOIN face_scans s ON s.photo_id=p.id"
+             " WHERE p.status='ok' AND (p.kind='photo' OR (p.kind='video' AND p.thumb IS NOT NULL))"
+             f" AND ({_NEW} OR (s.turned=0 AND s.faces=0))")
+
+
+def turned_due(lib: Library) -> bool:
+    """Are there photos without a face that were never looked at lying on their side?"""
+    return lib.conn().execute(f"SELECT 1{_TO_CHECK} AND NOT {_NEW} LIMIT 1").fetchone() is not None
+
+
 class FaceJob:
     """Find faces in photos not checked yet, then name matches and regroup the rest."""
 
@@ -1119,10 +1203,8 @@ class FaceJob:
     def _todo(self) -> list:
         c = self.lib.conn()
         return c.execute(
-            "SELECT p.id, p.path, p.kind, p.thumb, p.quick_hash, s.quick_hash AS scanned_hash, s.photo_id AS scanned"
-            " FROM photos p LEFT JOIN face_scans s ON s.photo_id=p.id"
-            " WHERE p.status='ok' AND (p.kind='photo' OR (p.kind='video' AND p.thumb IS NOT NULL))"
-            " AND (s.photo_id IS NULL OR COALESCE(s.quick_hash,'') != COALESCE(p.quick_hash,''))"
+            "SELECT p.id, p.path, p.kind, p.thumb, p.view_turns, p.quick_hash, s.quick_hash AS scanned_hash, s.photo_id AS scanned,"
+            f" NOT {_NEW} AS again{_TO_CHECK}"
             " ORDER BY p.taken_at DESC"
         ).fetchall()
 
@@ -1167,10 +1249,6 @@ class FaceJob:
             todo = self._todo()
             self.total = len(todo)
             lib.meta_set("faces_enabled", "1")
-            # OpenCV spreads the detector over every processor thread unless told otherwise, which went
-            # straight past the processor limit: give it only the threads the limit allows, live
-            cap_threads = _cap_opencv_threads()
-            jobs._listeners.append(cap_threads)
             engine = self.engine_factory()
             store = crop_store(lib)
             crops: list = []
@@ -1178,6 +1256,11 @@ class FaceJob:
             def load(r):
                 if not self.ctl.wait_while_paused():
                     return r, None, None
+                if r["again"] and r["thumb"]:  # no face the right way up: its preview says whether the photo has to be opened again
+                    try:
+                        return r, _preview(lib, r), "quick"
+                    except Exception:
+                        pass
                 img, src = load_for_faces(lib, r)
                 return r, img, src
 
@@ -1190,7 +1273,15 @@ class FaceJob:
                     break
                 self.current = r["path"]
                 found: list[Face] = []
-                if img is not None:
+                if src == "quick":
+                    try:
+                        maybe = engine.maybe_turned(img)
+                    except Exception:
+                        maybe = True
+                    img, src = load_for_faces(lib, r) if maybe else (None, src)
+                if src == "quick":
+                    c.execute("UPDATE face_scans SET turned=1 WHERE photo_id=?", (r["id"],))
+                elif img is not None:
                     try:
                         found = engine.analyze(img, r["path"])
                     except Exception:
@@ -1201,7 +1292,8 @@ class FaceJob:
                     self.errors += 1
                 img = None
                 try:
-                    crops.extend(self._save(r, found, src))
+                    if src != "quick":
+                        crops.extend(self._save(r, found, src))
                 except sqlite3.IntegrityError:
                     # the photo was deleted from the app while it waited its turn here: nothing to save
                     c.rollback()
@@ -1231,6 +1323,9 @@ class FaceJob:
             self.ctl.note = GROUPING
             cluster_all(lib, self._cancel)
             lib.meta_set(EDITS_KEY, 0)
+            from . import progress
+
+            progress.note(lib, face_groups=_group_count(lib.conn()))
             self.message = f"Checked {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.faces, 'new face')}."
             self.state = "done"
         except Exception as e:
@@ -1240,9 +1335,6 @@ class FaceJob:
         finally:
             if self.state == "done" and not self.refresh_only:
                 _set_wanted(self.lib.db_path, "done")
-            for fn in list(jobs._listeners):
-                if getattr(fn, "_faces", False):
-                    jobs._listeners.remove(fn)
             self.current = ""
             self.finished = time.time()
             self.ctl.finish({"done": "done", "cancelled": "stopped"}.get(self.state, "failed"))
@@ -1255,19 +1347,19 @@ class FaceJob:
             c.execute("DELETE FROM faces WHERE photo_id=?", (r["id"],))
         out = []
         for f in found:
-            keep = _same_spot(old, f.box)
+            keep = _same_spot(old, f.box) or _same_turned(old, f)
             fid = c.execute(
                 "INSERT INTO faces(photo_id, x, y, w, h, score, embedding, person, person_source, rejected, status,"
-                " unknown, solo, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " unknown, solo, updated_at, turns) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (r["id"], *f.box, f.score, f.embedding.astype(np.float32).tobytes(),
                  keep["person"] if keep and keep["person_source"] == "user" else None,
                  "user" if keep and keep["person_source"] == "user" else None,
                  keep["rejected"] if keep else None, keep["status"] if keep else "ok",
-                 keep["unknown"] if keep else 0, keep["solo"] if keep else 0, now()),
+                 keep["unknown"] if keep else 0, keep["solo"] if keep else 0, now(), f.turns),
             ).lastrowid
             out.append((str(fid), f.crop))
         c.execute(
-            "INSERT OR REPLACE INTO face_scans(photo_id, quick_hash, faces, source, scanned_at) VALUES (?,?,?,?,?)",
+            "INSERT OR REPLACE INTO face_scans(photo_id, quick_hash, faces, source, scanned_at, turned) VALUES (?,?,?,?,?,1)",
             (r["id"], r["quick_hash"], len(found), src, now()),
         )
         if found:
@@ -1295,18 +1387,33 @@ def rematch_message(m: dict) -> str:
 def _same_spot(old, box):
     best, best_iou = None, 0.5
     for o in old:
-        ax0, ay0, ax1, ay1 = o["x"], o["y"], o["x"] + o["w"], o["y"] + o["h"]
-        bx0, by0, bx1, by1 = box[0], box[1], box[0] + box[2], box[1] + box[3]
-        iw, ih = max(0, min(ax1, bx1) - max(ax0, bx0)), max(0, min(ay1, by1) - max(ay0, by0))
-        inter = iw * ih
-        union = o["w"] * o["h"] + box[2] * box[3] - inter
-        iou = inter / union if union > 0 else 0
+        iou = _overlap((o["x"], o["y"], o["w"], o["h"]), box)
         if iou > best_iou:
             best, best_iou = o, iou
     return best
 
 
-# --------------------------------------------------------------------------- family actions
+def _same_turned(old, face: Face):
+    """The same face when the photo was turned since: at the spot it went to, and it has to look the same too."""
+    for o in old:
+        if o["embedding"] and float(_vec(o["embedding"]) @ face.embedding) >= GROUP_SIM and any(
+                _overlap(turn_box((o["x"], o["y"], o["w"], o["h"]), t), face.box) > 0.5 for t in (1, 2, 3)):
+            return o
+    return None
+
+
+def file_turned(lib: Library, photo_id: int, turns: int, before: str | None) -> None:
+    """The photo's file was turned clockwise by so many quarters: its faces turn with it and keep their names, and it isn't
+    checked again. `before`: what the file's quick_hash was."""
+    c = lib.conn()
+    for r in c.execute("SELECT id, x, y, w, h, turns FROM faces WHERE photo_id=?", (photo_id,)).fetchall():
+        c.execute("UPDATE faces SET x=?, y=?, w=?, h=?, turns=? WHERE id=?",
+                  (*turn_box((r["x"], r["y"], r["w"], r["h"]), turns), (r["turns"] - turns) % 4, r["id"]))
+    c.execute("UPDATE face_scans SET quick_hash=(SELECT quick_hash FROM photos WHERE id=photo_id) WHERE photo_id=?"
+              " AND COALESCE(quick_hash,'')=COALESCE(?,'')", (photo_id, before))
+    c.commit()
+
+
 EDITS_KEY = "faces_edits_since_rematch"
 
 
@@ -1644,11 +1751,7 @@ def summary(lib: Library) -> dict:
     ).fetchone()
     out = {k: (r[k] or 0) for k in r.keys()}
     out["photos_checked"] = c.execute("SELECT COUNT(*) FROM face_scans").fetchone()[0]
-    out["photos_to_check"] = c.execute(
-        "SELECT COUNT(*) FROM photos p LEFT JOIN face_scans s ON s.photo_id=p.id"
-        " WHERE p.status='ok' AND (p.kind='photo' OR (p.kind='video' AND p.thumb IS NOT NULL))"
-        " AND (s.photo_id IS NULL OR COALESCE(s.quick_hash,'') != COALESCE(p.quick_hash,''))"
-    ).fetchone()[0]
+    out["photos_to_check"] = c.execute(f"SELECT COUNT(*){_TO_CHECK}").fetchone()[0]
     out["show_background"] = show_background(lib)
     out["enabled"] = lib.meta_get("faces_enabled", "0") == "1"
     out["agreed"] = agreed(lib)
@@ -1904,9 +2007,15 @@ def people_faces(lib: Library) -> dict[str, dict]:
 
 
 def photo_faces(lib: Library, photo_id: int) -> list[dict]:
+    """The faces in a photo from left to right, with their places in it the way it is shown."""
     rows = lib.conn().execute(
-        "SELECT id, x, y, w, h, person, person_source, match, unknown, background FROM faces WHERE photo_id=? AND status='ok'"
-        " ORDER BY x",
+        "SELECT f.id, f.x, f.y, f.w, f.h, f.person, f.person_source, f.match, f.unknown, f.background, p.view_turns"
+        " FROM faces f JOIN photos p ON p.id=f.photo_id WHERE f.photo_id=? AND f.status='ok'",
         (photo_id,),
     ).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        f = dict(r)
+        f["x"], f["y"], f["w"], f["h"] = turn_box((r["x"], r["y"], r["w"], r["h"]), f.pop("view_turns") or 0)
+        out.append(f)
+    return sorted(out, key=lambda f: f["x"])

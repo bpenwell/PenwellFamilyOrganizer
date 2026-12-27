@@ -35,7 +35,7 @@ const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Lo
   [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
   [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
   [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Counting what there is to tidy'],
-  [/^\/api\/videos/, 'Loading videos'], [/^\/api\/archive/, 'Opening the Archive'], [/^\/api\/places/, 'Loading places'], [/^\/api\/(growing|lucky|onthisday)/, 'Picking photos'],
+  [/^\/api\/videos/, 'Loading videos'], [/^\/api\/archive/, 'Opening the Archive'], [/^\/api\/places/, 'Loading places'], [/^\/api\/progress/, 'Counting what was done'], [/^\/api\/(growing|lucky|onthisday)/, 'Picking photos'],
   [/^\/api\/(folders|labels|reorganize)/, 'Reading the folders'], [/^\/api\/clone/, 'Measuring your library'], [/^\/api\/drives/, 'Looking for drives'], [/^\/api\/date/, 'Looking up dates'],
   [/^\/api\/transcript/, 'Loading what was said'], [/^\/api\/(licence|ai)/, 'Checking your settings'], [/^\/api\/(diagnostics|notices|changelog|plans)/, 'Opening the list'], [/^\/api\/second-copy/, 'Looking at your second copy']];
 const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job|phones|phones\/preview|phones\/job|phones\/shown|phones\/wifi|second-copy)(\?|$)/; // polling: never flashes the strip
@@ -1029,6 +1029,7 @@ const JOB_TIPS = {
   documents: 'A thumbnail is the small picture of the first page you see on the Documents tab. Your documents don\'t change, and nothing is uploaded.',
   looks: 'Compares your photos to find ones that look nearly the same. You\'ll find them in Manage › Clean up › Duplicates. Nothing is deleted unless you say so.',
   sharpness: 'Finds photos that came out blurry. You\'ll find them in Manage › Clean up › Blurry. Nothing is deleted unless you say so.',
+  tones: 'Finds pictures that are almost one color, such as a black frame. You can pick them in Manage › Clean up › Thumbnails. Nothing is deleted unless you say so.',
   bestshot: 'When several photos look alike, it works out which one came out best, to help you pick. Nothing is deleted unless you say so.',
   faces: 'Finds the faces in your photos, so you can put names to them. It all happens on this computer.',
   pets: 'Finds the dogs and cats in your photos, so you can put names to them. It all happens on this computer.',
@@ -1820,8 +1821,9 @@ const PHOTO_SORTS = [
   ['favorites', 'Favorites first', 'Your favorite photos first, then the rest, newest first'],
   ['season', 'This time of year', "Photos taken around today's date, from every year, closest days first"],
   ['people', 'Most people first', 'Photos with the most people named in them first'],
+  ['small', 'Smallest first', 'By width and height, so small pictures that slipped in come first'],
 ];
-const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first' };
+const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first', small: 'Smallest first' };
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
 function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null, place: null }; }
 
@@ -2496,6 +2498,7 @@ async function renderViewer(quick) {
   const tagEl = (t) => photoTagChip(it, t, renderViewer, org); // photoedit.js: click renames, ✓ keeps, × removes
   const ageLine = d.ages.length ? d.ages.map((a) => `${a.name} ${a.age}`).join(', ') : null;
   const backTo = again ? infoPlace(info) : null;
+  const typing = again && typeof faceTyping === 'function' ? faceTyping(info) : null;  // a name box they're in stays open
   const slower = again ? [...info.querySelectorAll('.similar, .transcript')] : [];  // asked for again below: the old ones hold their place
   put(info, 
     h('div', { class: 'vhead' }, h('h2', { style: { margin: 0 } }, d.date_said ? d.date_said.when : fmtDate(d.taken_at, true)), closeX()),
@@ -2561,9 +2564,10 @@ async function renderViewer(quick) {
       org ? h('button', { style: { marginTop: '6px' }, onclick: () => storyDialog(d, renderViewer) }, 'Add a story') : null),
     d.dupes.length ? h('div', { style: { marginTop: '14px' } }, h('div', { class: 'small muted' }, 'Exact copies'), d.dupes.map((x) => h('div', { class: 'small' }, x.path))) : null);
   if (it.kind === 'photo' && org && !d.archived && d.status !== 'damaged') addRotate(v, it, media, d);
-  if (typeof viewerFaces === 'function' && it.kind === 'photo') viewerFaces(it, d, info, media);
+  if (typeof viewerFaces === 'function' && it.kind === 'photo') viewerFaces(it, d, info, media, typing);
   add(info, slower);
   if (backTo) backTo();
+  if (typing) faceTypingOn(info, typing);
   if (it.kind === 'photo') sharp.then(() => { if (still() && v._stage === stage) similarPanel(it, info); });
   if (it.kind === 'video') {
     const tb = await transcriptBox(it, media);
@@ -3481,6 +3485,8 @@ const TOOLS = [
   ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, how much room they take, and when the app last looked for new ones.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
   ['more', 'carry', '⛁', 'App on drive', 'Put Hand-Down Drive on the drive, so it opens on another computer too.',
     () => '', plain(carryPanel)],
+  ['more', 'progress', '★', 'Progress', 'What was done on this drive so far, and who you can find now.',
+    () => '', panelOf('progressPanel'), () => typeof window.progressPanel === 'function'],
   ['more', 'help', '?', 'Help', 'Short answers to common questions, keyboard shortcuts, and how to reach us.', () => '', panelOf('helpPanel'),
     () => typeof window.helpPanel === 'function'],
   ['more', 'desktop', '▣', 'Desktop icon', 'Open Hand-Down Drive from an icon, without looking for the file.',
@@ -4058,6 +4064,12 @@ function stuckLine(stuck) {
 function dupCard(g, keepMap, onPick, reload, fresh) {
   const card = h('div', { class: 'panel dup' + (DUP.picked.has(g.key) ? ' picked' : ''), 'data-key': g.key });
   const maxPx = Math.max(...g.items.map(mp));
+  // it was saved as "Not duplicates": off the page, and counted in the line that brings such sets back
+  const hideForGood = () => {
+    if (DUP.data) { DUP.data.groups = DUP.data.groups.filter((y) => y.key !== g.key); DUP.data.kept_all += 1; DUP.data.kept_keys[g.tier].push(g.key); }
+    const v = card.closest('.tool-body');
+    if (v && v._skip) v._skip(g.key); else card.remove();
+  };
   const render = () => {
     const keep = keepMap[g.key];
     const others = dupExtras(g, keep);
@@ -4084,13 +4096,14 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
           const r = await guard(() => api('/api/tags', { ids: others, date_from: keep }));
           if (r) { for (const x of g.items) if (x.id !== keep) { x.taken_at = kept.taken_at; x.date_source = 'user'; } g.dates_differ = false; render(); toast('They all have the same date now.'); }
         } }, 'Use the kept photo\'s date for all') : null,
+        g.kind === 'exact' || g.items.some((x) => x.part_of) ? null : h('button', { title: 'Not duplicates, but they belong together? Give them all the same tags, date, event or story.', onclick: () => tagTogether(g, {
+          hide: hideForGood, stay: fresh, back: () => { DUP.skipped.delete(g.key); return fresh(); },
+        }) }, `Tag ${g.items.length === 2 ? 'both' : `all ${g.items.length}`}`),
         h('button', { class: 'link', title: 'Hide it for now. It comes back the next time you open Duplicates.', onclick: () => {
           const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove();
         } }, 'Later'),
         h('button', { class: 'link', title: 'They are different photos. Hide this set for good.', onclick: async () => {
-          const x = await guard(() => api('/api/duplicates/keep-all', { keys: [g.key] }));
-          if (x && DUP.data) { DUP.data.groups = DUP.data.groups.filter((y) => y.key !== g.key); DUP.data.kept_all += 1; DUP.data.kept_keys[g.tier].push(g.key); }
-          if (x) { const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove(); toast('Kept all of them. This set won\'t show up again.'); }
+          if (await guard(() => api('/api/duplicates/keep-all', { keys: [g.key] }))) { hideForGood(); toast('Kept all of them. This set won\'t show up again.'); }
         } }, 'Not duplicates'),
         g.items.some((x) => x.part_of) ? null : h('button', { class: 'danger subtle', title: 'For photos you don\'t want at all, such as memes.',
           onclick: () => deleteFlow([{ ids: g.items.map((x) => x.id), keep_id: null }], reload, { intro: `All ${g.items.length} photos in this set go. None of them is kept.` }) }, `Archive or delete all ${g.items.length}`),

@@ -32,6 +32,13 @@ video", which reads that one first and leaves the others alone.
 * Not ticked beforehand: a day seen in one still only, one that can be read two ways, or January 1.
 * A video cut off by Stop is read again from its start. One on a drive that went away stays on the list.
 
+## The widest line first
+
+`Engine` reads one blank line, as wide as a line can be, before anything else. OpenCV 5.1 gets a part of the reader ready for the first line it
+sees. After a line of up to 96 dots (12 steps) that part has room for 12 steps only and OpenCV doesn't look again, so on Windows a wider line is written past the
+end of it and Windows ends the app at once (0xC0000409 in `cv2.pyd`, nothing in the log). On Linux another part of OpenCV does that work.
+Tried on Windows with OpenCV 5.1.0.95: 72 then 400 dots ends the program every time, 400 then 72 then 400 never.
+
 ## What was measured (December 2026)
 
 * **Camcorder stills**, 98 real ones at 320 x 240: 68 with a date, 66 read right, 2 not found, none read wrong. None of the 30 without a date got one.

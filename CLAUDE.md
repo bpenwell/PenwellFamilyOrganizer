@@ -35,7 +35,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     a file the drive didn't give (`drives.is_trouble`) or that memory ran out on is tried again and never saved as damaged; five in a row end the scan
     (`DriveTrouble`), which goes on when the drive opens again
   * `crashwatch.py` did the computer crash while the app was at work (`running.json`, Windows' own log)? Then `jobs.careful` for three days, until somebody picks a
-    speed; the stop code is in Report problem
+    speed; the stop code is in Report problem. `note_faults`: where every thread was when a fault in a bundled part (OpenCV, PDFium) ended the app
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL; "quoted words" are an exact phrase (`catalog.has_phrase`, whole words)
   * `tagkinds.py` the kinds of tag (`KINDS`): Events is what was going on, Activities what people are doing. Occasions became Events: `kind()` renames it on every way in
@@ -54,6 +54,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `delete_all` ("Delete all face data", People › Options, free without a key) wipes the face codes, small pictures, spare and damaged catalogs; names given by hand stay as tags
     people only in the background (`background_flags`: size beside the biggest face, edge, unclear; `faces.background`, reworked when `BG_RULE` changes) get no
     group and no guess unless `set_show_background`; a "no" also rules out look-alikes of that face (`_ruled_out`) and ends the guessing on it
+    a photo without a clear face is looked at turned too (docs/sideways-faces.md): boxes are in the photo as it is, `turns` puts a face upright; `photo_faces` gives them as shown
     naming is group-first (the family asked for it): `name_group` confirms the faces that were on screen and the rest that clearly belong, remembers the ones clicked away, and leaves the
     doubtful ones to the matching; `_trusted` keeps a wrongly confirmed face from teaching it; `_settle_groups` moves corrected faces to the right group after each check (`cluster_all` takes half a minute, so never per change)
   * `pets.py` People › Pets (docs/pets.md): dogs and cats found (NanoDet, then YOLOX), told apart and named like faces, tag group `Pets` (source `pet`), never
@@ -66,6 +67,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     the photos beside it, its first folder). `who` is asked wherever a date is offered (Fix the date, printed dates, AI tags), so none is from before somebody's birth
   * `tapedates.py` printed dates in home videos: ffmpeg gives a still for every other second, `days` turns the reads into the days on the tape and where each starts (`printed_dates.spans`,
     listed on the video's page). Part of `PrintedJob`, after the photos; `ask` puts the video somebody has open first
+    `Engine` reads a blank line of the widest size first: with a narrow one first, OpenCV 5.1 ends the whole app on Windows at the next wide one
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `diag.py` error ids with stack traces, "Report problem" details (was Copy diagnostics), watches every catalog save (who holds the
@@ -75,6 +77,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     lock (every POST not in `FREE_POSTS` answers 402, apart from naming the first `FREE_NAMES` people), admin override `auto` (unlocked while `KEYS_REQUIRED` is False) / `off` / `on` (from source only); `web/licence.js` Manage › Product key, and without one the Unlock everything page; work the app starts by itself asks `unlocked_for(lib)`; `count_computer` tells the website which computers use a key (2 each, any drives; no answer never locks)
   * `onecopy.py` one copy of the app at a time and one for each library: `claim`/`let_go` (a named mutex on Windows, a lock in the temp folder elsewhere, nothing on the
     drive), taken before the app starts and in `_open_library`; a second start brings the first forward (`first_copy`)
+  * `progress.py` Manage › Progress (`web/progress.js`, "See your progress" on the Next up card): who can be found now, then what was done, counted from what the catalog keeps anyway, so work from before it existed counts.
+    Done and left are never one fraction or a percentage (the family asked for this). `progress_marks` keeps the start and every import, never a total of the library (it would tell that a photo was hidden); a copy handed down begins its own.
+    "That's enough" (meta `progress_enough`) finishes a step: `stepTodo` in manage.js, not `stepLeft`, is what is still offered
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `portable.py` the app carried on the photo drive (docs/run-from-drive.md): `home_drive` (the exe's own drive, opened
     at start by `server.open_home_drive`), Manage › App on drive (`copy_to_drive`, `_PhotoLibrary/app.json`),
@@ -132,6 +137,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     that deletes for good, archives or puts back (`action`), one confirmed `_Batch` after the other: what is confirmed meanwhile is added (`add`).
     The page hides photos at once (`archiveJob`, `GOING` in app.js) and never waits. An open photo that goes makes room for the next one (`viewerGone`), and picked photos leave the Photos tab in place (`gridDrop`). `server._after_removals` takes what went out of the last list
     (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more
+  * `together.py` "Tag all 16" on a set in Duplicates (`web/together.js`, not on exact copies): look-alikes that belong together, such as the pages of a diary, get tags, a date, an event and a story
+    in one save (`server.tag_together`), and the set is hidden like "Not duplicates" unless that box is unticked. One Undo for all of it, kept in memory only (on the drive it would name photos hidden later); what somebody changed since stays
   * `discs.py` a DVD or video disc that is on the drive twice: Duplicates never offers one of its files (`part_of`, `safety.breaks`), only the whole extra one (`discFlow` in app.js).
     `look` compares names and sizes, `take_out` reads both whole, then the folder is renamed into the Archive in one step; it comes back whole too (`put_back`)
     `Pairs` works out for the list what can go; different DVDs with a clip in common aren't listed as copies (`stuck`, `stuckLine`). A DVD copied without its VIDEO_TS folder counts too (`_loose`)
@@ -228,7 +235,11 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `blur.py` sharpness score from each preview, Manage › Blurry and filter; "it's fine" marks (`photos.blur_ok`)
   * `toolpics.py` Manage › Thumbnails (`web/toolpics.js`): small pictures other programs made, each for a reason (`WHY`: folder, name, Apple library, album cover, a script's output folder), judged by where
     it was first (`lineage.origins`). "Clear all" leaves out what the family used (`held`: named face or pet, story, heart, own tag or date), thumbnails with no full-size photo here (`full_size`, group
-    `check`) and stills that may show a printed date (`_waiting`, until printed.py found none or somebody answered). `dates`: a thumbnail's date for its undated full-size photo, saved like one fixed by hand
+    `check`) and stills that may show a printed date (`_waiting`, until printed.py found none or somebody answered). `_full_again` remembers which
+    full-size photo each one has, so the page stays quick while others are being deleted. `dates`: a thumbnail's date for its undated full-size photo, saved like one fixed by hand
+  * `tones.py` pictures that are almost one color (black, white, any other; also black and white photos), measured on the grid tiles while the page is open
+    (`Measurer`, table `thumb_tones`): the thumbnails first, every other photo when its tab "Plain photos" is opened. `flat`: nothing at all on it, so it can't show a
+    printed date and "Clear all" needn't wait for one. "Pick all" is never offered for black and white photos, and leaves out what was used or may show a date
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap
@@ -329,6 +340,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * What a phone sent never waits for a scan of the drive, which can take hours or be paused: `server._phone_scan` reads it beside that one (`STATE.phone_scan`), the
   drive's scan rests meanwhile (`_phone_first`), and files are sorted after both (`_sort_later`). Ask `STATE.scanning()`, never `STATE.scan.state`.
 * How many big photos or videos are open at once goes by this computer's memory (`jobs.lanes`, `jobs.run_small` for a short ffmpeg), not by its cores alone.
+* Never call `cv2.setNumThreads` in a task: all tasks share OpenCV's threads, and another number while one of them is at work ends the whole app
+  without a word (seen on Linux). `faces._share_opencv` says it once at the start.
 * Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
 * Sums over every photo go through `jobs.spread` (as many cores as the limit allows, files read one after the other). Never hold a
   Python object per photo of the whole library: flat numpy arrays (`dupes._Looks`), and whole rows only for the photos that need them.

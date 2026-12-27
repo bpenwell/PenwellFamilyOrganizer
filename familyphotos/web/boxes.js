@@ -29,7 +29,7 @@ const BOXES = [
   { key: 'share', icon: '⎘', title: 'Share and back up', blurb: 'A copy for the family, or a second copy for you.',
     items: [{ tool: 'clone', line: 'Every photo, video, name and tag on another drive. For someone in the family, or a second copy for you.' }, { tool: 'secondcheck', status: true }, { tool: 'carry' }, { place: 'vault' }, { tool: 'labels' }] },
   { key: 'settings', icon: '⚙', title: 'Settings and help', blurb: 'Help, updates, product key, switch drive.',
-    items: [{ tool: 'help' }, { tool: 'updates' }, { tool: 'licence' }, { tool: 'drives' }, { tool: 'quit' }, { tool: 'desktop' }, { tool: 'jobs' }, { tool: 'diagnostics' }],
+    items: [{ tool: 'progress' }, { tool: 'help' }, { tool: 'updates' }, { tool: 'licence' }, { tool: 'drives' }, { tool: 'quit' }, { tool: 'desktop' }, { tool: 'jobs' }, { tool: 'diagnostics' }],
     more: [{ tool: 'library' }, { tool: 'videos' }, { tool: 'tidy' }, { tool: 'fingerprints' }, { tool: 'opensource' }],
     status: () => (updateReady() ? 'A new version is ready' : '') },
 ];
@@ -41,6 +41,7 @@ const boxByTool = (tool) => BOXES.find((b) => boxKey(b.key) === tool);
 
 // The way back from a page that isn't in the checklist: to the box it's in
 window.boxBack = (key) => {
+  if (key === 'progress') return backButton('Manage', () => openTab('manage'));  // opened from the card on Manage
   const b = boxOf(key);
   return backButton(b.title, () => openTool(boxKey(b.key)));
 };

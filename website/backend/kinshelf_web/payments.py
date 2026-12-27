@@ -39,7 +39,7 @@ class PaymentRefused(PaymentError):
 class MockPayments:
     name = "mock"
 
-    def checkout(self, order_id, tier, email, site_url, drive=None, owner=False):
+    def checkout(self, order_id, tier, email, site_url, drive=None, owner=False, gift=False):
         return {"url": "/mock-checkout.html?session=" + urllib.parse.quote(order_id)}
 
 
@@ -83,7 +83,7 @@ class StripePayments:
         except (urllib.error.URLError, TimeoutError) as e:
             raise PaymentError(str(e)) from None
 
-    def session_params(self, order_id, tier, email, site_url, drive=None):
+    def session_params(self, order_id, tier, email, site_url, drive=None, gift=False):
         """A key (tier), a drive we ship, or both: one line each, the key's line less the bundle discount."""
         if not self.s.stripe_secret_key or not (tier or drive):
             raise ValueError("This plan isn't on sale yet")
@@ -102,8 +102,9 @@ class StripePayments:
             off = int(shop.get("bundle_discount_cents", 0)) if drive else 0
             prices.append({"currency": currency, "product": product, "unit_amount": int(tier["price_cents"]) - off})
         lines = [{"price_data": pr, "quantity": 1} for pr in prices]
-        meta = {"order": order_id, "tier": tier["id"] if tier else "", "drive": drive["id"] if drive else ""}
-        what = " + ".join(x for x in (drive and drive["name"], tier and tier["name"]) if x)
+        meta = {"order": order_id, "tier": tier["id"] if tier else "", "drive": drive["id"] if drive else "",
+                **({"gift": "yes"} if gift else {})}
+        what = " + ".join(x for x in (drive and drive["name"], tier and tier["name"]) if x) + (" (gift)" if gift else "")
         p = {
             "mode": "payment",
             "line_items": lines,
@@ -125,7 +126,8 @@ class StripePayments:
             "expires_at": int(time.time()) + CHECKOUT_OPEN,
             "allow_promotion_codes": self.s.stripe_promo_codes,
             "custom_text": {"submit": {"message": (
-                ("Your product key arrives by email right after paying. You're buying a licence to use Hand-Down Drive, "
+                (("Your gift card arrives by email right after paying, for you to print. Nothing is sent to anyone else. " if gift else
+                  "Your product key arrives by email right after paying. ") + "You're buying a licence to use Hand-Down Drive, "
                  "not ownership of the software. " if tier else "")
                 + "For now we sell to buyers in the United States only. "
                 + ("Your drive ships within about a week, and we email you when it does. " if drive else "")
@@ -150,8 +152,8 @@ class StripePayments:
             p["automatic_tax"] = {"enabled": True}
         return p
 
-    def checkout(self, order_id, tier, email, site_url, drive=None, owner=False):
-        params = self.session_params(order_id, tier, email, site_url, drive=drive)
+    def checkout(self, order_id, tier, email, site_url, drive=None, owner=False, gift=False):
+        params = self.session_params(order_id, tier, email, site_url, drive=drive, gift=gift)
         if owner:
             params["cancel_url"] = f"{site_url}/numbers"
             params.pop("automatic_tax", None)   # nothing is sold; Stripe refuses the page where Stripe Tax isn't set up (test mode)

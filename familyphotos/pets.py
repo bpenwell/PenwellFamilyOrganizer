@@ -470,30 +470,24 @@ class PetJob:
             c.commit()
         if not self.ctl.checkpoint():
             return self._stopped()
-        cap = faces._cap_opencv_threads()
-        jobs._listeners.append(cap)
-        try:
-            engine = (self.engine_factory or Engine)()
-            tried: set[int] = set()
-            while True:  # photos that came in meanwhile are looked at too
-                todo = [r for r in c.execute("SELECT p.id, p.path, p.kind, p.thumb, p.quick_hash, s.photo_id AS before" + TODO
-                                             + " ORDER BY p.taken_at DESC").fetchall() if r["id"] not in tried]
-                if not todo:
-                    break
-                tried |= {r["id"] for r in todo}
-                self.total += len(todo)
-                for r, img in jobs.prefetch(self._open, todo, self.ctl, workers=2, ahead=4):
-                    if not self.ctl.checkpoint():
-                        return self._stopped()
-                    if img is not None:
-                        self._look(c, engine, r, img)
-                    self.done += 1
-                    self.ctl.progress(self.done, self.total)
-                if self.stop.is_set():
+        engine = (self.engine_factory or Engine)()
+        tried: set[int] = set()
+        while True:  # photos that came in meanwhile are looked at too
+            todo = [r for r in c.execute("SELECT p.id, p.path, p.kind, p.thumb, p.quick_hash, s.photo_id AS before" + TODO
+                                         + " ORDER BY p.taken_at DESC").fetchall() if r["id"] not in tried]
+            if not todo:
+                break
+            tried |= {r["id"] for r in todo}
+            self.total += len(todo)
+            for r, img in jobs.prefetch(self._open, todo, self.ctl, workers=2, ahead=4):
+                if not self.ctl.checkpoint():
                     return self._stopped()
-        finally:
-            if cap in jobs._listeners:  # (the face finder clears these too)
-                jobs._listeners.remove(cap)
+                if img is not None:
+                    self._look(c, engine, r, img)
+                self.done += 1
+                self.ctl.progress(self.done, self.total)
+            if self.stop.is_set():
+                return self._stopped()
         self.state = "grouping"
         match_all(self.lib)
         group_all(self.lib)

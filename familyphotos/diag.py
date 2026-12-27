@@ -444,6 +444,7 @@ def report(lib=None, drive: dict | None = None, error_id: str | None = None) -> 
     from . import crashwatch
 
     section("This computer crashed", crashwatch.report_lines())
+    section("The app was ended by a fault", crashwatch.fault_lines())
     js = []
     for j in jobs.all_status():
         js.append(f"{j.get('title') or j.get('key')}: {j.get('state')} {j.get('done', '')}/{j.get('total', '')} {j.get('note') or ''}".rstrip())

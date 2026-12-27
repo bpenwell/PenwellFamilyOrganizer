@@ -188,7 +188,7 @@ class Engine:
     # the reader knows 18,000 signs, most of them Chinese; these are the ones a date can have, and where they are in its list
     SIGNS = {33 + i: ch for i, ch in enumerate("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")}
     SIGNS |= {7: "'", 12: ",", 13: "-", 14: ".", 15: "/", 16: ":", 28: "'", 702: "'", 703: "'", 18709: " "}
-    TALL = 48
+    TALL, WIDEST = 48, 960
 
     def __init__(self):
         got = {k: find_model(k) for k in MODELS}
@@ -197,6 +197,9 @@ class Engine:
         self.find_net = cv2.dnn.readNet(got["finder"])
         self.read_net = cv2.dnn.readNet(got["reader"])
         self.lock = threading.Lock()
+        # The widest line first, a blank one. OpenCV 5.1 gets a part of the reader ready for the first line it sees: when that is a narrow one
+        # (up to 96 dots), a wider one later is written past the end of its memory, and Windows ends the app at once (0xC0000409 in cv2.pyd).
+        self.read(np.zeros((self.TALL, self.WIDEST, 3), np.uint8))
 
     def lines(self, rgb: "np.ndarray") -> list[tuple[float, float, float, float]]:
         """Where there is a line of writing: x, y, w, h as fractions of the picture, the lowest first."""
@@ -226,7 +229,7 @@ class Engine:
     def read(self, cut: "np.ndarray") -> tuple[str, float]:
         """What a line says, and how sure the reader was of the letter it was least sure of."""
         h, w = cut.shape[:2]
-        x = cv2.resize(cut, (min(960, max(48, round(self.TALL * w / h / 8) * 8)), self.TALL), interpolation=cv2.INTER_CUBIC)
+        x = cv2.resize(cut, (min(self.WIDEST, max(48, round(self.TALL * w / h / 8) * 8)), self.TALL), interpolation=cv2.INTER_CUBIC)
         self.read_net.setInput((x[:, :, ::-1].astype(np.float32) / 127.5 - 1).transpose(2, 0, 1)[None])
         p = self.read_net.forward()[0]
         text, score, before = "", 1.0, 0
@@ -558,50 +561,44 @@ class PrintedJob:
             if not download_models(said, self.stop):
                 return self._stopped()
             self.message = self.ctl.note = ""
-        cap = faces._cap_opencv_threads()
-        jobs._listeners.append(cap)
-        try:
-            eng = (self.engine_factory or engine)()
-            self._those_asked_for(c, eng)
-            self.state = "reading"
-            tried: set[int] = set()
+        eng = (self.engine_factory or engine)()
+        self._those_asked_for(c, eng)
+        self.state = "reading"
+        tried: set[int] = set()
 
-            def left(kind):
-                return [r for r in c.execute(f"SELECT {ROW}{TODO} ORDER BY p.folder, p.filename", (kind,)).fetchall() if r["id"] not in tried]
+        def left(kind):
+            return [r for r in c.execute(f"SELECT {ROW}{TODO} ORDER BY p.folder, p.filename", (kind,)).fetchall() if r["id"] not in tried]
 
-            looked = {"photos": 0, "videos": 0}
-            while not self.only:  # photos that came in meanwhile are looked at too
+        looked = {"photos": 0, "videos": 0}
+        while not self.only:  # photos that came in meanwhile are looked at too
+            if not self._go_on(c, eng):
+                return self._stopped()
+            todo = left("photo")
+            if not todo:
+                videos = left("video") if can_read_videos() else []
+                if not videos:
+                    if self.asked:
+                        continue
+                    break
+                self._now_for("videos", looked["videos"], looked["videos"] + len(videos))
+                tried.add(videos[0]["id"])
+                if self._look_through(c, eng, videos[0]) is None:
+                    return self._stopped()
+                looked["videos"] = self.done = self.done + 1
+                self.ctl.progress(self.done, self.total)
+                continue
+            self._now_for("photos", looked["photos"], looked["photos"])
+            tried |= {r["id"] for r in todo}
+            self.total += len(todo)
+            for r, img in jobs.prefetch(self._open, todo, self.ctl, workers=2, ahead=4):
                 if not self._go_on(c, eng):
                     return self._stopped()
-                todo = left("photo")
-                if not todo:
-                    videos = left("video") if can_read_videos() else []
-                    if not videos:
-                        if self.asked:
-                            continue
-                        break
-                    self._now_for("videos", looked["videos"], looked["videos"] + len(videos))
-                    tried.add(videos[0]["id"])
-                    if self._look_through(c, eng, videos[0]) is None:
-                        return self._stopped()
-                    looked["videos"] = self.done = self.done + 1
-                    self.ctl.progress(self.done, self.total)
-                    continue
-                self._now_for("photos", looked["photos"], looked["photos"])
-                tried |= {r["id"] for r in todo}
-                self.total += len(todo)
-                for r, img in jobs.prefetch(self._open, todo, self.ctl, workers=2, ahead=4):
-                    if not self._go_on(c, eng):
-                        return self._stopped()
-                    if img is not None:
-                        self._look(c, eng, r, img)
-                    looked["photos"] = self.done = self.done + 1
-                    self.ctl.progress(self.done, self.total)
-                if self.stop.is_set():
-                    return self._stopped()
-        finally:
-            if cap in jobs._listeners:  # (the face finder clears these too)
-                jobs._listeners.remove(cap)
+                if img is not None:
+                    self._look(c, eng, r, img)
+                looked["photos"] = self.done = self.done + 1
+                self.ctl.progress(self.done, self.total)
+            if self.stop.is_set():
+                return self._stopped()
         if self.stop.is_set():
             return self._stopped()
         if not self.only:
