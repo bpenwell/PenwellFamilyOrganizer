@@ -41,6 +41,7 @@ import sys
 import threading
 import time
 import uuid
+from collections import deque
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, unquote, urlparse
@@ -1478,6 +1479,7 @@ class WifiReceiver:
         self.saved_at = 0.0      # a file was last saved
         self.active: dict[str, dict] = {}
         self.received: list[dict] = []
+        self.prints: deque[dict] = deque(maxlen=8)  # the newest new ones of those: `received` may end in a long run of copies
         self.added = 0
         self.dupes = 0           # already on the drive
         self.removed = 0         # left out: the family deleted these from the drive before
@@ -2013,7 +2015,7 @@ class WifiReceiver:
             active = sorted((dict(v) for v in self.active.values()), key=lambda a: a.get("saving", False))  # arriving ones first
         folder = next(iter(self.placers.values())).base_rel if len(self.placers) == 1 else self.dest_rel
         return {"on": self.on, "always": self.always, "url": self.url, "ip": self.ip, "port": self.port, "added": self.added,
-                "dupes": self.dupes, "removed": self.removed, "errors": self.errors[-20:], "received": self.received[-40:][::-1],
+                "dupes": self.dupes, "removed": self.removed, "errors": self.errors[-20:], "received": self.received[-40:][::-1], "prints": list(self.prints)[::-1],
                 "active": active, "phone_seen": self.phone_seen is not None,
                 "devices": sorted(self.devices),
                 "firewall_hint": self.phone_seen is None and t - self.pc_since > self.FIREWALL_HINT_AFTER,
@@ -2245,6 +2247,8 @@ class WifiReceiver:
                 self.unscanned += 1
             self.received.append({"name": name, "outcome": r["outcome"], "path": r.get("path"), "size": size,
                                   "i": len(self.received), "kind": it.kind})
+            if r["outcome"] == "added" and media:
+                self.prints.append(self.received[-1])
             self.ctl.detail = name
         self.last_upload = self.saved_at = time.time()
         if r["outcome"] == "added" and self.on_stop is not None:  # (the app adds them to the library)
