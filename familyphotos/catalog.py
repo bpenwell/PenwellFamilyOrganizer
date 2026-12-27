@@ -550,7 +550,7 @@ class Library:
         return [dict(r) for r in self.conn().execute(sql + " ORDER BY created_at DESC", args)]
 
     def save_story(self, target: str, key: str, body: str, title: str = "", author: str = "",
-                   story_id: int | None = None) -> int:
+                   story_id: int | None = None, export: bool = True) -> int:
         if target not in self.STORY_TARGETS:
             raise ValueError("Stories belong to a photo, event, person or place.")
         body = (body or "").strip()
@@ -567,7 +567,8 @@ class Library:
                 (target, str(key), title or None, body, author or None, now(), now()),
             ).lastrowid
         c.commit()
-        self.export_stories()
+        if export:
+            self.export_stories()
         return sid
 
     def delete_story(self, story_id: int) -> None:

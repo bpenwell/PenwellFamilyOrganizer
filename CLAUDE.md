@@ -134,6 +134,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     that deletes for good, archives or puts back (`action`), one confirmed `_Batch` after the other: what is confirmed meanwhile is added (`add`).
     The page hides photos at once (`archiveJob`, `GOING` in app.js) and never waits. An open photo that goes makes room for the next one (`viewerGone`), and picked photos leave the Photos tab in place (`gridDrop`). `server._after_removals` takes what went out of the last list
     (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more
+  * `together.py` "Tag all 16" on a set in Duplicates (`web/together.js`, not on exact copies): look-alikes that belong together, such as the pages of a diary, get tags, a date, an event and a story
+    in one save (`server.tag_together`), and the set is hidden like "Not duplicates" unless that box is unticked. One Undo for all of it, kept in memory only (on the drive it would name photos hidden later); what somebody changed since stays
   * `discs.py` a DVD or video disc that is on the drive twice: Duplicates never offers one of its files (`part_of`, `safety.breaks`), only the whole extra one (`discFlow` in app.js).
     `look` compares names and sizes, `take_out` reads both whole, then the folder is renamed into the Archive in one step; it comes back whole too (`put_back`)
     `Pairs` works out for the list what can go; different DVDs with a clip in common aren't listed as copies (`stuck`, `stuckLine`). A DVD copied without its VIDEO_TS folder counts too (`_loose`)
@@ -232,6 +234,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     it was first (`lineage.origins`). "Clear all" leaves out what the family used (`held`: named face or pet, story, heart, own tag or date), thumbnails with no full-size photo here (`full_size`, group
     `check`) and stills that may show a printed date (`_waiting`, until printed.py found none or somebody answered). `_full_again` remembers which
     full-size photo each one has, so the page stays quick while others are being deleted. `dates`: a thumbnail's date for its undated full-size photo, saved like one fixed by hand
+  * `tones.py` pictures that are almost one color (black, white, any other; also black and white photos), measured on the grid tiles while the page is open
+    (`Measurer`, table `thumb_tones`): the thumbnails first, every other photo when its tab "Plain photos" is opened. `flat`: nothing at all on it, so it can't show a
+    printed date and "Clear all" needn't wait for one. "Pick all" is never offered for black and white photos, and leaves out what was used or may show a date
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap

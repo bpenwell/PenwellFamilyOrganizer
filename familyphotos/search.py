@@ -754,7 +754,7 @@ def find_photos(lib: Library, params: dict) -> dict:
 
 
 # The Photos tab's sort menu. desc and asc are by date; the rest are for wandering through the library.
-SORTS = ("desc", "asc", "shuffle", "favorites", "season", "people")
+SORTS = ("desc", "asc", "shuffle", "favorites", "season", "people", "small")
 _P = 2147483647  # a prime; the shuffle key stays under 2**31 so squaring it fits SQLite's 64-bit integers
 
 
@@ -794,6 +794,8 @@ def sort_sql(params: dict, q: str = "") -> str:
     if sort == "people":
         return ("(SELECT COUNT(*) FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.photo_id = p.id"
                 " AND t.grp = 'People' AND pt.status != 'rejected') DESC, " + by_date)
+    if sort == "small":
+        return "COALESCE(p.width * p.height, 0) = 0, p.width * p.height, p.size, " + by_date
     if ranked(q):  # a search: favorites first, low priority last, by date within each
         return "p.priority DESC, " + by_date
     return by_date
