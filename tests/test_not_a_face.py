@@ -10,6 +10,7 @@ from .test_app import env, lib  # noqa: F401  (fixtures)
 from .test_background_faces import BIG, _add, _face, _vec
 from .test_faces import run_faces
 from .test_name_group import _like
+from .test_sideways_faces import _engine, _photo
 from .test_ui import app_url, page  # noqa: F401  (fixtures)
 
 HAND = (0.6, 0.1, 0.2, 0.25)
@@ -93,6 +94,23 @@ def test_faces_found_earlier_are_checked_again(lib):  # noqa: F811
     assert _face(lib, sure)["clear"] is None and _face(lib, sure)["status"] == "ok"
     assert _face(lib, unseen)["status"] == "ok" and _face(lib, unseen)["clear"] < faces.CLEAR
     assert not lib.conn().execute("SELECT 1 FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE t.name='Ann' AND pt.photo_id=?", (pid,)).fetchone()
+
+
+def test_a_face_the_family_added_is_left_alone(lib):  # noqa: F811
+    v = _vec((1, 1))
+    added = _old(lib, 0, HAND, v, by_hand=1, person="Ann", person_source="user")
+    _all_scanned(lib)
+    assert not faces.doubts_due(lib)
+    _old(lib, 0, (0.1, 0.6, 0.1, 0.1), v)  # the same photo is looked at again for another face
+    before = tuple(_face(lib, added))
+    run_faces(lib, Sees((HAND, 0.95, _vec((1, 2)), 0.74, 1)))
+    assert tuple(_face(lib, added)) == before
+
+
+def test_looking_closer_offers_what_the_second_look_would_leave_out():
+    e = _engine(0.7)
+    e.clearness = lambda *a: 0.5
+    assert [f.clear for f in e.look_closer(_photo())] == [None]
 
 
 def test_a_face_missed_before_is_added(lib):  # noqa: F811

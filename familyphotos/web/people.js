@@ -1134,6 +1134,101 @@ function faceTypingOn(info, at) {
   box.focus({ preventScroll: true });
   box.setSelectionRange(at.from, at.to);
 }
+// Where the picture itself is on the stage, in pixels (it is centered in its box, and may be zoomed)
+function photoSpot(stage, media, d) {
+  const sr = stage.getBoundingClientRect(), mr = media.getBoundingClientRect();
+  const nw = media.naturalWidth || d.width || 1, nh = media.naturalHeight || d.height || 1;
+  const k = Math.min(mr.width / nw, mr.height / nh), w = nw * k, hh = nh * k;
+  return { x: mr.left - sr.left + (mr.width - w) / 2, y: mr.top - sr.top + (mr.height - hh) / 2, w, h: hh };
+}
+// "Find face": somebody is tagged on the photo, but the app found no face for them. It looks again more closely and asks about
+// what it finds; a box drawn on the photo always works too.
+async function findFace(it, name, stage, media, d, redraw, btn) {
+  if (media.style.transform) return toast('You just turned this photo. Open it again, then press Find face.');
+  const first = name.split(' ')[0];
+  if (stage._findDone) stage._findDone();
+  const r = await busy(btn, 'Looking…', () => guard(() => api(`/api/faces/look?photo=${it.id}&name=${encodeURIComponent(name)}`)));
+  if (!r || !stage.isConnected) return;
+  if (stage._findDone) stage._findDone();
+  let boxes = r.likely ? r.boxes.slice(0, 1) : r.boxes, picked = boxes.length === 1 ? boxes[0] : null, drawn = false, drag = null;
+  const layer = h('div', { class: 'face-pick' }), bar = h('div', { class: 'face-ask', role: 'group', 'aria-label': `Find ${name}'s face` });
+  const viewer = stage.closest('.viewer');
+  let over = false;
+  const done = () => {
+    if (over) return;
+    over = true;
+    layer.remove(); bar.remove();
+    if (!viewer.querySelector('.face-pick')) viewer.classList.remove('picking');
+    removeEventListener('keydown', keys, true);
+    stage._findDone = null;
+  };
+  const save = () => {
+    const box = picked;
+    if (!box) return;
+    done();
+    saveInTurn(`Adding ${name}'s face`, async () => {
+      const a = await saveFaces('/api/faces/add', { photo_id: it.id, name, box });
+      const said = `Added ${a.name}'s face to this photo.`;
+      if (!a.added) toast(said);
+      else toastAction(said, 'Undo', () => saveInTurn(`Taking ${name}'s face off again`, () => saveFaces('/api/faces/remove', { face_id: a.face_id }), redraw));
+    }, redraw);
+  };
+  const draw = () => {
+    const at = (b) => ({ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` });
+    put(layer, boxes.map((b, i) => h('button', { class: 'face-maybe' + (b === picked ? ' on' : ''), style: at(b), 'aria-label': `Face ${i + 1}`, onclick: () => { picked = b; if (boxes.length > 1) save(); } })),
+      drawn && picked ? h('div', { class: 'face-maybe on', style: at(picked) }) : null);
+    const cancel = h('button', { onclick: done }, 'Cancel');
+    if (drawn && picked) put(bar, h('span', {}, `Is this ${first}'s face?`), h('button', { class: 'primary', onclick: save }, 'Save'), cancel, h('span', { class: 'small' }, 'Or draw the box again.'));
+    else if (picked) put(bar, h('span', {}, `Is this ${name}?`), h('button', { class: 'primary', onclick: save }, 'Yes'), h('button', { onclick: () => {
+      const no = picked;
+      picked = null;
+      boxes = r.boxes.filter((b) => b !== no);
+      draw();
+    } }, 'No'), cancel);
+    else if (boxes.length) put(bar, h('span', {}, `Click ${first}'s face, or draw a box around it.`), cancel);
+    else put(bar, h('span', {}, r.boxes.length ? `Then draw a box around ${first}'s face.` : `The app can't find it. Draw a box around ${first}'s face.`), cancel);
+    if (!drag) (bar.querySelector('.primary') || cancel).focus({ preventScroll: true });
+  };
+  const keys = (e) => {
+    if (!stage.isConnected) return done();
+    if (e.target.closest && e.target.closest('input, textarea, .modal')) return;
+    if (e.key === 'Escape') done(); else if (e.key === 'Enter' && picked && !(e.target.closest && e.target.closest('button'))) save(); else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  };
+  const point = (e) => { const b = layer.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))]; };
+  layer.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    drag = { from: point(e), x: e.clientX, y: e.clientY, on: false };
+  });
+  const move = (e) => {
+    if (!drag) return;
+    if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;  // a click on a face, not a box
+    if (!drag.on) { drag.on = true; layer.setPointerCapture(e.pointerId); }
+    const [ax, ay] = drag.from, [bx, by] = point(e);
+    boxes = []; drawn = true;
+    picked = { x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(ax - bx), h: Math.abs(ay - by) };
+    draw();
+  };
+  layer.addEventListener('pointermove', move);
+  layer.addEventListener('pointerup', () => { const drew = drag && drag.on; drag = null; if (drew) draw(); });
+  layer.addEventListener('pointercancel', () => { drag = null; });
+  layer.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });  // not a swipe to the next photo
+  layer.addEventListener('dblclick', (e) => e.stopPropagation());
+  // stays on the picture while the window changes size or the wheel zooms in on a small face
+  const follow = () => {
+    if (!layer.isConnected || media.style.transform) return done();  // another photo, or this one is being turned
+    const p = photoSpot(stage, media, d), key = `${p.x}|${p.y}|${p.w}|${p.h}`;
+    if (key !== layer.dataset.at) { layer.dataset.at = key; Object.assign(layer.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${p.w}px`, height: `${p.h}px` }); }
+    requestAnimationFrame(follow);
+  };
+  stage._findDone = done;
+  addEventListener('keydown', keys, true);
+  viewer.classList.add('picking');
+  draw();
+  stage.append(layer, bar);
+  follow();
+}
 // Point at a face or a pet in the list, and it is outlined on the photo
 function photoOutline(media, d) {
   const stage = media.closest('.stage');
@@ -1141,17 +1236,14 @@ function photoOutline(media, d) {
   return (f, on) => {
     if (!stage) return;
     if (!on) { box.remove(); return; }
-    const sr = stage.getBoundingClientRect(), mr = media.getBoundingClientRect();
-    const nw = media.naturalWidth || d.width || 1, nh = media.naturalHeight || d.height || 1;
-    let w = mr.width, hh = mr.height, ox = 0, oy = 0;
-    if (w / hh > nw / nh) { w = hh * nw / nh; ox = (mr.width - w) / 2; } else { hh = w * nh / nw; oy = (mr.height - hh) / 2; }
-    Object.assign(box.style, { left: `${mr.left - sr.left + ox + f.x * w}px`, top: `${mr.top - sr.top + oy + f.y * hh}px`, width: `${f.w * w}px`, height: `${f.h * hh}px` });
+    const p = photoSpot(stage, media, d);
+    Object.assign(box.style, { left: `${p.x + f.x * p.w}px`, top: `${p.y + f.y * p.h}px`, width: `${f.w * p.w}px`, height: `${f.h * p.h}px` });
     if (!box.isConnected && !media.classList.contains('turned') && !media.style.transform) stage.append(box);
   };
 }
 function viewerFaces(it, d, info, media, typing = null) {
-  const list = d.faces || [];
-  if (!list.length) return;
+  const list = d.faces || [], missing = organizeOn() ? d.without_face || [] : [], stage = media.closest('.stage');
+  if (!list.length && !missing.length) return;
   ensurePeopleList();
   const org = organizeOn();
   const showBox = photoOutline(media, d);
@@ -1196,7 +1288,7 @@ function viewerFaces(it, d, info, media, typing = null) {
       await saveFaces('/api/faces/ignore', { face_ids: [f.id] });
       faceDrafts.delete(f.id);
       input.disabled = true;
-      box.remove();
+      showBox(f, false);
       el.remove();
       toastAction('Removed. That wasn\'t a face.', 'Undo', () => saveInTurn('Bringing back a face', async () => {
         await saveFaces('/api/faces/ignore', { face_ids: [f.id], undo: true });
@@ -1234,7 +1326,10 @@ function viewerFaces(it, d, info, media, typing = null) {
   const inBack = (f) => !!f.background && (!f.person || f.person_source === 'suggested');
   const strange = list.filter((f) => f.stranger), known = list.filter((f) => !f.stranger);
   const front = known.filter((f) => !inBack(f)), back = known.filter(inBack);
-  const sec = h('div', { class: 'viewer-faces' }, known.length ? h('div', { class: 'small muted' }, `Faces (${known.length})`) : null, front.map((f) => row(f, !!typing && typing.face === f.id)),
+  const sec = h('div', { class: 'viewer-faces' }, known.length || !list.length ? h('div', { class: 'small muted' }, `Faces (${known.length})`) : null, front.map((f) => row(f, !!typing && typing.face === f.id)),
+    missing.map((name) => h('div', { class: 'vface-missing' }, h('div', {}, h('b', {}, name), h('span', { class: 'small muted' }, ' · no face found')),
+      h('div', { class: 'row' }, h('button', { onclick: (e) => findFace(it, name, stage, media, d, redraw, e.currentTarget) }, 'Find face'),
+        infoTip(`${name} is tagged on this photo, but the app didn't find their face in it. It can look again more closely, or you show it where the face is.`)))),
     back.length ? h('details', { class: 'vface-back', open: bgFacesOpen === it.id || back.some((f) => f.id === it.face_id || faceDrafts.has(f.id)),
       ontoggle: (e) => { if (e.currentTarget.open) bgFacesOpen = it.id; else if (bgFacesOpen === it.id) bgFacesOpen = null; } },
     h('summary', { class: 'small muted' }, `${back.length === 1 ? '1 person' : `${back.length} people`} in the background`), back.map((f) => row(f, !!typing && typing.face === f.id))) : null,

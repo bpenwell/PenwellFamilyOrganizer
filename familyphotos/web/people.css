@@ -67,6 +67,16 @@
 .vface-who input { flex: 1; min-width: 0; padding: 3px 6px; font-size: 12px; }
 .vface-who .link { color: #8fd3bd; padding: 0 2px; white-space: nowrap; }
 .face-box { position: absolute; border: 3px solid #ffd166; border-radius: 6px; box-shadow: 0 0 0 2px rgba(0,0,0,.5); pointer-events: none; z-index: 3; }
+.vface-missing { padding: 6px; margin: 4px 0; }
+.vface-missing .row { gap: 6px; margin-top: 4px; align-items: center; }
+.vface-missing button:not(.info-tip) { padding: 3px 12px; font-size: 12px; }
+.face-pick { position: absolute; z-index: 4; cursor: crosshair; touch-action: none; }
+.viewer .face-pick .face-maybe { position: absolute; box-sizing: border-box; min-width: 0; min-height: 0; padding: 0; border: 3px solid #fff; border-radius: 6px; background: none; box-shadow: 0 0 0 2px rgba(0,0,0,.5); cursor: pointer; }
+.viewer .face-pick .face-maybe.on, .viewer .face-pick .face-maybe:hover, .viewer .face-pick .face-maybe:focus-visible { border-color: #ffd166; background: none; }
+.viewer .face-pick div.face-maybe { pointer-events: none; }
+.face-ask { position: absolute; z-index: 5; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; width: max-content; max-width: calc(100% - 24px); box-sizing: border-box;
+  padding: 10px 14px; border-radius: 10px; background: rgba(20,14,10,.92); color: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.5); }
+.viewer.picking .nav { visibility: hidden; }
 
 .person-details textarea { width: 100%; }
 /* The name has a line of its own, so all of it can be read; under it "is Sam's" and what they are */

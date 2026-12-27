@@ -84,6 +84,10 @@ SURE_UPRIGHT = 0.90         # with a face this clear the photo is the right way 
 TURNED_SCORE = {1: 0.85, 2: 0.88, 3: 0.85}  # a face in the photo turned clockwise this many quarters: three more looks, so a little stricter
 QUICK_SIDE = 640            # the turned photo is looked at this small first...
 QUICK_SCORE = 0.50          # ...and at full size only when there may be a face in it
+# "Find face" for somebody tagged on a photo: the family says who it is, so a face the app isn't sure of is worth asking about
+CLOSER_SCORE = 0.50         # detector confidence that is enough to ask
+CLOSER_SIDE = 2560          # the photo is looked at this big too...
+CLOSER_PX = 18              # ...and for faces this small
 GROUP_SIM = 0.50            # two faces this alike go in the same group (cosine similarity)
 AUTO_SIM = 0.52             # named automatically when this alike a person's confirmed faces...
 AUTO_MARGIN = 0.06          # ...and clearly more alike them than anyone else
@@ -146,6 +150,7 @@ CREATE TABLE IF NOT EXISTS faces (
     background INTEGER NOT NULL DEFAULT 0, -- only in the background of the photo: no groups, no guesses
     familiar INTEGER NOT NULL DEFAULT 0, -- somebody said this one is no stranger: never set aside as one by itself
     clear REAL,                         -- how surely it is a face, by a second look (`Engine.clearness`); empty: sure at once, or found before there was one
+    by_hand INTEGER NOT NULL DEFAULT 0, -- added by the family with "Find face": looking for faces again never takes it out
     turns INTEGER NOT NULL DEFAULT 0    -- quarter turns clockwise that put this face the right way up (the box is in the photo as it is)
 );
 CREATE INDEX IF NOT EXISTS ix_faces_photo ON faces(photo_id);
@@ -183,6 +188,8 @@ def ensure_schema(c) -> None:
         c.execute("ALTER TABLE faces ADD COLUMN clear REAL")
     if "turns" not in cols:
         c.execute("ALTER TABLE faces ADD COLUMN turns INTEGER NOT NULL DEFAULT 0")
+    if "by_hand" not in cols:
+        c.execute("ALTER TABLE faces ADD COLUMN by_hand INTEGER NOT NULL DEFAULT 0")
     if "turned" not in {r[1] for r in c.execute("PRAGMA table_info(face_scans)")}:
         c.execute("ALTER TABLE face_scans ADD COLUMN turned INTEGER NOT NULL DEFAULT 0")
     c.commit()
@@ -365,6 +372,21 @@ class Engine:
                         out = [o for o in out if o not in same] + [f]
         return out
 
+    def look_closer(self, img: Image.Image) -> list[Face]:
+        """Every place that may be a face, the likeliest first: also small, unclear and turned ones. Only to ask about."""
+        img = img.convert("RGB")
+        small = img.copy()
+        small.thumbnail((DETECT_SIDE, DETECT_SIDE), Image.Resampling.BILINEAR)
+        found = [f for t in range(4) for f in self._faces_in(turn_image(small, t), t, CLOSER_SCORE, CLOSER_PX, second=False)]
+        if max(img.size) > DETECT_SIDE:
+            img.thumbnail((CLOSER_SIDE, CLOSER_SIDE), Image.Resampling.BILINEAR)
+            found += self._faces_in(img, 0, CLOSER_SCORE, CLOSER_PX, second=False)
+        out: list[Face] = []
+        for f in sorted(found, key=lambda f: -f.score):
+            if all(_overlap(f.box, o.box) <= 0.3 for o in out):
+                out.append(f)
+        return out
+
     def maybe_turned(self, img: Image.Image) -> bool:
         """A quick look at a small picture: may there be a face in it that isn't the right way up?"""
         return bool(self._ways_up(img.convert("RGB")))
@@ -383,14 +405,14 @@ class Engine:
         small.thumbnail((QUICK_SIDE, QUICK_SIDE), Image.Resampling.BILINEAR)
         return [t for t in TURNED_SCORE if any(_level(row) for row in self._detect(turn_image(small, t), QUICK_SCORE)[0])]
 
-    def _faces_in(self, img: Image.Image, turns: int, score: float) -> list[Face]:
+    def _faces_in(self, img: Image.Image, turns: int, score: float, least: int = MIN_FACE_PX, second: bool = True) -> list[Face]:
         """The faces in a photo that was turned by `turns`, their boxes as they are in the photo before that."""
         W, H = img.size
         rows, bgr = self._detect(img, score)
         out: list[Face] = []
         for row in rows:
             x, y, w, h = (float(v) for v in row[:4])
-            if min(w, h) < MIN_FACE_PX or float(row[-1]) < score or turns and not _level(row):
+            if min(w, h) < least or float(row[-1]) < score or turns and not _level(row):
                 continue
             aligned = self.rec.alignCrop(bgr, row)
             feat = self.rec.feature(aligned).reshape(-1).astype(np.float32)
@@ -399,7 +421,7 @@ class Engine:
                 continue
             x0, y0 = max(0.0, x), max(0.0, y)
             box = (x0 / W, y0 / H, min(w, W - x0) / W, min(h, H - y0) / H)
-            clear = None if float(row[-1]) >= SURE_FACE else self.clearness(bgr, x, y, w, h, n)
+            clear = None if not second or float(row[-1]) >= SURE_FACE else self.clearness(bgr, x, y, w, h, n)
             out.append(Face(turn_box(box, -turns), float(row[-1]), feat / n, crop_jpeg(img, x, y, w, h), turns, clear))
         return out
 
@@ -416,17 +438,17 @@ def _preview(lib: Library, row) -> Image.Image:
         return turn_image(im.convert("RGB"), -(row["view_turns"] or 0) if "view_turns" in row.keys() else 0)
 
 
-def load_for_faces(lib: Library, row) -> tuple[Image.Image | None, str]:
+def load_for_faces(lib: Library, row, side: int = DETECT_SIDE) -> tuple[Image.Image | None, str]:
     """The photo, upright, at about detector size. Falls back to the 512 px preview."""
     if row["kind"] == "photo":
         try:
             with Image.open(lib.abs_path(row["path"])) as im:
                 try:
-                    im.draft("RGB", (DETECT_SIDE, DETECT_SIDE))
+                    im.draft("RGB", (side, side))
                 except Exception:
                     pass
                 im = ImageOps.exif_transpose(im)
-                im.thumbnail((DETECT_SIDE, DETECT_SIDE), Image.Resampling.BILINEAR)
+                im.thumbnail((side, side), Image.Resampling.BILINEAR)
                 return im.convert("RGB"), "original"
         except Exception:
             pass
@@ -1484,7 +1506,7 @@ class FaceJob:
         old = c.execute("SELECT * FROM faces WHERE photo_id=?", (photo_id,)).fetchall()
         crops, gone = [], False
         for o in old:
-            if o["status"] == "ignored" or o["clear"] is not None or (o["score"] or 0) >= SURE_FACE:
+            if o["by_hand"] or o["status"] == "ignored" or o["clear"] is not None or (o["score"] or 0) >= SURE_FACE:
                 continue
             f = _same_spot(old=[{"x": f.box[0], "y": f.box[1], "w": f.box[2], "h": f.box[3], "face": f} for f in found],
                            box=(o["x"], o["y"], o["w"], o["h"]))
@@ -1512,15 +1534,16 @@ class FaceJob:
 
     def _save(self, r, found: list[Face], src: str) -> list[tuple[str, bytes]]:
         c = self.lib.conn()
-        old = []
-        if r["scanned"] is not None:  # the file changed: find its faces again, keep names by position
-            old = c.execute("SELECT * FROM faces WHERE photo_id=?", (r["id"],)).fetchall()
-            c.execute("DELETE FROM faces WHERE photo_id=?", (r["id"],))
+        # looked at before (the file changed, or everything is looked at again): names stay by position
+        old = c.execute("SELECT * FROM faces WHERE photo_id=?", (r["id"],)).fetchall()
+        pairs = [(f, _same_spot(old, f.box) or _same_turned(old, f)) for f in found]
+        pairs = [(f, keep) for f, keep in pairs if not f.poor or keep and keep["person_source"] == "user"]
+        kept = [keep for _, keep in pairs if keep]
+        # a face the family added is one the app doesn't find by itself: it stays, unless it was cropped off
+        stay = {o["id"] for o in old if o["by_hand"] and o not in kept and 0 < o["x"] + o["w"] / 2 < 1 and 0 < o["y"] + o["h"] / 2 < 1}
+        c.executemany("DELETE FROM faces WHERE id=?", [(o["id"],) for o in old if o["id"] not in stay])
         out = []
-        for f in found:
-            keep = _same_spot(old, f.box) or _same_turned(old, f)
-            if f.poor and not (keep and keep["person_source"] == "user"):
-                continue
+        for f, keep in pairs:
             fid = self._insert(r["id"], f, keep)
             out.append((str(fid), f.crop))
         c.execute(
@@ -1548,7 +1571,7 @@ class FaceJob:
 
 # faces found before there was a second look, that weren't sure
 _DOUBTS = (f" FROM faces f JOIN photos fp ON fp.id=f.photo_id AND fp.status='ok' WHERE f.status IN ('ok','stranger') AND f.clear IS NULL"
-           f" AND f.score<{SURE_FACE} AND f.embedding IS NOT NULL")
+           f" AND f.score<{SURE_FACE} AND f.embedding IS NOT NULL AND f.by_hand=0")
 
 
 def doubts_due(lib: Library) -> bool:
@@ -1609,6 +1632,21 @@ def file_turned(lib: Library, photo_id: int, turns: int, before: str | None) -> 
                   (*turn_box((r["x"], r["y"], r["w"], r["h"]), turns), (r["turns"] - turns) % 4, r["id"]))
     c.execute("UPDATE face_scans SET quick_hash=(SELECT quick_hash FROM photos WHERE id=photo_id) WHERE photo_id=?"
               " AND COALESCE(quick_hash,'')=COALESCE(?,'')", (photo_id, before))
+    c.commit()
+
+
+def file_cropped(lib: Library, photo_id: int, box, undo: bool = False) -> None:
+    """The photo's file was cropped to `box` (left, top, right, bottom as fractions), or that was undone: its faces are at another
+    place in it now. One that was cropped off lies outside the photo, until its faces are looked for again."""
+    x0, x1 = sorted((box[0], box[2]))
+    y0, y1 = sorted((box[1], box[3]))
+    w, h = x1 - x0, y1 - y0
+    if w <= 0 or h <= 0:
+        return
+    sql = ("UPDATE faces SET x=x*:w+:x, y=y*:h+:y, w=w*:w, h=h*:h WHERE photo_id=:id" if undo else
+           "UPDATE faces SET x=(x-:x)/:w, y=(y-:y)/:h, w=w/:w, h=h/:h WHERE photo_id=:id")
+    c = lib.conn()
+    c.execute(sql, {"x": x0, "y": y0, "w": w, "h": h, "id": photo_id})
     c.commit()
 
 
@@ -2316,3 +2354,123 @@ def photo_faces(lib: Library, photo_id: int) -> list[dict]:
         f["x"], f["y"], f["w"], f["h"] = turn_box((r["x"], r["y"], r["w"], r["h"]), f.pop("view_turns") or 0)
         out.append(f)
     return sorted(out, key=lambda f: f["x"])
+
+
+# --------------------------------------------------------------------------- "Find face": somebody is tagged, but the app found no face
+def without_face(lib: Library, photo_id: int) -> list[str]:
+    """People tagged on a photo that was looked at, whose face the app didn't find in it."""
+    c = lib.conn()
+    if np is None or not agreed(lib) or not c.execute("SELECT 1 FROM face_scans WHERE photo_id=?", (photo_id,)).fetchone():
+        return []
+    have = {r[0].lower() for r in c.execute("SELECT person FROM faces WHERE photo_id=? AND status='ok' AND person IS NOT NULL", (photo_id,))}
+    return [r[0] for r in c.execute("SELECT t.name FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=? AND t.grp='People'"
+                                    " AND pt.status='ok' ORDER BY t.name", (photo_id,)) if r[0].lower() not in have and not several_names(r[0])]
+
+
+def _to_look_at(lib: Library, photo_id: int):
+    if not agreed(lib) or not all(find_model(k) for k in MODELS):
+        raise ValueError("Press Look for faces on the People page first.")
+    r = lib.conn().execute("SELECT id, path, kind, thumb, view_turns, width, height FROM photos WHERE id=? AND kind='photo'"
+                           " AND status!='missing'", (photo_id,)).fetchone()
+    img = load_for_faces(lib, r, CLOSER_SIDE)[0] if r else None
+    if img is None:
+        raise ValueError("This photo couldn't be opened. Is the drive connected?")
+    return r, img
+
+
+def _row_box(r) -> tuple:
+    return r["x"], r["y"], r["w"], r["h"]
+
+
+def look_closer(lib: Library, photo_id: int, name: str, engine=None) -> dict:
+    """Where `name`'s face may be in this photo, to ask about: `boxes` as the photo is shown, the likeliest first. `likely`: the
+    first one looks like them. Nothing is saved."""
+    r, img = _to_look_at(lib, photo_id)
+    c = lib.conn()
+    found = [(f.box, f.embedding) for f in (engine or Engine()).look_closer(img)]
+    for o in c.execute("SELECT * FROM faces WHERE photo_id=?", (photo_id,)).fetchall():
+        found = [f for f in found if _overlap(f[0], _row_box(o)) <= 0.3]
+        if o["status"] == "ok" and (not o["person"] or o["person_source"] == "suggested") and name.lower() not in _rejected(o):
+            found.insert(0, (_row_box(o), _vec(o["embedding"]) if o["embedding"] else None))  # found before, nobody said who it is
+    refs = c.execute("SELECT embedding FROM faces WHERE person=? COLLATE NOCASE AND person_source='user' AND status='ok'"
+                     " AND embedding IS NOT NULL ORDER BY id DESC LIMIT ?", (name, MAX_REFS)).fetchall()
+    likely = False
+    if refs and found:
+        R = _matrix(refs)
+        like = [float(np.sort(R @ e)[-TOP_K:].mean()) if e is not None else -1.0 for _, e in found]
+        order = sorted(range(len(found)), key=lambda i: -like[i])
+        likely = like[order[0]] >= SUGGEST_SIM
+        if likely:
+            found = [found[i] for i in order]
+    return {"boxes": [dict(zip("xywh", turn_box(b, r["view_turns"] or 0))) for b, _ in found[:8]], "likely": likely}
+
+
+def add_face(lib: Library, photo_id: int, name: str, box, engine=None) -> dict:
+    """"Here is `name`'s face": the box they said yes to or drew, as the photo is shown. The app learns from it when it can make
+    the face out there too; otherwise it's only kept with the photo."""
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("Type a name.")
+    if several_names(name):
+        raise ValueError(f'"{name}" looks like several people. A face is one person: type one name.')
+    try:
+        x, y, w, h = (float(box[k]) for k in "xywh")
+    except (TypeError, KeyError, ValueError):
+        raise ValueError("Draw a box around the face first.")
+    if not np.isfinite((x, y, w, h)).all():
+        raise ValueError("Draw a box around the face first.")
+    x0, y0, x1, y1 = max(0.0, x), max(0.0, y), min(1.0, x + w), min(1.0, y + h)
+    if not (x1 - x0 >= 0.004 and y1 - y0 >= 0.004):
+        raise ValueError("Draw a box around the face first.")
+    r, img = _to_look_at(lib, photo_id)
+    shown = r["view_turns"] or 0
+    want = turn_box((x0, y0, x1 - x0, y1 - y0), -shown)
+    c = lib.conn()
+    rows = c.execute("SELECT * FROM faces WHERE photo_id=?", (photo_id,)).fetchall()
+    here = _same_spot(rows, want)
+    if here and here["status"] == "ok" and here["person_source"] == "user" and here["person"].lower() != name.lower():
+        raise ValueError(f"That face is already named {here['person']}.")
+    if here:
+        return {**name_faces(lib, [here["id"]], name, match=False), "face_id": here["id"], "added": False}
+    inside = [f for f in (engine or Engine()).look_closer(img) if _overlap(f.box, want) > 0.3
+              or want[0] < f.box[0] + f.box[2] / 2 < want[0] + want[2] and want[1] < f.box[1] + f.box[3] / 2 < want[1] + want[3]]
+    inside = [f for f in inside if not any(_overlap(f.box, _row_box(o)) > 0.3 for o in rows)]
+    if inside:
+        f = max(inside, key=lambda f: (_overlap(f.box, want), f.score))
+        W, H = img.size
+        if min(f.box[2] * W, f.box[3] * H) < MIN_FACE_PX:
+            f.embedding = None  # too small to know somebody by
+    else:
+        up = turn_image(img, shown)
+        W, H = up.size
+        f = Face(want, None, None, crop_jpeg(up, x0 * W, y0 * H, (x1 - x0) * W, (y1 - y0) * H), shown)
+    fid = c.execute("INSERT INTO faces(photo_id, x, y, w, h, score, embedding, turns, by_hand, updated_at) VALUES (?,?,?,?,?,?,?,?,1,?)",
+                    (photo_id, *f.box, f.score, None if f.embedding is None else f.embedding.astype(np.float32).tobytes(), f.turns, now())).lastrowid
+    c.commit()
+    crop_store(lib).put(str(fid), f.crop)
+    out = name_faces(lib, [fid], name, match=False)
+    mark_background(lib, [photo_id])
+    return {**out, "face_id": fid, "added": True}
+
+
+def remove_added(lib: Library, face_id: int) -> dict:
+    """Undo for `add_face`: only a face the family added goes. Their name tag stays if it was there before."""
+    c = lib.conn()
+    r = c.execute("SELECT photo_id FROM faces WHERE id=? AND by_hand=1", (face_id,)).fetchone()
+    if not r:
+        raise ValueError("That face isn't there any more.")
+    _edited(lib)
+    # an empty row stays: a number used again for another face would show this one's picture, which the page keeps for days
+    c.execute("UPDATE faces SET status='ignored', by_hand=0, person=NULL, person_source=NULL, embedding=NULL, x=0, y=0, w=0, h=0,"
+              " updated_at=? WHERE id=?", (now(), face_id))
+    c.commit()
+    st = crop_store(lib)
+    with st.lock:
+        st.conn().execute("DELETE FROM tiles WHERE key=?", (str(face_id),))
+        st.conn().commit()
+    sync_tags(lib, [r["photo_id"]])
+    mark_background(lib, [r["photo_id"]])
+    _note_edits(lib, 1)
+    lib.meta_set(MATCH_DUE, 1)
+    _edited(lib)
+    return {"removed": True}

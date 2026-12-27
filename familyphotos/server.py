@@ -2145,6 +2145,7 @@ def photo_detail(pid: int) -> dict:
     vague = metadata.vague_folder((out["origin"] or {}).get("orig_folder") or r["folder"] or "") if r["date_source"] == "folder" else None
     out["date_said"] = {"when": vague[0], "folder": vague[1]} if vague else None
     out["faces"] = faces.photo_faces(lib, pid)
+    out["without_face"] = faces.without_face(lib, pid) if r["kind"] == "photo" and not out["archived"] else []
     out["pets"] = pets.photo_pets(lib, pid)
     out["pet_names"] = pets.names(lib) if out["pets"] else []
     return out
@@ -2479,6 +2480,10 @@ def faces_action(path: str, body: dict) -> dict:
             out = faces.confirm(lib, ids, match=False)
         elif path == "/api/faces/ignore":
             out = faces.not_ignored(lib, ids) if body.get("undo") else faces.ignore(lib, ids)
+        elif path == "/api/faces/add":
+            out = faces.add_face(lib, int(body.get("photo_id") or 0), str(body.get("name") or ""), body.get("box"))
+        elif path == "/api/faces/remove":
+            out = faces.remove_added(lib, int(body.get("face_id") or 0))
         elif path == "/api/faces/unknown":
             out = faces.set_unknown(lib, ids)
         elif path == "/api/faces/stranger":
@@ -3454,6 +3459,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(people.details(STATE.require_lib(), (params.get("name") or [""])[0]))
         if path == "/api/people/graph":
             return self._json(people.graph(STATE.require_lib()))
+        if path == "/api/faces/look":  # where somebody tagged on a photo may be in it; saves nothing
+            try:
+                return self._json(faces.look_closer(STATE.require_lib(), int((params.get("photo") or ["0"])[0]), (params.get("name") or [""])[0]))
+            except ValueError as e:
+                raise ApiError(400, str(e))
         if path == "/api/faces/person":
             return self._json(faces.person_faces(STATE.require_lib(), (params.get("name") or [""])[0]))
         if path == "/api/review":
