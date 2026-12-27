@@ -213,8 +213,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)
   * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
-  * `lucky.py` Surprise me (was I'm feeling lucky; the code keeps the name `lucky`): random live photo (by person, decade, favorites; skips recent, low priority last) with
-    when/ages/place, the Surprise me page's options, and A day from the past; read-only apart from the page's favorite heart
+  * `lucky.py` Surprise me (was I'm feeling lucky; the code keeps the name `lucky`): random live photo (by theme: on this day, favorites, one event at a time; by person and decade; skips recent, low priority last) with
+    when/ages/place, the Surprise me page's options, and A day from the past; read-only apart from the page's favorite star
   * `growing.py` Growing up: one person's pictures with a sure date, a row for every age (from the birth date) and then-and-now
     pairs, best shots first; read-only; `web/growing.js` the page (`openGrowing`), its row on the search home (`growingHome`)
   * `bestshot.py` a job over the duplicate sets and blurry photos: first whether there is somebody in each (docs/people-in-photos.md: `people_hint` keeps the numbers, `level_sql`
@@ -254,7 +254,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage tools `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
-    `suggest.js` search suggestions, `organize.js` Folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` Surprise me (full-screen random photo, shuffle play) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
+    `suggest.js` search suggestions, `organize.js` Folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` Surprise me (full-screen random photo, themes, slideshow) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
 * `.github/workflows/build.yml` tests, builds and releases for Windows and Linux; `mac.yml` does the same for Macs beside it and adds the .dmg files to the release
   when they pass, because GitHub's Macs can keep a job waiting. `tools/build_app.py` makes the Mac and Linux downloads; `tests/smoke_app.py` and
   `tests/smoke_update.py` open and update the finished download. Something new that depends on the system gets a check there.
