@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.68.2 — 2026-12-27
+
+If the app ever closes by itself, it now keeps a note of what it was doing, so we can find out why.
+
+- Open Manage, then Report problem, and send us the details.
+- Fixed: on Linux, the app could close by itself while it read printed dates and looked for people at the same time.
+
 ## 2.68.1 — 2026-12-27
 
 You can now keep looking through your thumbnails while others are being deleted. They leave the page as soon as you confirm.
