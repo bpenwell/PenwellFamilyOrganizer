@@ -1469,7 +1469,18 @@ function openTab(k) {
   watchJobs();
 }
 
+// Which page is showing. Another one opens at its top; the same one drawn again stays where it was scrolled to.
+let shownPage = null;
+const pageNow = () => [S.view, (S.view === 'manage' && S.tool) || (S.view === 'people' && S.sub) || ''].join('/');
 function renderView() {
+  const drawn = drawView();
+  const page = pageNow();
+  // After drawing, so Back still finds the old place of the page before. Back and Forward (routing) put their own place back.
+  if (shownPage !== null && page !== shownPage && !routing) window.scrollTo(0, 0);
+  shownPage = page;
+  return drawn;
+}
+function drawView() {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tabOf(S.view)));
   markDocumentsTab();
   const v = $('#view');
