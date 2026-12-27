@@ -683,7 +683,7 @@ class _Writer:
                     name = None
                 if name:
                     self.tag_id("People", name)
-                vals = {"photo_id": pid, **{k: f[k] for k in ("x", "y", "w", "h", "score", "embedding", "status", "solo", "turns")}, "person": name,
+                vals = {"photo_id": pid, **{k: f[k] for k in ("x", "y", "w", "h", "score", "embedding", "status", "solo", "turns", "by_hand")}, "person": name,
                         "person_source": f["person_source"] if name else None, "match": f["match"] if name else None,
                         "rejected": "\n".join(sorted(no)) or None, "updated_at": now()}
                 fid = d.execute(f"INSERT INTO faces({', '.join(vals)}) VALUES ({', '.join('?' * len(vals))})", list(vals.values())).lastrowid
