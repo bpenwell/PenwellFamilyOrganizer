@@ -10,6 +10,11 @@ You can now sign in each phone by itself, so several people can send photos over
 - The page says when a phone seems to have left your Wi-Fi, or to be waiting for photos from iCloud.
 - New photos get the phone's name as a tag, so you can search for them.
 
+You can now find photos dated before somebody in them was born, each with a better date where there is one.
+
+- Open Manage › Clean up › Dates. It uses the people you confirmed and their birth dates, and changes nothing until you say yes.
+- Fixed: small copies named like DSC_1959_1024.jpg were dated October 24, 1959. The app corrects these by itself.
+
 ## 2.67.0 — 2026-12-27
 
 You can now have the app read the dates your old camcorder printed in your home videos.
