@@ -216,7 +216,7 @@ def test_a_fault_that_ends_the_app_is_written_down(tmp_path):
     import subprocess
 
     code = ("import faulthandler, json, sys; from familyphotos import crashwatch as c, paths; paths.app_data_dir = lambda: sys.argv[1]; c.note_faults();"
-            "print(chr(10).join(c.fault_lines()));"
+            "print(chr(10).join(c.fault_lines()), flush=True);"
             "paths.write_json(c._file('running.json'), {'at': 1, 'doing': ['printed']});"
             "sys.argv[2] == 'fault' and faulthandler._sigsegv()")
 
