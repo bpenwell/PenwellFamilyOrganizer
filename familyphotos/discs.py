@@ -168,7 +168,7 @@ def look(lib: Library, go_id: int, keep_id: int, is_outside=None) -> dict:
             raise Stays(DAMAGED)  # every name and size fits: a scratched disc was read twice, with other blank spots
         pairs[r["id"]] = twin and twin["id"]
         if twin is None:
-            raise Stays("Your library doesn't have all of the one to keep, so both stay. Use Manage › Import › Refresh, then come back.")
+            raise Stays("Your library doesn't have all of the one to keep, so both stay. Use Manage › Settings and help › Refresh, then come back.")
     return {"kind": what, "folder": folder, "keep_folder": other, "files": len(here), "bytes": sum(n for _, n in here.values()),
             "ids": sorted(pairs), "pairs": pairs, "same": [(p, there[k][0]) for k, (p, _) in sorted(here.items())]}
 

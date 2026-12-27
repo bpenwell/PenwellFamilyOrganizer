@@ -1,9 +1,10 @@
-"""The switch "Always receive from my phone" on the import page, and what shows while photos come in elsewhere in the app."""
+"""The switch "Import new photos automatically" on the import page, and what shows while photos come in elsewhere in the app."""
 from .test_app import env  # noqa: F401
 from .test_immich import Phone
 from .test_localsend import _photos
 from .test_ui_phones import page  # noqa: F401
-from .test_ui_phones_localsend import _open, _shot
+from .test_ui_phones_immich import _open
+from .test_ui_phones_localsend import _shot
 
 
 def test_the_switch_stays_on_when_the_drive_answers_slowly(page):  # noqa: F811
@@ -18,7 +19,6 @@ def test_the_switch_stays_on_when_the_drive_answers_slowly(page):  # noqa: F811
     page.click("#old .ph-always-tick")
     page.wait_for_selector(".ph-always:not(#old)", state="attached")
     assert page.is_visible(".ph-always") and page.is_checked(".ph-always-tick")
-    assert "On" in page.inner_text(".ph-always-say")
     assert not page.errors, page.errors
 
 
@@ -28,9 +28,9 @@ def test_turn_it_on_leave_the_page_and_turn_it_off(page, tmp_path, monkeypatch):
 
     _open(page)
     page.wait_for_selector(".ph-always")
-    assert not page.is_checked(".ph-always-tick") and "You don't need this page" in page.inner_text(".ph-always")
+    assert not page.is_checked(".ph-always-tick") and page.is_visible(".ph-card .ph-always")
     page.check(".ph-always-tick")
-    page.wait_for_selector(".ph-always-say:has-text('On.')")
+    page.wait_for_selector(".ph-always.on")
     page.wait_for_selector(".ph-type-box", state="visible")  # what to type into Immich
     rx = srv_mod.STATE.wifi
     assert rx.always and always.on(srv_mod.STATE.lib)
@@ -55,6 +55,6 @@ def test_turn_it_on_leave_the_page_and_turn_it_off(page, tmp_path, monkeypatch):
     open_import(page)
     page.wait_for_selector(".ph-always")
     page.uncheck(".ph-always-tick")
-    page.wait_for_selector(".ph-always-say:has-text('You don')")
+    page.wait_for_selector(".ph-always:not(.on)")
     assert not rx.always and not always.on(srv_mod.STATE.lib)
     assert not page.errors, page.errors

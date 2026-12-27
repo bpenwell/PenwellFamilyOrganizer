@@ -104,7 +104,7 @@ KS1.<payload>.<signature>      both base64url; payload is JSON:
 
 The signature is Ed25519 over `b"kinshelf-licence-v1\n" + payload`, made with a private key only the site
 holds. The desktop app will keep the public key and check keys **offline** (`licence.read_key`), so keys
-keep working with no network and even if this website goes away. `ed25519.py` is a plain-Python RFC 8032
+work with no network. `ed25519.py` is a plain-Python RFC 8032
 implementation (Lambda has no compiled crypto packages); the tests check it against the RFC's vectors and
 the `cryptography` package.
 

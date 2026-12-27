@@ -29,18 +29,13 @@ KEEP = 10
 WINDOW = 0.5   # seconds that make one reading of the speed
 SILENCE = 2.0  # nothing at all came in for this long: a pause
 
-# what the family reads: (label, the shares in it, who it is up to)
-ROWS = (
-    ("Waiting for the phone to hand over the next one", ("gap", "open", "first"), "phone"),
-    ("Coming in over the Wi-Fi", ("wait", "take"), "wifi"),
-    ("Writing them to the drive", ("write", "writeout"), "drive"),
-    ("Reading each one back to check it", ("readback",), "drive"),
-    ("Putting them in their folder", ("place", "settle", "placewait", "other"), "drive"),
-    ("Noting them in the library", ("catalog",), "drive"),
+# what the finish screen draws: (who it was up to, its name there, the shares in it)
+PARTS = (
+    ("phone", "Phone", ("gap", "open", "first")),
+    ("wifi", "Wi-Fi", ("wait", "take")),
+    ("drive", "Drive", ("write", "writeout", "readback", "place", "settle", "placewait", "other", "catalog")),
 )
-AFTER = (("reading", "Reading dates and making previews"), ("sorting", "Sorting them into your folders"), ("checking", "Looking for duplicates"))
-WHY = {"phone": "waiting for the phone to hand over the next photo", "wifi": "photos coming in over the Wi-Fi",
-       "drive": "saving and checking them on your photo drive"}
+SHORT = 60  # seconds: nobody asks why a quicker one took that long
 
 _me = threading.local()
 _file = threading.Lock()
@@ -201,33 +196,13 @@ def later(rid: str | None, **secs: float) -> None:
 
 
 # -- in words
-def _long(secs: float) -> str:
-    s = round(secs)
-    if s < 60:
-        return f"{max(1, s)} second{'' if s <= 1 else 's'}"
-    m = round(s / 60)
-    return f"{m} minute{'' if m == 1 else 's'}" if m < 60 else f"{m // 60} h {m % 60:02d} min"
-
-
 def words(rec: dict | None) -> dict | None:
-    """For the finish screen: one sentence, and the rows behind it."""
-    if not rec or not rec.get("secs"):
+    """For the finish screen: how long it took, and the pieces of its bar. The details are in Report problem (`report_lines`)."""
+    if not rec or rec.get("secs", 0) < SHORT:
         return None
     share, total = rec["share"], rec["secs"]
-    rows, who = [], {}
-    for label, keys, whose in ROWS:
-        secs = sum(share.get(k, 0.0) for k in keys)
-        who[whose] = who.get(whose, 0.0) + secs
-        if secs >= 0.5:
-            rows.append({"label": label, "secs": round(secs), "part": round(100 * secs / total)})
-    most = max(who, key=who.get)
-    line = f"Saved in {_long(total)}. " + (f"Most of that was {WHY[most]}." if who[most] > total / 2 else
-                                           f"The biggest part was {WHY[most]}." if who[most] >= total * 0.4 else "No single thing held it up.")
-    after = rec.get("after", {})
-    behind = [{"label": label, "secs": round(after[k])} for k, label in AFTER if after.get(k, 0) >= 0.5]
-    mb = rec["bytes"] / 1e6
-    return {"line": line, "most": most, "rows": rows, "after": behind,
-            "speed": f"{mb / total:.0f} MB a second on average, {max(rec['best'] / 1e6, mb / total):.0f} at its best" if mb >= 20 else ""}
+    parts = [{"who": who, "label": label, "secs": round(sum(share.get(k, 0.0) for k in keys))} for who, label, keys in PARTS]
+    return {"secs": round(total), "parts": [p for p in parts if p["secs"] >= total / 20]}
 
 
 def report_lines() -> list[str]:

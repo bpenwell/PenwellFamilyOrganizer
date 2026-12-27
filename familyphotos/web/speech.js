@@ -19,12 +19,12 @@
     const have = `You have ${plural(o.videos, 'long video')}, about ${window.speechHours(o.hours)}${o.videos > 1 ? ' in all' : ''}. `;
     return h('section', { class: 'speech-offer', 'aria-label': 'Search what people say in your home videos' },
       h('h2', {}, 'Search what people say in your home videos'),
-      h('p', {}, have, o.unlocked ? 'Hand-Down Drive can write down what is said, so a search for "blow out the candles" finds the moment.'
-        : 'With a key, Hand-Down Drive writes down what is said, so a search for "blow out the candles" finds the moment.'),
-      h('p', { class: 'muted small' }, 'English only. It happens on this computer, and nothing is uploaded.',
+      h('p', {}, have, o.unlocked ? 'Search for "blow out the candles" and find the moment.'
+        : 'With a key, you can search for "blow out the candles" and find the moment.'),
+      h('p', { class: 'muted small' }, 'English only. Nothing is uploaded.',
         o.unlocked ? ` It takes ${takes(o)}, and you can pause it.` : null,
         o.unlocked && o.download_mb ? ` The first time, it downloads a tool (${o.download_mb} MB).` : null,
-        o.unlocked ? infoTip('The time is a guess, and gets better once it has started. Your videos never change, and what is finished is kept when you close the app.') : null),
+        o.unlocked ? infoTip('What is finished is kept when you close the app.') : null),
       h('div', { class: 'row' },
         o.unlocked ? h('button', { class: 'primary speech-go', onclick: answer(openToolStep('transcribe')) }, 'Open Speech')
           : h('button', { class: 'primary speech-key', onclick: answer(openUnlock) }, 'See what a key adds'),

@@ -6,7 +6,7 @@ from familyphotos import drives
 from .sample_drive import _img
 from .test_app import env  # noqa: F401  (fixture)
 from .test_ui_phones import page  # noqa: F401  (fixture)
-from .manage_boxes import open_tool
+from .manage_boxes import open_drives, open_tool
 from .waiting import until
 
 SHOTS = os.environ.get("IMPORT_SHOT_DIR")
@@ -28,9 +28,9 @@ def test_pick_folders_on_another_drive(page, tmp_path, monkeypatch):  # noqa: F8
     vid = next(d for d in drives.list_drives() if d["root"] == os.path.abspath(root))["volume_id"]
 
     open_tool(page, "phones")
-    page.wait_for_selector(".ph-other")
+    page.wait_for_selector(".ph-apps")
     _shot(page, "import-start.jpg")
-    page.click(".ph-pick-open")
+    open_drives(page)
     page.wait_for_selector(".ph-drive")
     page.check(f".ph-drive input[value='{vid}']")
     page.wait_for_selector(".ph-pick-go")
@@ -130,7 +130,7 @@ def test_documents_come_only_when_ticked(page, tmp_path, monkeypatch):  # noqa: 
     monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.environ["FAMILYPHOTOS_ROOTS"] + os.pathsep + root)
     vid = next(d for d in drives.list_drives() if d["root"] == os.path.abspath(root))["volume_id"]
     open_tool(page, "phones")
-    page.click(".ph-pick-open")
+    open_drives(page)
     page.check(f".ph-drive input[value='{vid}']")
     page.check(".tree input[value='Lighthouse trip']")
     page.click(".ph-pick-go")

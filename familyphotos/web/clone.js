@@ -121,7 +121,7 @@ function cloneDraw(box, info, draw, reload) {
       (est.private || []).length ? h('p', { class: 'small muted clone-private' }, `🔒 Marked private or work, so ${est.private.length === 1 ? 'this folder stays' : 'these folders stay'} on this drive: ${cloneNames(est.private.map((p) => p.replace(/\//g, ' › ')))}.`) : null,
       cloneCantGo(est),
       h('p', { class: 'small muted' }, 'Hidden photos never go into a copy. Backups and the computer\'s own files stay on this drive too.')),
-    h('h3', {}, 'Copy to', infoTip('An empty drive is best. Files already on a drive stay, and nothing on it is ever overwritten. A drive with another Hand-Down Drive library can\'t be picked.')),
+    h('h3', {}, 'Copy to', infoTip('An empty drive is best. Nothing on it is ever overwritten. A drive with another Hand-Down Drive library can\'t be picked.')),
     info.targets.length ? h('div', { class: 'clone-drives' }, driveCards)
       : h('div', { class: 'empty clone-none' },
         h('p', {}, 'No other drive is plugged in.'),
@@ -168,7 +168,7 @@ function cloneNewsPanel(t) {
     h('div', { class: 'clone-size' }, h('b', {}, some ? cloneNewsCount(d) : 'No new photos'),
       h('span', { class: 'muted' }, some ? ` · ${fmtBytes(d.bytes)}, since the copy was ${cloneAge(t.update)}` : ` since the copy was ${cloneAge(t.update)}`)),
     h('p', { class: 'small' }, 'Names, tags, dates and stories you added or changed here since then go along too.'),
-    h('p', { class: 'small muted' }, 'What they added or changed on the copy stays. No file on it is changed or removed, so photos you\'ve hidden, deleted or cropped here since then are still on it as they were.'),
+    h('p', { class: 'small muted' }, 'What they changed on the copy stays. Photos you\'ve since hidden, deleted or cropped here are still on it as they were.'),
     d.older ? h('p', { class: 'small muted' }, `${plural(d.older, 'older photo')} here ${d.older === 1 ? 'isn\'t' : 'aren\'t'} on the copy, because ${d.older === 1 ? 'it was' : 'they were'} left out or taken off. ${d.older === 1 ? 'It stays' : 'They stay'} off.`) : null,
     t.small_files && d.big ? h('p', { class: 'small warn clone-fat' }, cloneFat(d.big)) : null,
     t.free != null && some && !cloneFits(t, d.bytes) ? h('p', { class: 'small warn' }, 'There isn\'t enough room on that drive for all of them. Make some room on it first.') : null);
@@ -197,8 +197,8 @@ const cloneFat = (n) => `This drive can't hold files over 4 GB, so ${plural(n, '
 
 function cloneIntro() {
   return h('div', { class: 'clone-intro' },
-    h('h2', {}, 'Copy drive', infoTip('The copy has your photos, videos and documents in the same folders, with every name, tag and story, and the app. Your drive is only read. Plug the copy in here again to finish it, or to add what\'s new later.')),
-    h('p', { class: 'muted' }, 'Put your library on another drive for someone in the family. They don\'t need a key to look, search and play.'));
+    h('h2', {}, 'Copy drive', infoTip('Everything goes: files, names, tags, stories and the app. Plug the copy in here again to finish it, or to add what\'s new later.')),
+    h('p', { class: 'muted' }, 'Put your library on another drive, for family or as your second copy. They don\'t need a key to look, search and play.'));
 }
 
 function cloneConfirm(info, reload) {
@@ -220,7 +220,7 @@ function cloneConfirm(info, reload) {
     h('label', { class: 'clone-field' }, h('span', {}, 'A note for them, shown when they first open it (optional)'), note),
     t.resume ? h('p', { class: 'small muted' }, 'What\'s there already is kept, and what doesn\'t belong to the copy any more is taken off that drive again. Names and tags on the copy become the same as here.') : null,
     h('p', { class: 'small muted' }, `Nothing on this drive changes, and none of ${t.resume ? 'the other files' : 'the files'} already on the other drive are overwritten.`),
-    h('p', { class: 'small muted' }, `Time to copy and check: ${cloneHours(sum.bytes)}. Keep the computer plugged in and Hand-Down Drive open.`)),
+    h('p', { class: 'small muted' }, `Time to copy and check: ${cloneHours(sum.bytes)}. Keep the app open and the computer plugged in.`)),
   (close) => [h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async (e) => {
       if (!await cloneStart(e.currentTarget, t.volume_id, CLONE.archive, [...CLONE.extras], { name: name.value, note: note.value })) return;

@@ -13,10 +13,10 @@ Write one sentence that works for both of these people. If it only works for one
 
 ## The rules
 
-1. **Say what happens, in a whole sentence.** Who does it, and to what. "Then name each child once, and it looks for them in
+1. **Say what happens, in the fewest words that can't be misread.** A label beats a sentence. An instruction or a warning is a whole sentence: who does it, and to what. "Then name each child once, and it looks for them in
    the rest" leaves out who, what and the rest of what.
-2. **One idea on the page, the rest behind an ⓘ.** The visible line is one sentence, about 15 words at most. How it works, the exceptions and the
-   shortcuts go in the ⓘ. Anything that can lose a photo, cost money or send something away stays visible.
+2. **One idea on the page, and leave the rest out.** The visible line is one sentence, about 10 words. An ⓘ is only for a question people really ask at that spot,
+   not for what was cut from the page. How the app does it goes nowhere, unless not knowing makes somebody do the wrong thing. Anything that can lose a photo, cost money or send something away stays visible.
 3. **Use the words people already say.** Photo, name, folder, drive, copy. If you would have to explain a word to
    a grandparent, pick another one.
 4. **One name for one thing.** Use the word list below everywhere: button, page title, help and email.
@@ -33,9 +33,9 @@ Write one sentence that works for both of these people. If it only works for one
 | Line under a name | One sentence: what you do or get there, so a short name can't be misread | Put a name to a face, and the app looks for that person in your other photos. |
 | Status | A fact, with the number first | 12 groups to name |
 | Button | A verb and its thing. It says what happens next | Look for faces |
-| ⓘ hover | Two or three sentences. Starts with the answer, never repeats the line beside it | Faces are found on this computer. Nothing is uploaded. |
+| ⓘ hover | One or two sentences. Starts with the answer, never repeats the line beside it | Faces are found on this computer. Nothing is uploaded. |
 | Progress | What is happening, how far, what you may do meanwhile | Looking for faces: 1,200 of 8,000 photos. You can keep using the app. |
-| Finished | What you have now, then the next step | 240 photos saved to your drive. |
+| Finished | What you have now, then one button. A finish screen has about 40 words at most | 240 photos saved to your drive |
 | Error | What didn't work, what is safe, what to do | The drive didn't answer. Your photos are fine. Check that it's plugged in, then try again. |
 | Are you sure? | Name the thing and the number. Say if it can be undone. The button repeats the verb | Delete 3 photos for good? This can't be undone. |
 | Nothing here | Why it's empty and how it fills up | No places yet. Pick some photos and press "This is…" to name one. |
@@ -75,11 +75,11 @@ One or two words, and the same everywhere: the menu, the checklist, the heading 
 
 | Box | Pages |
 |---|---|
-| Import | From phone, From drive, Names and tags, Refresh |
+| Import | Phone photos, Drive photos, Names and tags |
 | Clean up | Screenshots, Duplicates, Blurry, Thumbnails, Duplicate folders, Folders, Original folders, Dates, Archive, Deleted folder |
 | People and tags | People, Events, AI tags, AI suggestions, Speech |
 | Share and back up | Copy drive, Check copy, App on drive, Hidden photos, Family folders |
-| Settings and help | Progress, Help, Updates, Product key, Switch drive, Desktop icon, Activity, Report problem, Library details, Video thumbnails, Old AI tags, File list, Open-source parts |
+| Settings and help | Progress, Help, Updates, Refresh, Product key, Switch drive, Desktop icon, Activity, Report problem, Library details, Video thumbnails, Old AI tags, File list, Open-source parts |
 
 A button keeps its verb: "Look for faces", "Save dates". A sentence can still say "name faces" or "make a second copy", as long as it isn't the name of a page.
 
@@ -99,7 +99,7 @@ One line, the same on every screen (`phTally` in `phones.js`, `tally` in `phones
 * Some failed: add ", 3 didn't copy". The total is saved, already there and failed together.
 * Still going: say "so far", never a total that can still change.
 * On the computer while photos come in, the big line has the total ("1,344 photos from iPhone so far") and the line under the bar what became of
-  them ("1,323 new, saved to your drive · 21 already there"). A number is said once on a page.
+  them ("1,323 new · 21 already on your drive"), and nothing when all of them are new. A number is said once on a page.
 
 ## Small things
 
@@ -133,6 +133,9 @@ A task's name says what the app is doing, starting with an -ing word: "Making ph
 
 Take a line out when the page already shows it. Don't write:
 
+* how the app checks its own work ("Each one was read back from the drive")
+* what didn't happen, or won't ("What came in isn't copied twice")
+* an offer for another page's job (another drive, on the page for phones)
 * a sentence that repeats a number, bar or button next to it ("Working on 3 tasks, within the limits below")
 * a setting that isn't on ("no limit")
 * "Come back later", "More may show up later", "You can keep using the app" on a page that isn't an import

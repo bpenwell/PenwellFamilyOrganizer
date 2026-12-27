@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from familyphotos import localsend
+from familyphotos import localsend, phones
 
 from .sample_drive import _img
 from .test_app import env  # noqa: F401
@@ -78,7 +78,7 @@ def test_photos_come_in_and_the_progress_card_follows(wifi, tmp_path):  # noqa: 
     _, rx = wifi
     app = App(rx)
     st, me = app.post("register", app.info)
-    assert st == 200 and me["alias"] == "Hand-Down Drive" and rx.status()["localsend"]["nearby"]
+    assert st == 200 and me["alias"] == "Hand-Down Drive - Test" and rx.status()["localsend"]["nearby"]
     files = _photos(tmp_path, 4)
     _say(rx)
     st, got = app.prepare(files)
@@ -222,7 +222,7 @@ def test_it_shows_itself_on_the_home_network_and_stops_with_the_import(wifi, mon
     msg, to = _until(lambda: sent and sent[0])
     monkeypatch.undo()
     assert to == ("224.0.0.167", 53317) and msg["announce"] is True and msg["protocol"] == "http"
-    assert msg["port"] == ls.port and msg["alias"] == "Hand-Down Drive"
+    assert msg["port"] == ls.port and msg["alias"] == "Hand-Down Drive - Test"
     rx.stop("closed")
     with pytest.raises(OSError):
         App(rx).post("register", INFO)
@@ -299,3 +299,15 @@ def test_a_photo_sent_again_is_counted_once(wifi, tmp_path):  # noqa: F811
     assert nums()[0] == ("finished", 5, 1, 3, 1, 0)
     assert now["again"] == {first["session"]: 1, second["session"]: 2}
     assert (first["phase"], first["total"], first["unsent"], first["skipped"]) == ("finished", 1, 0, 0) and rx.added == 4
+
+
+def test_the_name_has_the_drive_and_the_phone_knows_it_again(wifi):  # noqa: F811
+    """Two drives open on two computers aren't both "Hand-Down Drive", and a second import isn't a second device."""
+    from types import SimpleNamespace as NS
+
+    _, rx = wifi
+    assert localsend.fingerprint() == rx.localsend.fingerprint and len(rx.localsend.fingerprint) == 64
+    assert localsend.name_for(NS(info={"name": "  Ben's \n drive "})) == "Hand-Down Drive - Ben's drive"
+    assert localsend.name_for(NS(info={})) == localsend.name_for(NS(info=None)) == "Hand-Down Drive"
+    page = phones.phone_page("Hand-Down Drive - <Sam>")
+    assert "Tap <b>Hand-Down Drive - &lt;Sam&gt;</b>" in page and "__NAME__" not in phones.phone_page()

@@ -1880,7 +1880,7 @@ def _start_wifi(lib: Library, dest: str, ip: str = ""):
 
 
 def _always_look(now: bool = False) -> None:
-    """"Always receive from my phone": is it on for this library, and listening on the right address?"""
+    """"Import new photos automatically": is it on for this library, and listening on the right address?"""
     from . import phones
 
     lib, rx = STATE.lib, STATE.wifi
@@ -1922,7 +1922,7 @@ def _keep_receiving() -> None:
             _always_look()
         except Exception as e:  # noqa: BLE001 - tried again at the next look
             if str(e) != always.trouble:
-                diag.record("Always receive from my phone", e)
+                diag.record("Import new photos automatically", e)
             always.trouble = str(e)
 
 
@@ -1946,7 +1946,7 @@ def phones_post(path: str, body: dict) -> dict:
             if not d:
                 raise ApiError(404, "That drive isn't connected any more. Plug it in and try again.")
             if os.path.normcase(os.path.abspath(d["root"])) == os.path.normcase(os.path.abspath(lib.drive_root)):
-                raise ApiError(409, "These photos are already on this drive. Use Manage › Import › Refresh instead.")
+                raise ApiError(409, "These photos are already on this drive. Use Manage › Settings and help › Refresh instead.")
             take = [_inside_drive(str(x)) for x in body.get("take") or []]
             if not take:
                 raise ApiError(400, "Pick at least one folder.")

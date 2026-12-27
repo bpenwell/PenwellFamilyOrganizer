@@ -6,7 +6,7 @@ importing, moving, hiding) needs a product key. A key is the website's Ed25519-s
     KS1.<payload>.<signature>    signature over b"kinshelf-licence-v1\\n" + payload
 
 (website/backend/kinshelf_web/licence.py makes them). The app checks it offline with the public key below,
-so a key keeps working with no network and even if the website goes away. The key is kept in this
+so a key works with no network. The key is kept in this
 computer's settings.json and in the open drive's library folder (``DRIVE_FILE``), so it's entered once and known
 wherever the drive is plugged in. Copy drive leaves it out: a copy carries the photos, not the key.
 

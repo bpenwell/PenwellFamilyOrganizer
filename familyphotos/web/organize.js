@@ -98,18 +98,18 @@ window.organizePanel = async function organizePanel(box) {
       h('input', { type: 'radio', name: 'org-months', value: k, checked: o.months === k }), h('span', {}, label))));
   const monthRow = h('div', { class: 'org-opt org-months-row' },
     h('span', { class: 'org-opt-label' }, 'Month folders'), monthSeg,
-    infoTip('Computers sort names by letter, so April comes before January. Numbers keep the months in order.'));
+    infoTip('Numbers keep the months in order.'));
   const decades = orgCheck('org-decades', !!o.decades, 'Group years into decades (1990s › 1994)',
     'Handy when you have many years.');
   const together = orgCheck('org-together', o.videos !== 'separate', 'Keep photos and videos together',
-    'Videos go in the same folders as photos from that day. Untick this to give videos a folder of their own.');
+    'Untick this to give videos a folder of their own.');
   const undated = h('div', { class: 'org-opt org-undated' },
     h('span', { class: 'org-opt-label' }, 'Photos without a sure date', infoTip('Inside "Date unknown", they stay in a folder with the name they came from.')),
     h('div', { class: 'org-inline' },
       orgRadio('org-undated', 'folder', o.undated !== 'stay', 'Put them in "Date unknown"'),
       orgRadio('org-undated', 'stay', o.undated === 'stay', 'Leave them where they are')));
   const work = orgCheck('org-work', o.work !== 'move', 'Leave work and project folders alone',
-    'Photos next to documents or programs stay where they are. Untick this to sort them too.');
+    'These are photos next to documents or programs. Untick this to sort them too.');
   // folders that are never touched, at any depth: a tick counts at once, also for photos that are sorted by themselves
   let marks = { keep: info.never_move || [], loose: o.loose || [] };
   const keepBox = h('div', { class: 'org-keeps' });
@@ -135,7 +135,7 @@ window.organizePanel = async function organizePanel(box) {
     put(keepBox, tree.el);
   };
   const keep = info.folders.length ? h('details', { class: 'org-opt org-keep-row', ontoggle: () => { if (keep.open) drawKeep(); } },
-    h('summary', {}, 'Folders that are never touched', infoTip('Photos in these folders stay where they are, and nothing is sorted into them. Open a folder to choose one inside it. You can still see and search the photos.')),
+    h('summary', {}, 'Folders that are never touched', infoTip('Nothing moves in or out of these. You can still see and search the photos.')),
     keepBox, keepNote) : null;
   if (keep && marks.keep.length) keep.open = true;
   const names = orgCheck('org-names', o.names === 'date', 'Start file names with the date',
@@ -149,7 +149,7 @@ window.organizePanel = async function organizePanel(box) {
   const more = h('details', { class: 'org-more' },
     h('summary', {}, 'More options'),
     h('label', { class: 'org-opt org-dest-row' }, h('span', { class: 'org-opt-label' }, 'Main folder'), dest,
-      infoTip('Everything goes into this folder at the top of the drive. The app makes it if it isn\'t there.')),
+      infoTip('At the top of the drive. The app makes it if it isn\'t there.')),
     h('div', { class: 'org-opt org-scope-row' }, h('span', { class: 'org-opt-label' }, 'Which photos'), scope),
     names);
 

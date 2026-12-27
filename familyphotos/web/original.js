@@ -82,6 +82,6 @@ window.originalPanel = async function originalPanel(box) {
   };
 
   find.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(() => { ORIG.q = find.value.trim(); draw(); }, 200); });
-  put(box, h('p', { class: 'org-lead' }, 'Your folders with the names you gave them, and their photos together. Sorting never changes what you see here.'), find, body, listBox);
+  put(box, h('p', { class: 'org-lead' }, 'Your folders as they were before sorting.'), find, body, listBox);
   await draw();
 };
