@@ -304,8 +304,8 @@ def wifi(setup, monkeypatch):
 IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile/15E148 Safari/604.1"
 
 
-def _req(rx, method, path, body=None, headers=None):
-    c = http.client.HTTPConnection(rx.ip, rx.port, timeout=10)
+def _req(rx, method, path, body=None, headers=None, timeout=10):
+    c = http.client.HTTPConnection(rx.ip, rx.port, timeout=timeout)
     h = {"Host": f"{rx.ip}:{rx.port}", "User-Agent": IPHONE}
     h.update(headers or {})
     c.request(method, path, body=body, headers=h)
@@ -663,13 +663,14 @@ def test_wifi_takes_several_files_at_once_and_adds_them_while_still_open(wifi, t
     results = [None] * len(blobs)
 
     def up(i):
-        results[i] = _req(rx, "POST", f"/{t}/upload?name=IMG_{6000 + i}.JPG&size={len(blobs[i])}&offset=0", blobs[i])
+        results[i] = _req(rx, "POST", f"/{t}/upload?name=IMG_{6000 + i}.JPG&size={len(blobs[i])}&offset=0", blobs[i],
+                          timeout=60)  # each is read back first: a busy test computer can take over 10 s
 
     ths = [threading.Thread(target=up, args=(i,)) for i in range(len(blobs))]
     for th in ths:
         th.start()
     for th in ths:
-        th.join(20)
+        th.join(60)
     assert all(r and r[0] == 200 for r in results), results
     paths = {json.loads(r[1])["path"] for r in results}
     assert len(paths) == 12 and rx.added == 12

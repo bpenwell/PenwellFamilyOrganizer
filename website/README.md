@@ -121,6 +121,11 @@ the `cryptography` package.
 * **Keys page.** Opened from an emailed link (`account.html#link=…`, 7 days), which the page swaps for a
   30-day session in the browser tab. "Email me a link" sends a fresh one (at most one per 10 minutes, and
   the same answer whether or not the email has keys). "Sign out everywhere" ends every link and session.
+* **Personal to Family** (`upgrades.py`). The keys page offers Family for the difference between today's two prices (while a deal makes both cost the same, there is no offer). The key keeps its id and its
+  computers and is signed again with the bigger plan, so the old text and the new one both work and nobody is locked out. It is a Family key
+  while one of the payments for the move stands. If the first payment is refunded too, the key stops and the owner gets a "REFUND NEEDED" email
+  for the rest. On Stripe it uses the Family product with the smaller amount, and discount codes don't apply. The numbers page counts the money, not
+  another order.
 * **Family keys.** The buyer of Family types a family member's email; that person gets their own key
   (`role: family`, `by: <buyer>`) and their own keys-page link. "Take back" revokes the key and frees the
   seat. Revoked key ids are public at `GET /api/licences/revoked`; an app that is online can check them now
@@ -188,11 +193,11 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `sent_to_pc` | on a phone, "Send the link to my computer" was used (`site/topc.js`, once a page view) | `how` (`share`, `email`, `copy`), `where` |
 | `faq_opened` | a question opened | `question` |
 | `checkout_opened` | an order button (email box opens) | `tier`, `drive`, `value`, `currency` |
-| `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments`, `gift` |
+| `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments`, `gift`, `upgrade` (from the keys page) |
 | `checkout_failed` | checkout answered with an error | `tier`, `drive`, `error` |
 | `purchase_completed` | thank-you page once the order is paid (once per order) | `tier`, `revenue`, `currency` |
 | `key_copied` | keys page, Copy key | `tier` |
-| `order_fulfilled` | server, when an order is paid and its key emailed (the count to trust: ad blockers can't hide it) | `tier`, `revenue`, `currency`, `presale`, `repeat_buyer`, `payments`, `live`, `ref`, `gift` |
+| `order_fulfilled` | server, when an order is paid and its key emailed (the count to trust: ad blockers can't hide it) | `tier`, `revenue`, `currency`, `presale`, `repeat_buyer`, `upgrade`, `payments`, `live`, `ref`, `gift` |
 | `gift_opened` | server, the code on a gift card was used | `tier` |
 | `family_key_sent` | server, a buyer sends a family key | `tier`, `keys_used`, `keys_allowed` |
 

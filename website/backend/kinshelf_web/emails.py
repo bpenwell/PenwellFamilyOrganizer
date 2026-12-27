@@ -221,9 +221,86 @@ It works for 7 days and is only for you. If you didn't ask for it, ignore this e
 """)
 
 
-def refunded(s, tier, drive=None, link=None, family_keys=0, gift=False):
+def upgraded(s, was, tier, order, link):
+    """A Personal key became a Family key (upgrades.py). There's nothing to paste, so the key isn't in it."""
+    cents = order.get("amount_paid") if order.get("amount_paid") is not None else order.get("amount") or 0
+    return (f"You now have Hand-Down Drive {tier['name']}", f"""Thank you. Your {was['name']} key is now a {tier['name']} key.
+
+NOTHING TO CHANGE IN THE APP
+Your key keeps working on the same computers. The app may still say {was['name']}. That's fine, and it still
+unlocks everything.
+
+SEND KEYS TO YOUR FAMILY
+You have {tier['invites']} keys to give. Open your keys page and type each person's email address:
+{_keys_page(s, link)}
+{LINK_NOTE}
+Changed your mind? For 30 days you can get the {_money(s, cents)} back and return to {was['name']}: {_contact(s)}.
+{_sold_by()}""")
+
+
+def upgrade_unused(s, tier, order):
+    """Paid, with no key left to move up: paid twice, or the key was refunded meanwhile."""
+    cents = order.get("amount_paid") if order.get("amount_paid") is not None else order.get("amount") or 0
+    return (f"We're sending back your {_money(s, cents)}", f"""We got your payment of {_money(s, cents)} for Hand-Down Drive {tier['name']}, but there was no key left to move to {tier['name']}.
+That happens when it was paid twice, or when the key was refunded.
+
+You don't need to do anything. We'll refund this payment within 2 working days.
+Your other keys stay as they are.
+
+Questions? To reach us, {_contact(s)}.
+{_sold_by()}""")
+
+
+def gift_upgrade_owed(s, cents):
+    """To the person who opened a gift and paid to move it to Family: the gift itself was refunded to whoever bought it."""
+    return ("Your Hand-Down Drive key has stopped", f"""Your key was a gift, and the payment for that gift was returned. So your key no longer works, and neither do
+any keys you sent to family.
+
+You paid {_money(s, cents)} to move it to Family. We'll refund that within 2 working days. You don't need to do anything.
+
+You can still look through your photos, search and play videos free, and nothing on your drive changes.
+
+Questions? To reach us, {_contact(s)}.
+{_sold_by()}""")
+
+
+def upgrade_refunded(s, tier, now=None, link=None):
+    """`now`: the plan that is left, if a key of theirs still works."""
+    if not now:
+        rest = "None of your keys work any more. You can still look through your photos, search and play videos free, and\nnothing on your drive changes."
+    elif now["invites"]:
+        rest = f"You still have {now['name']}, and all your keys keep working."
+    else:
+        rest = (f"You're back on {now['name']}. Your own key keeps working, with nothing to change in the app. The keys you sent to\n"
+                "family no longer work, but they can still look through their copy of the photos free.")
+    page = f"\n\nYour keys page:\n{_keys_page(s, link)}\n{LINK_NOTE.strip()}" if link else ""
+    return (f"Your {tier['name']} refund", f"""Your payment to move to Hand-Down Drive {tier['name']} was refunded in full.
+Banks usually show it within 5 to 10 days.
+
+{rest}{page}
+
+If this was a mistake, {_contact(s)}.
+""")
+
+
+def refund_due(s, order, owed):
+    """To the owner: only a person refunds money."""
+    rows = "\n".join(f"  {o['id']}  {_money(s, o.get('amount_paid') if o.get('amount_paid') is not None else o.get('amount') or 0)}"
+                     f"  payment {o.get('payment_intent') or 'unknown'}" for o in owed)
+    return ("REFUND NEEDED: a payment to move to Family", f"""{owed[0].get('email') or order['email']} paid to move a key to Family, and there is no key left that it counts for: it was paid
+twice, or the key itself was refunded or charged back. If they paid twice or got a refund, we told them this
+money comes back within 2 working days.
+
+Refund in Stripe (Payments, search for the payment, Refund):
+{rows}
+
+Already refunded it? Then there's nothing to do.
+""")
+
+
+def refunded(s, tier, drive=None, link=None, family_keys=0, gift=False, also=0):
     """`link`: they have another key that still works (someone who paid twice
-    and got one payment back), with `family_keys` to give away."""
+    and got one payment back), with `family_keys` to give away. `also`: cents they paid to move that key up, still to go back."""
     what = " and ".join(x for x in (f"Hand-Down Drive {tier['name']}" if tier else "",
                                     f"the {drive['name']}" if drive else "") if x)
     keys = ("\nThe key from that order no longer works"
@@ -242,9 +319,10 @@ def refunded(s, tier, drive=None, link=None, family_keys=0, gift=False):
                 "added stay as they are.\n")
     if drive:
         keys += ("\nSending the drive back? Copy your photos off it first: we wipe every drive that comes back.\n")
+    extra = f"\nYou also paid {_money(s, also)} to move that key up. We'll refund that too, within 2 working days.\n" if also else ""
     return (f"Your {what} refund".replace("Your the ", "Your "), f"""Your payment for {what} was refunded in full.
 Banks usually show it within 5 to 10 days.
-{keys}
+{keys}{extra}
 If this was a mistake, {_contact(s)}.
 """)
 

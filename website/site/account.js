@@ -2,6 +2,8 @@
 // Shows your licence keys and, for the buyer, sends and takes back family keys. No passwords anywhere.
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let upgrade = null;   // moving a Personal key to Family, when there is one to move
+const money = (cents) => "$" + (cents / 100).toFixed(2).replace(".00", "");
 let asking = null;   // a request to unlock a drive, waiting for an answer
 let token = sessionStorage.getItem("handdowndrive-token");
 
@@ -91,7 +93,7 @@ function render(a) {
       <p>${me ? "Your" : "Their"} key is already on ${asking.full.length} computer${asking.full.length === 1 ? "" : "s"}. Pick the one to replace; it goes back to the free version.</p>
       <ul class="members">${asking.full.map((c, i) => `<li><span>${computer(c, i)}</span>
         <button type="button" class="btn small" data-replace="${esc(c.id)}" aria-label="Replace computer ${i + 1}">Replace</button></li>`).join("")}</ul>
-      ${owner && a.plan && !a.invites_allowed ? '<p class="fine">Is it for someone else in your family? The <a href="/#prices">Family plan</a> has a key for each person.</p>' : ""}` : "";
+      ${owner && a.plan && !a.invites_allowed ? '<p class="fine">Is it for someone else in your family? The Family plan has a key for each person.</p>' : ""}` : "";
   }
   keys = a.keys.filter((k) => !k.revoked);
   $("#ac-presale").classList.toggle("hidden", !a.presale || !keys.length || !!asking);
@@ -108,6 +110,13 @@ function render(a) {
       ${k.computers.length ? `<ul class="members">${k.computers.map((c, n) => `<li><span>${computer(c, n)}</span>
         <button type="button" class="btn small ghost" data-off="${esc(c.id)}" data-key="${esc(k.id)}" aria-label="Take computer ${n + 1} off this key">Take off</button></li>`).join("")}</ul>` : ""}`).join("")
     : '<p class="fine">There is no working key on this email. A refunded key stops working.</p>';
+  // someone waiting for a key this plan can't give is the moment to offer more keys, beside the question
+  upgrade = a.upgrade || null;
+  $("#ac-upgrade").classList.toggle("hidden", !upgrade || (!!asking && !noSeat && !asking.full));
+  if (upgrade) {
+    $("#up-text").textContent = `Pay the ${money(upgrade.price_cents)} difference and your key becomes a ${upgrade.name} key, with ${upgrade.keys} more keys to send. Your own key keeps working.`;
+    $("#up-go").textContent = `Move to ${upgrade.name} for ${money(upgrade.price_cents)}`;
+  }
   $("#ac-owner").classList.toggle("hidden", !owner || !a.invites_allowed || (!!asking && !noSeat));
   if (owner && a.invites_allowed) {
     $("#ac-count").textContent = `(${a.members.length} of ${a.invites_allowed} sent)`;
@@ -182,6 +191,18 @@ $("#invite").addEventListener("submit", async (e) => {
   } catch (err) { say($("#iv-msg"), err.message, "bad"); }
   go.disabled = false;
 });
+
+$("#up-go").addEventListener("click", async (e) => {
+  const go = e.currentTarget;
+  go.disabled = true; say($("#up-msg"), "Opening the payment page…");
+  try {
+    const { url } = await api("upgrade", {});
+    kTrack("checkout_started", { tier: "family", upgrade: true, value: upgrade.price_cents / 100, currency: "USD" });
+    location.href = url;
+  } catch (err) { say($("#up-msg"), err.message, "bad"); go.disabled = false; }
+});
+// Back from the payment page: the browser may show this page as it was left
+window.addEventListener("pageshow", (e) => { if (e.persisted) { $("#up-go").disabled = false; say($("#up-msg"), ""); if (token) open(); } });
 
 $("#signout").addEventListener("click", () => close("Signed out on this computer. Ask for a new link any time.", "good"));
 $("#signout-all").addEventListener("click", async () => {
