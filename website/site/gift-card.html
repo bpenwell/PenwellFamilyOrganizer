@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your gift card – Hand-Down Drive</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#fffaf0">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="cardpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Hand-Down Drive</a>
+<nav><a class="keep" href="/#prices">Prices</a><a href="account">Your keys</a></nav></div></header>
+<main id="main" class="page">
+  <div class="narrow noprint" id="gc-top">
+    <span class="kicker">Only you have this page</span>
+    <h1>Your gift card</h1>
+    <p id="gc-say" role="status">Looking up your gift…</p>
+    <div id="gc-make" class="hidden">
+      <p>Add a note, or leave it empty and write on the card by hand. Then print it.</p>
+      <label for="gc-to">Who is it for?</label>
+      <input id="gc-to" type="text" maxlength="60" autocomplete="off">
+      <label for="gc-note">Your note</label>
+      <textarea id="gc-note" rows="4" maxlength="500"></textarea>
+      <label for="gc-from">From</label>
+      <input id="gc-from" type="text" maxlength="60" autocomplete="off">
+      <p class="fine">What you type stays in this browser. It isn't saved or sent, so print the card before you close this page.</p>
+      <div class="go"><button class="btn" type="button" id="gc-print">Print the card</button></div>
+      <p class="fine">Can't give it in person? <button class="linkish" type="button" id="gc-copy">Copy a link to the gift</button> and send it to them yourself. The note isn't in it. <span id="gc-copied" role="status"></span></p>
+      <p class="fine">Changed your mind? You can get a full refund for the key within 30 days of the day you paid, also if the gift hasn't been opened. <a href="refunds#gifts">Refunds for gifts</a></p>
+    </div>
+  </div>
+  <div class="narrow giftcard-wrap hidden" id="gc-card" style="width:min(680px,100% - 40px)">
+    <section class="giftcard" aria-label="The card">
+      <div class="brand"><img src="assets/logo.svg" alt="">Hand-Down Drive</div>
+      <h2 id="gc-title">A gift for you</h2>
+      <div class="words blank" id="gc-words"></div>
+      <p class="from" id="gc-by"></p>
+      <div class="how">
+        <p id="gc-what"></p>
+        <h3>How to open your gift</h3>
+        <ol>
+          <li>Go to <b id="gc-address"></b></li>
+          <li>Type this code: <span class="code" id="gc-code"></span></li>
+          <li>Type your email address. We email you your key, and the steps to start.</li>
+        </ol>
+        <p class="fine">You need a computer with Windows 10 or 11, macOS 15 or newer, or 64-bit Linux. There's nothing to pay, and the code has no end date.</p>
+      </div>
+    </section>
+  </div>
+</main>
+<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="/#guides">Guides</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
+<script src="analytics.js"></script>
+<script src="gift.js"></script>
+</body></html>

@@ -106,16 +106,58 @@ nothing more to pay.
         f"Thank you for buying Hand-Down Drive {tier['name']}. Please keep this email."]))
 
 
-def given(s, tier, key, link):
-    """A key given away on the numbers page: nobody paid, so no thanks for buying and no refund line."""
-    return (f"Your Hand-Down Drive {tier['name']} key", f"""Here is your Hand-Down Drive {tier['name']} key. There's nothing to pay. Please keep this email.
+def given(s, tier, key, link, gift=False):
+    """A key given away on the numbers page, or a `gift` somebody else bought: whoever gets this didn't pay, so no thanks for
+    buying and no refund line."""
+    here = (f"Here is your Hand-Down Drive {tier['name']} key. " + ("It was a gift, so there's nothing to pay." if gift else "There's nothing to pay.")
+            + " Please keep this email.")
+    return (f"Your Hand-Down Drive {tier['name']} key", f"""{here}
 
 {_key_block(key)}
 {_how_to(s)}
 The key works on {tier.get('pcs', 2)} of your computers.
 
-{_family_page(s, tier, link)}{LINK_NOTE}""", _html(s, tier, key, link, f"Your {tier['name']} plan is ready", [
-        f"Here is your Hand-Down Drive {tier['name']} key. There's nothing to pay. Please keep this email."], paid=False))
+{_family_page(s, tier, link)}{LINK_NOTE}""", _html(s, tier, key, link, f"Your {tier['name']} plan is ready", [here], paid=False))
+
+
+GIFT_NEEDS = "a computer with Windows 10 or 11, macOS 15 or newer, or 64-bit Linux"
+
+
+def gift_code(code):
+    """As printed on the card: ABCD-EFGH-JKMN."""
+    return "-".join(code[i:i + 4] for i in range(0, len(code), 4))
+
+
+def gift_card(s, tier, drive, order):
+    """To the buyer of a gift. The other person hears nothing from us until they type the code themselves."""
+    code, site = gift_code(order["gift_code"]), s.site_url.partition("://")[2]
+    family = f" That's {tier['invites'] + 1} keys: one for them, and {tier['invites']} they can send to relatives." if tier["invites"] else ""
+    days = ("You have 30 days from the day you paid to get a full refund for the key, also if the gift hasn't been opened yet.\n"
+            "Opening it later doesn't start the 30 days again.")
+    if drive:
+        days += " For the drive, the 30 days start the day it arrives."
+    return (f"Your Hand-Down Drive {tier['name']} gift card", f"""Thank you for buying Hand-Down Drive {tier['name']} as a gift. We've only written to you. Nothing was sent to anyone else.
+
+PRINT THE CARD
+Open this page, add a note if you like, and print it. Give it to them whenever you want:
+{s.site_url}/gift-card#code={order['gift_code']}
+
+The code on the card is {code}. Whoever types it first gets the key, so only show it to the person it's for.
+Please keep this email, so you can print the card again.
+
+HOW THEY OPEN IT
+On their computer they go to {site}/gift, then type the code and their own email address. We email them
+their key.{family} The card has no end date.
+
+WHAT THEY NEED
+They need {GIFT_NEEDS}. The app doesn't run on a phone or tablet.
+A few computers can't open the app: Windows PCs in S mode or with Smart App Control on. If you're not sure about
+theirs, they can try the free version first: {_download(s)}
+
+CHANGED YOUR MIND?
+{days}
+The money goes back to the card you paid with, and the gift stops working, opened or not. To ask, {_contact(s)}.
+{_sold_by()}""")
 
 
 def purchase_added(s, tier, key, link):
@@ -179,7 +221,7 @@ It works for 7 days and is only for you. If you didn't ask for it, ignore this e
 """)
 
 
-def refunded(s, tier, drive=None, link=None, family_keys=0):
+def refunded(s, tier, drive=None, link=None, family_keys=0, gift=False):
     """`link`: they have another key that still works (someone who paid twice
     and got one payment back), with `family_keys` to give away."""
     what = " and ".join(x for x in (f"Hand-Down Drive {tier['name']}" if tier else "",
@@ -193,6 +235,11 @@ def refunded(s, tier, drive=None, link=None, family_keys=0):
                 f"copy the working one from your keys page and paste it in:\n{_keys_page(s, link)}\n"
                 + (f"You can still give {family_keys} family keys.\n" if family_keys else
                    "The family keys that came with that order no longer work.\n" if tier["invites"] else ""))
+    if tier and gift:
+        keys = ("\nThe gift from that order no longer works. If it was opened already, its key stops"
+                + (", and so do the family keys that came with it" if tier["invites"] else "") + ".\n"
+                "We haven't written to the person you gave it to, so you may want to tell them. Their photos and everything they\n"
+                "added stay as they are.\n")
     if drive:
         keys += ("\nSending the drive back? Copy your photos off it first: we wipe every drive that comes back.\n")
     return (f"Your {what} refund".replace("Your the ", "Your "), f"""Your payment for {what} was refunded in full.
@@ -225,6 +272,9 @@ def drive_ordered(s, drive, tier, order):
            "through your photos without the key, and you need it to bring in phone photos, name everyone and add stories.\n") if tier else \
         ("\nHand-Down Drive is on it. Without a key you can look through your photos, search, play\n"
          f"videos and name three people. To name everyone, add stories or fix dates, buy a key: {s.site_url}/#pricing\n")
+    if tier and order.get("gift"):
+        key = (f"\nThe gift card for the Hand-Down Drive {tier['name']} key comes in its own email, for you to print. We don't write to\n"
+               "the person it's for. If the drive goes straight to them, the steps below are for them.\n")
     return (f"Your Hand-Down Drive {drive['name']} is being set up", f"""Thank you! We're setting up your {drive['name']}{_model(drive)}.
 
 We put the newest Hand-Down Drive on it, check the drive, and ship it to:
@@ -264,7 +314,7 @@ def drive_to_ship(s, drive, tier, order):
 
 Order:    {order['id']}
 Drive:    {drive['name']}{_model(drive)}
-Key:      {tier['name'] + ' (emailed to the buyer)' if tier else 'none (free Viewer only)'}
+Key:      {tier['name'] + (' (a gift: its card was emailed to the buyer)' if order.get('gift') else ' (emailed to the buyer)') if tier else 'none (free Viewer only)'}
 Paid:     {_money(s, order.get('amount_paid') or order.get('amount') or 0)}
 Buyer:    {order['email']}
 Ship by:  {ship_by(order.get('claimed_at') or time.time())}
