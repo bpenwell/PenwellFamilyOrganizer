@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.68.1 — 2026-12-27
+
+You can now keep looking through your thumbnails while others are being deleted. They leave the page as soon as you confirm.
+
+- An ⓘ explains "Look at these first": the app isn't sure about these pictures, and "Clear all" never takes them.
+- "See the full-size photo" opens the bigger photo the app found for a thumbnail.
+
 ## 2.68.0 — 2026-12-27
 
 You can now sign in each phone by itself, so several people can send photos over the same Wi-Fi.
