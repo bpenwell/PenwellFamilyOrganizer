@@ -153,8 +153,9 @@ def test_hiding_takes_exact_copies_too_and_a_copy_of_the_drive_stays_locked(base
 
     # copy the drive like the family does, and open the copy: the vault is there but locked
     clone = str(tmp_path / "clone")
-    # the preview cache's side files come and go as the app's threads open and close it
-    shutil.copytree(env, clone, ignore=shutil.ignore_patterns("tiles.sqlite-*"))
+    # the preview cache's side files come and go as the app's threads open and close it, and Windows can hold the catalog's
+    # -shm, which SQLite makes again from the -wal
+    shutil.copytree(env, clone, ignore=shutil.ignore_patterns("tiles.sqlite-*", "*.sqlite-shm"))
     from familyphotos.catalog import Library
 
     other = Library(clone, os.path.join(clone, drives.LIB_DIR))
