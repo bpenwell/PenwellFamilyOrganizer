@@ -539,6 +539,8 @@ def _resume_faces(lib: Library) -> None:
     where somebody said yes and it never ran."""
     try:
         wanted = lib.meta_get("faces_state", "") or ("running" if _faces_first_time(lib) else "")
+        if wanted == "done" and FACES_BY_ITSELF and faces.agreed(lib) and faces.doubts_due(lib):
+            wanted = "running"  # found by a version that didn't look twice: hands and tires among them go
     except Exception:
         return
     if wanted not in ("running", "paused") or not faces.support().get("models_ready"):
@@ -2454,7 +2456,7 @@ def faces_action(path: str, body: dict) -> dict:
         elif path == "/api/faces/confirm":
             out = faces.confirm(lib, ids, match=False)
         elif path == "/api/faces/ignore":
-            out = faces.ignore(lib, ids)
+            out = faces.not_ignored(lib, ids) if body.get("undo") else faces.ignore(lib, ids)
         elif path == "/api/faces/unknown":
             out = faces.set_unknown(lib, ids)
         elif path == "/api/faces/stranger":

@@ -73,6 +73,12 @@ _share_opencv()
 DETECT_SIDE = 1280          # longest side the detector sees
 MIN_FACE_PX = 28            # smaller faces make poor faceprints
 MIN_SCORE = 0.82            # detector confidence
+# a hand or a tire can score as high as a face lying on its side, so one below SURE_FACE is looked at again (docs/not-a-face.md)
+SURE_FACE = 0.90            # detector confidence that needs no second look
+LOOKS = ((2.0, 160, False), (2.0, 160, True), (3.0, 320, True), (4.0, 256, False))  # how much around the face, how many pixels, mirrored
+NOT_A_FACE = 1.00           # `clear` below this: left out
+CLEAR = 1.10                # `clear` below this: perhaps a face, too poor to be named without asking...
+UNCLEAR_SIM = 0.62          # ...unless it is this alike (things that aren't faces reach 0.56 with each other)
 GROUP_SIM = 0.50            # two faces this alike go in the same group (cosine similarity)
 AUTO_SIM = 0.52             # named automatically when this alike a person's confirmed faces...
 AUTO_MARGIN = 0.06          # ...and clearly more alike them than anyone else
@@ -133,7 +139,8 @@ CREATE TABLE IF NOT EXISTS faces (
     unknown INTEGER NOT NULL DEFAULT 0, -- "don't know them" yet: out of the groups, still nameable later
     updated_at TEXT,
     background INTEGER NOT NULL DEFAULT 0, -- only in the background of the photo: no groups, no guesses
-    familiar INTEGER NOT NULL DEFAULT 0 -- somebody said this one is no stranger: never set aside as one by itself
+    familiar INTEGER NOT NULL DEFAULT 0, -- somebody said this one is no stranger: never set aside as one by itself
+    clear REAL                          -- how surely it is a face, by a second look (`Engine.clearness`); empty: sure at once, or found before there was one
 );
 CREATE INDEX IF NOT EXISTS ix_faces_photo ON faces(photo_id);
 CREATE INDEX IF NOT EXISTS ix_faces_cluster ON faces(cluster_id);
@@ -165,6 +172,8 @@ def ensure_schema(c) -> None:
         c.execute("ALTER TABLE faces ADD COLUMN background INTEGER NOT NULL DEFAULT 0")
     if "familiar" not in cols:
         c.execute("ALTER TABLE faces ADD COLUMN familiar INTEGER NOT NULL DEFAULT 0")
+    if "clear" not in cols:
+        c.execute("ALTER TABLE faces ADD COLUMN clear REAL")
     c.commit()
 
 
@@ -243,13 +252,14 @@ def download_models(dest: str | None = None, progress=None, models: dict | None 
 
 # --------------------------------------------------------------------------- engine
 class Face:
-    __slots__ = ("box", "score", "embedding", "crop")
+    __slots__ = ("box", "score", "embedding", "crop", "clear")
 
-    def __init__(self, box, score, embedding, crop):
+    def __init__(self, box, score, embedding, crop, clear=None):
         self.box = box              # (x, y, w, h) fractions
         self.score = score
         self.embedding = embedding  # np.float32[128], unit length
         self.crop = crop            # JPEG bytes
+        self.clear = clear          # how surely it is a face, None when the first look was sure
 
 
 def crop_jpeg(img: Image.Image, x: float, y: float, w: float, h: float) -> bytes:
@@ -275,6 +285,29 @@ class Engine:
             raise RuntimeError("The face finder isn't downloaded yet.")
         self.det = cv2.FaceDetectorYN.create(det, "", (320, 320), MIN_SCORE, 0.3, 5000)
         self.rec = cv2.FaceRecognizerSF.create(rec, "")
+        self.again = cv2.FaceDetectorYN.create(det, "", (320, 320), 0.1, 0.3, 50)
+
+    def clearness(self, bgr, x: float, y: float, w: float, h: float, strength: float) -> float:
+        """How surely is this a face? A real one is still found when only the part around it is looked at, smaller, bigger or
+        mirrored, and its faceprint is strong (`strength`: its length). A hand looks like a face from one look only."""
+        cx, cy, side = x + w / 2, y + h / 2, max(w, h)
+        total = 0.0
+        for around, px, mirrored in LOOKS:
+            k = px / (side * around)
+            move = np.float32([[k, 0, px / 2 - cx * k], [0, k, px / 2 - cy * k]])
+            part = cv2.warpAffine(bgr, move, (px, px), flags=cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            if mirrored:
+                part = cv2.flip(part, 1)
+            self.again.setInputSize((px, px))
+            _, found = self.again.detect(part)
+            size, best = side * k, 0.0
+            for r in () if found is None else found:
+                fx, fy, fw, fh = (float(v) for v in r[:4])
+                if (abs(fx + fw / 2 - px / 2) < size * 0.35 and abs(fy + fh / 2 - px / 2) < size * 0.35
+                        and 0.5 < max(0.0, fw * fh) ** 0.5 / size < 2):
+                    best = max(best, float(r[-1]))
+            total += best
+        return total / len(LOOKS) + strength / 20
 
     def analyze(self, img: Image.Image, hint: str = "") -> list[Face]:
         img = img.convert("RGB")
@@ -301,7 +334,8 @@ class Engine:
                 continue
             x0, y0 = max(0.0, x), max(0.0, y)
             box = (x0 / W, y0 / H, min(w, W - x0) / W, min(h, H - y0) / H)
-            out.append(Face(box, float(row[-1]), feat / n, crop_jpeg(img, x, y, w, h)))
+            clear = None if float(row[-1]) >= SURE_FACE else self.clearness(bgr, x, y, w, h, n)
+            out.append(Face(box, float(row[-1]), feat / n, crop_jpeg(img, x, y, w, h), clear))
         return out
 
 
@@ -394,10 +428,14 @@ def _rejected(r) -> set[str]:
     return {x.lower() for x in (r["rejected"] or "").split("\n") if x}
 
 
+def _unclear(r) -> bool:
+    return r["clear"] is not None and r["clear"] < CLEAR
+
+
 def _person_refs(lib: Library) -> dict[str, "np.ndarray"]:
     """Each person's confirmed faceprints, at most MAX_REFS spread evenly over the years."""
     rows = lib.conn().execute(
-        "SELECT f.person, f.embedding FROM faces f JOIN photos p ON p.id=f.photo_id"
+        "SELECT f.person, f.embedding, f.clear FROM faces f JOIN photos p ON p.id=f.photo_id"
         " WHERE f.person_source='user' AND f.status='ok' AND f.embedding IS NOT NULL"
         " ORDER BY f.person, p.taken_at"
     ).fetchall()
@@ -406,6 +444,8 @@ def _person_refs(lib: Library) -> dict[str, "np.ndarray"]:
         by.setdefault(r["person"], []).append(r)
     out = {}
     for name, lst in by.items():
+        good = [r for r in lst if not _unclear(r)]  # poor pictures look like each other, whoever they are of
+        lst = good if len(good) >= OWN_ENOUGH else lst
         if len(lst) > MAX_REFS:
             step = len(lst) / MAX_REFS
             lst = [lst[int(i * step)] for i in range(MAX_REFS)]
@@ -715,7 +755,7 @@ def _match_all(lib: Library, give_way: bool) -> dict:
     mark_background(lib)
     refs = _person_refs(lib)
     rows, M = _stream(
-        c, f"SELECT id, photo_id, person, person_source, match, rejected, background, status, familiar, {LIVE} AS live, embedding FROM faces f"
+        c, f"SELECT id, photo_id, person, person_source, match, rejected, background, status, familiar, clear, {LIVE} AS live, embedding FROM faces f"
         " WHERE (status='ok' AND (person_source IS NULL OR person_source!='user') OR status='stranger' AND match IS NOT NULL)"
         " AND embedding IS NOT NULL"
     )
@@ -757,11 +797,12 @@ def _match_all(lib: Library, give_way: bool) -> dict:
             r, best, s1, s2 = rows[i], int(firsts[i]), float(top[i]), float(second[i])
             if alien[i] >= max(s1 + 0.10 if s1 >= AUTO_SIM else s1, NO_AGAIN_SIM):
                 continue  # more like a stranger than like them, as with a "no" (_ruled_out)
-            if s1 >= AUTO_SIM and s1 - s2 >= AUTO_MARGIN:
+            poor = _unclear(r) and s1 < UNCLEAR_SIM  # only ever a question
+            if s1 >= AUTO_SIM and s1 - s2 >= AUTO_MARGIN and not poor:
                 decided[r["id"]] = (names[best], "auto", s1, r["photo_id"])
                 continue
             mine = [col[n.lower()] for n in tagged.get(r["photo_id"], ()) if n.lower() in col]
-            if mine:
+            if mine and not poor:
                 S[i, best] = top[i]
                 j = _from_tag(S[i], mine, s1)
                 if j is not None:
@@ -867,7 +908,7 @@ def resolve_from_tags(lib: Library, refs: dict | None = None) -> int:
     for s in range(0, len(pids), 500):
         part = pids[s:s + 500]
         for r in c.execute(
-            f"SELECT id, photo_id, person, person_source, rejected, background, {LIVE} AS live, embedding FROM faces f"
+            f"SELECT id, photo_id, person, person_source, rejected, background, clear, {LIVE} AS live, embedding FROM faces f"
             f" WHERE status='ok' AND photo_id IN ({_in(part)})", part
         ):
             if r["person"] and r["person_source"] in ("user", "auto"):
@@ -883,7 +924,7 @@ def resolve_from_tags(lib: Library, refs: dict | None = None) -> int:
         if len(left) != 1 or len(faces_left) != 1:
             continue
         who, f = left[0], faces_left[0]
-        if who.lower() in _rejected(f) or several_names(who):
+        if who.lower() in _rejected(f) or several_names(who) or _unclear(f):
             continue
         sim = 0.5
         R = refs.get(by_lower.get(who.lower(), ""))
@@ -1270,6 +1311,8 @@ class FaceJob:
                     crops, pending = [], 0
             c.commit()
             store.put_many(crops)
+            if not self._cancel.is_set():
+                self._look_again(engine, store)
             if self._cancel.is_set():
                 self.message, self.state = "Stopped. Start it again to carry on where it left off.", "cancelled"
                 return
@@ -1294,6 +1337,69 @@ class FaceJob:
             self.finished = time.time()
             self.ctl.finish({"done": "done", "cancelled": "stopped"}.get(self.state, "failed"))
 
+    def _look_again(self, engine, store) -> None:
+        """Faces found by a version that didn't take a second look: the ones that weren't sure get it now. What isn't a face goes,
+        unless somebody named it, and a face the finder sees now and didn't then is added."""
+        c = self.lib.conn()
+        todo = c.execute(f"SELECT p.id, p.path, p.kind, p.thumb, p.quick_hash FROM photos p WHERE p.id IN (SELECT f.photo_id{_DOUBTS})"
+                         " ORDER BY p.taken_at DESC").fetchall()
+        if not todo:
+            return
+        self.ctl.note = self.message = "Making sure the faces found earlier are faces"
+        self.total += len(todo)
+
+        def load(r):
+            return (r, *(load_for_faces(self.lib, r) if self.ctl.wait_while_paused() else (None, None)))
+
+        for r, img, _src in jobs.prefetch(load, todo, self.ctl, workers=LOAD_WORKERS, ahead=READ_AHEAD):
+            if not self.ctl.checkpoint():
+                break
+            self.current = r["path"]
+            if img is not None:
+                try:
+                    found = engine.analyze(img, r["path"])
+                except Exception:
+                    self.errors += 1
+                else:
+                    try:
+                        crops = self._second_look(r["id"], found)
+                        c.commit()
+                        store.put_many(crops)
+                    except sqlite3.IntegrityError:  # the photo was deleted meanwhile
+                        c.rollback()
+                finally:
+                    img.close()
+            self.done += 1
+            self.ctl.progress(self.done, self.total)
+            c.commit()
+        self.message = self.ctl.note = ""
+
+    def _second_look(self, photo_id: int, found: list[Face]) -> list[tuple[str, bytes]]:
+        c = self.lib.conn()
+        old = c.execute("SELECT * FROM faces WHERE photo_id=?", (photo_id,)).fetchall()
+        crops, gone = [], False
+        for o in old:
+            if o["status"] == "ignored" or o["clear"] is not None or (o["score"] or 0) >= SURE_FACE:
+                continue
+            f = _same_spot(old=[{"x": f.box[0], "y": f.box[1], "w": f.box[2], "h": f.box[3], "face": f} for f in found],
+                           box=(o["x"], o["y"], o["w"], o["h"]))
+            f = f and f["face"]
+            clear = (NOT_A_FACE + CLEAR) / 2 if f is None else 2.0 if f.clear is None else f.clear  # not seen now: stays, but only as a question
+            if clear < NOT_A_FACE and o["person_source"] != "user" and o["status"] == "ok" and not (
+                    o["person_source"] == "auto" and (o["match"] or 0) >= UNCLEAR_SIM):
+                gone = True
+                # not kept as "ignored": when it was a face after all, somebody can still add it
+                c.execute("DELETE FROM faces WHERE id=? AND person_source IS NOT 'user' AND status='ok'", (o["id"],))
+            else:
+                c.execute("UPDATE faces SET clear=? WHERE id=?", (clear, o["id"]))
+        for f in found:
+            if (f.clear is None or f.clear >= NOT_A_FACE) and not any(_covers(o, f.box) for o in old):
+                crops.append((str(self._insert(photo_id, f, None)), f.crop))
+                self.faces += 1
+        if gone or crops:
+            mark_background(self.lib, [photo_id])
+        return crops
+
     def _save(self, r, found: list[Face], src: str) -> list[tuple[str, bytes]]:
         c = self.lib.conn()
         old = []
@@ -1303,24 +1409,48 @@ class FaceJob:
         out = []
         for f in found:
             keep = _same_spot(old, f.box)
-            fid = c.execute(
-                "INSERT INTO faces(photo_id, x, y, w, h, score, embedding, person, person_source, rejected, status,"
-                " unknown, solo, match, familiar, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (r["id"], *f.box, f.score, f.embedding.astype(np.float32).tobytes(),
-                 keep["person"] if keep and keep["person_source"] == "user" else None,
-                 "user" if keep and keep["person_source"] == "user" else None,
-                 keep["rejected"] if keep else None, keep["status"] if keep else "ok",
-                 keep["unknown"] if keep else 0, keep["solo"] if keep else 0,
-                 keep["match"] if keep and keep["status"] == "stranger" else None, keep["familiar"] if keep else 0, now()),
-            ).lastrowid
+            if f.clear is not None and f.clear < NOT_A_FACE and not (keep and keep["person_source"] == "user"):
+                continue
+            fid = self._insert(r["id"], f, keep)
             out.append((str(fid), f.crop))
         c.execute(
             "INSERT OR REPLACE INTO face_scans(photo_id, quick_hash, faces, source, scanned_at) VALUES (?,?,?,?,?)",
-            (r["id"], r["quick_hash"], len(found), src, now()),
+            (r["id"], r["quick_hash"], len(out), src, now()),
         )
         if found:
             mark_background(self.lib, [r["id"]])
         return out
+
+
+    def _insert(self, photo_id: int, f: Face, keep) -> int:
+        """`keep`: the face that was at this spot, whose name and answers go on."""
+        return self.lib.conn().execute(
+            "INSERT INTO faces(photo_id, x, y, w, h, score, embedding, person, person_source, rejected, status,"
+            " unknown, solo, match, familiar, clear, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (photo_id, *f.box, f.score, f.embedding.astype(np.float32).tobytes(),
+             keep["person"] if keep and keep["person_source"] == "user" else None,
+             "user" if keep and keep["person_source"] == "user" else None,
+             keep["rejected"] if keep else None, keep["status"] if keep else "ok",
+             keep["unknown"] if keep else 0, keep["solo"] if keep else 0,
+             keep["match"] if keep and keep["status"] == "stranger" else None, keep["familiar"] if keep else 0, f.clear, now()),
+        ).lastrowid
+
+
+# faces found before there was a second look, that weren't sure
+_DOUBTS = (f" FROM faces f JOIN photos fp ON fp.id=f.photo_id AND fp.status='ok' WHERE f.status IN ('ok','stranger') AND f.clear IS NULL"
+           f" AND f.score<{SURE_FACE} AND f.embedding IS NOT NULL")
+
+
+def doubts_due(lib: Library) -> bool:
+    """Are there faces from an older version that may not be faces?"""
+    return lib.conn().execute(f"SELECT 1{_DOUBTS} LIMIT 1").fetchone() is not None
+
+
+def _covers(o, box) -> bool:
+    """Is there a face (a row) about here already? Also a much smaller or bigger one."""
+    cx, cy = box[0] + box[2] / 2, box[1] + box[3] / 2
+    ox, oy = o["x"] + o["w"] / 2, o["y"] + o["h"] / 2
+    return o["x"] < cx < o["x"] + o["w"] and o["y"] < cy < o["y"] + o["h"] or box[0] < ox < box[0] + box[2] and box[1] < oy < box[1] + box[3]
 
 
 def _group_count(c) -> int:
@@ -1551,6 +1681,18 @@ def ignore(lib: Library, face_ids) -> dict:
         f"SELECT photo_id FROM faces WHERE id IN ({_in(ids[s:s + 500])})", ids[s:s + 500])])
     _saved(lib, ids, len(ids))
     return {"ignored": len(ids)}
+
+
+def not_ignored(lib: Library, face_ids) -> dict:
+    """Undo of "Not a face": back to the faces without a name, and the matching may name it again."""
+    ids = _ids(face_ids)
+    _edited(lib)
+    c = lib.conn()
+    back = [i for i in ids if c.execute("UPDATE faces SET status='ok', updated_at=? WHERE id=? AND status='ignored'", (now(), i)).rowcount]
+    c.commit()
+    mark_background(lib, [r[0] for i in back for r in c.execute("SELECT photo_id FROM faces WHERE id=?", (i,))])
+    _saved(lib, back, len(back))
+    return {"back": len(back)}
 
 
 def set_unknown(lib: Library, face_ids) -> dict:

@@ -101,7 +101,7 @@ def test_a_library_from_before_strangers_opens(lib):  # noqa: F811
     from familyphotos.catalog import Library
 
     c = lib.conn()
-    old = re.sub(r"(background INTEGER NOT NULL DEFAULT 0),(.*)\n.*familiar.*", r"\1 \2", faces.SCHEMA)
+    old = re.sub(r"(background INTEGER NOT NULL DEFAULT 0),(.*)\n.*familiar.*\n.*clear REAL.*", r"\1 \2", faces.SCHEMA)
     c.execute("DROP TABLE faces")
     c.executescript(old)
     assert "familiar" not in {r[1] for r in c.execute("PRAGMA table_info(faces)")}
