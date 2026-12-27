@@ -538,6 +538,8 @@ def _resume_faces(lib: Library) -> None:
     where somebody said yes and it never ran."""
     try:
         wanted = lib.meta_get("faces_state", "") or ("running" if _faces_first_time(lib) else "")
+        if wanted == "done" and FACES_BY_ITSELF and faces.agreed(lib) and faces.turned_due(lib):
+            wanted = "running"  # done by a version that missed the faces in photos lying on their side: those are looked at once more
     except Exception:
         return
     if wanted not in ("running", "paused") or not faces.support().get("models_ready"):

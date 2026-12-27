@@ -54,6 +54,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `delete_all` ("Delete all face data", People › Options, free without a key) wipes the face codes, small pictures, spare and damaged catalogs; names given by hand stay as tags
     people only in the background (`background_flags`: size beside the biggest face, edge, unclear; `faces.background`, reworked when `BG_RULE` changes) get no
     group and no guess unless `set_show_background`; a "no" also rules out look-alikes of that face (`_ruled_out`) and ends the guessing on it
+    a photo without a clear face is looked at turned too (docs/sideways-faces.md): boxes are in the photo as it is, `turns` puts a face upright; `photo_faces` gives them as shown
     naming is group-first (the family asked for it): `name_group` confirms the faces that were on screen and the rest that clearly belong, remembers the ones clicked away, and leaves the
     doubtful ones to the matching; `_trusted` keeps a wrongly confirmed face from teaching it; `_settle_groups` moves corrected faces to the right group after each check (`cluster_all` takes half a minute, so never per change)
   * `pets.py` People › Pets (docs/pets.md): dogs and cats found (NanoDet, then YOLOX), told apart and named like faces, tag group `Pets` (source `pet`), never
