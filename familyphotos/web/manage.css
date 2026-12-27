@@ -35,8 +35,7 @@ section.next-up.done { border-color: var(--line-strong); box-shadow: var(--hard)
 .next-actions .primary { font-size: 17px; padding: 10px 26px; }
 .next-progress { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .next-progress .bar { flex: 1 1 240px; height: 10px; border-radius: 5px; }
-.next-progress .small { font-family: var(--type); display: inline-flex; align-items: center; }
-.next-today { color: var(--accent-deep); white-space: pre; }
+.next-actions .next-sofar { font-size: 17px; padding: 10px 20px; margin-left: auto; }
 .next-up.counting .next-icon { animation: next-pulse 1.6s steps(6) infinite; }
 @keyframes next-pulse { 50% { opacity: .45; } }
 
@@ -85,6 +84,7 @@ details.checklist > .steps { margin-top: 12px; }
 .manage-guide .guide-left.done { color: var(--accent); font-weight: 700; }
 .manage-guide .guide-go { white-space: nowrap; }
 @media (max-width: 700px) {
+  .next-actions .next-sofar { margin-left: 0; }
   .manage .tool-cards.steps { grid-template-columns: 1fr; }
   .next-icon .step-art svg { width: 30px; height: 30px; }
   .next-text h3 { font-size: 22px; }

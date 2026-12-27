@@ -1345,6 +1345,9 @@ class FaceJob:
             self.ctl.note = GROUPING
             cluster_all(lib, self._cancel)
             lib.meta_set(EDITS_KEY, 0)
+            from . import progress
+
+            progress.note(lib, face_groups=_group_count(lib.conn()))
             self.message = f"Checked {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.faces, 'new face')}."
             self.state = "done"
         except Exception as e:
