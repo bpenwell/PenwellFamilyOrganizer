@@ -59,7 +59,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     doubtful ones to the matching; `_trusted` keeps a wrongly confirmed face from teaching it; `_settle_groups` moves corrected faces to the right group after each check (`cluster_all` takes half a minute, so never per change)
   * `pets.py` People › Pets (docs/pets.md): dogs and cats found (NanoDet, then YOLOX), told apart and named like faces, tag group `Pets` (source `pet`), never
     People. Off until asked for (`meta.pets_state`), models downloaded once, the job waits for every other one; the small pictures are in the table
-    itself, so hiding and copies take them along; `web/pets.js`
+    itself, so hiding and copies take them along; `web/pets.js` (also the pets beside an open photo: `viewerPets`). Every find gets two closer looks (`_sure`): hair, faces in a crowd
+    and ultrasounds look like pets from afar. Raising `LOOK` has every photo looked at again by itself; what the family said stays
   * `printed.py` dates printed on the picture (docs/printed-dates.md): two text readers (PP-OCRv6, downloaded once) read them on this computer. Only a suggestion, in
     `printed_dates`: Fix the date offers it for the open photo, Manage › Dates lists them (`accept` makes an ordinary fixed date, with undo). The job looks only at photos
     without a sure date, off until asked for (`meta.printed_state`), then new photos by themselves, waiting for every other job; `web/printed.js`

@@ -17,6 +17,7 @@ Launch price, January 2027: the Family key is $39 through January 10, then $69 a
 
 Prices live only in [`website/backend/tiers.json`](../website/backend/tiers.json). The seller is InstantlyAnalyze LLC. US buyers only, for Windows 10 and 11, macOS 15 or newer and 64-bit Linux,
 30-day refund. Keys come by email and are checked offline ([licensing.md](licensing.md)).
+Either key can be bought as a gift: the buyer gets a card to print, and the key goes to whoever types its code on `/gift`.
 
 ## The path to an order
 
