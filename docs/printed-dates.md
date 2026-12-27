@@ -1,4 +1,4 @@
-# Dates printed on photos
+# Dates printed on photos and videos
 
 Old camcorders and film cameras printed the date in a corner of the picture ("JUN.22 1998"). `familyphotos/printed.py` reads it and offers it as
 the photo's date: at the top of Fix the date for the open photo, and as a list on Manage › Clean up › Dates (`familyphotos/web/printed.js`).
@@ -20,6 +20,18 @@ and are checked by fingerprint. Not bundled in the download of the app.
 
 The reader knows 18,000 signs. `Engine.SIGNS` holds the places in its list of the ones a date can have; another model needs that list again.
 
+## Home videos
+
+`familyphotos/tapedates.py` goes through a video with ffmpeg, a still for every other second, and reads each one like a photo. Nothing is written: ffmpeg
+hands the pictures over in memory. Videos come after the photos, one at a time, behind every other task. Fix the date on a video has "Look for a date in this
+video", which reads that one first and leaves the others alone.
+
+* A day counts when it was read in two stills, or clearly in one. A date that is read now and then between many good reads of another is a misread and is left out.
+* The first day on the tape is the video's main date, the others are its other dates (`photo_dates`), so it shows up for each of them. Saying yes on the Dates page takes them all.
+* `printed_dates.spans` keeps where each day starts. Once the dates are saved, the video's page lists them, and a click plays from there.
+* Not ticked beforehand: a day seen in one still only, one that can be read two ways, or January 1.
+* A video cut off by Stop is read again from its start. One on a drive that went away stays on the list.
+
 ## What was measured (December 2026)
 
 * **Camcorder stills**, 98 real ones at 320 x 240: 68 with a date, 66 read right, 2 not found, none read wrong. None of the 30 without a date got one.
@@ -28,5 +40,7 @@ The reader knows 18,000 signs. `Engine.SIGNS` holds the places in its list of th
 * **Film cameras** (orange '98 6 22): only tried on made-up pictures. The digits are read, but the ' looks like a 0 and the gaps get lost,
   so most aren't offered yet. Needs real scans to work on.
 * **Speed**: about 0.1 s for a small still and 0.25 s for a photo on 4 cores, plus reading the file.
+* **Home videos**: only tried on made-up tapes (720 x 480, H.264, MPEG-2 and MPEG-4, the date shown for 6 s of each scene). Every date that was whole
+  in the picture was found, with the right place, and none read wrong. About 2.5 minutes for an hour of tape on 4 cores. Needs real tapes to confirm.
 
 A line counts only when all of it is a date (`dates_in`); a clock time beside it is fine. A month and a day that could be either way round gives two dates.

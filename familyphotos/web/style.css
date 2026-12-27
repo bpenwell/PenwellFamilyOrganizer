@@ -468,6 +468,7 @@ button.back:hover .svg-icon { transform: translateX(-2px); }
 .limit input[type=range] { flex: 1; min-width: 160px; accent-color: var(--accent); }
 /* what was said in a video */
 .transcript { margin-top: 16px; }
+.vdays { margin-top: 8px; }
 .transcript input[type=search] { width: 100%; margin: 6px 0; }
 .tlines { max-height: 40vh; overflow-y: auto; margin-top: 4px; }
 .tline { display: block; width: 100%; text-align: left; background: none; border: none; color: inherit; padding: 3px 4px; border-radius: 4px; font-size: 13px; line-height: 1.35; cursor: pointer; }
