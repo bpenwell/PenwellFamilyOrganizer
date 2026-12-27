@@ -231,6 +231,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     it was first (`lineage.origins`). "Clear all" leaves out what the family used (`held`: named face or pet, story, heart, own tag or date), thumbnails with no full-size photo here (`full_size`, group
     `check`) and stills that may show a printed date (`_waiting`, until printed.py found none or somebody answered). `_full_again` remembers which
     full-size photo each one has, so the page stays quick while others are being deleted. `dates`: a thumbnail's date for its undated full-size photo, saved like one fixed by hand
+  * `tones.py` pictures that are almost one color (black, white, any other; also black and white photos), measured on the grid tiles while the page is open
+    (`Measurer`, table `thumb_tones`): the thumbnails first, every other photo when its tab "Plain photos" is opened. `flat`: nothing at all on it, so it can't show a
+    printed date and "Clear all" needn't wait for one. "Pick all" is never offered for black and white photos, and leaves out what was used or may show a date
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap

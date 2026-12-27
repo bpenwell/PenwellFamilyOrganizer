@@ -1029,6 +1029,7 @@ const JOB_TIPS = {
   documents: 'A thumbnail is the small picture of the first page you see on the Documents tab. Your documents don\'t change, and nothing is uploaded.',
   looks: 'Compares your photos to find ones that look nearly the same. You\'ll find them in Manage › Clean up › Duplicates. Nothing is deleted unless you say so.',
   sharpness: 'Finds photos that came out blurry. You\'ll find them in Manage › Clean up › Blurry. Nothing is deleted unless you say so.',
+  tones: 'Finds pictures that are almost one color, such as a black frame. You can pick them in Manage › Clean up › Thumbnails. Nothing is deleted unless you say so.',
   bestshot: 'When several photos look alike, it works out which one came out best, to help you pick. Nothing is deleted unless you say so.',
   faces: 'Finds the faces in your photos, so you can put names to them. It all happens on this computer.',
   pets: 'Finds the dogs and cats in your photos, so you can put names to them. It all happens on this computer.',
@@ -1820,8 +1821,9 @@ const PHOTO_SORTS = [
   ['favorites', 'Favorites first', 'Your favorite photos first, then the rest, newest first'],
   ['season', 'This time of year', "Photos taken around today's date, from every year, closest days first"],
   ['people', 'Most people first', 'Photos with the most people named in them first'],
+  ['small', 'Smallest first', 'By width and height, so small pictures that slipped in come first'],
 ];
-const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first' };
+const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first', small: 'Smallest first' };
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
 function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null, place: null }; }
 
