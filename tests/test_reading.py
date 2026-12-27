@@ -1,6 +1,7 @@
 """How many photos are read from the drive at once (reading.py)."""
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -8,10 +9,12 @@ from familyphotos import drives, reading
 
 
 class OneArm:
-    """A made-up disk: reading in more than one place at once is slow (or, without an arm, isn't)."""
+    """A made-up disk: reading in more than one place at once is slow (or, without an arm, isn't).
+
+    It has a clock of its own, so a busy computer that holds a thread up doesn't look like a slow disk."""
 
     def __init__(self, arm=True):
-        self.arm, self.now, self.most, self.lock = arm, 0, 0, threading.Lock()
+        self.arm, self.now, self.most, self.lock, self.clock = arm, 0, 0, threading.Lock(), 0.0
 
     def open(self, path, *a, **kw):
         disk = self
@@ -31,7 +34,9 @@ class OneArm:
 
             def read(self, n):
                 self.left -= 1
-                time.sleep(0.004 * (disk.now ** 2 if disk.arm else 1))
+                time.sleep(0.001)  # long enough for the others to be at it too
+                with disk.lock:
+                    disk.clock += 0.004 * (disk.now if disk.arm else 1 / disk.now)
                 return b"x" * 1000 if self.left >= 0 else b""
         return F()
 
@@ -47,14 +52,14 @@ def test_the_kind_of_drive_says_where_to_start(monkeypatch, spins, start):
 def test_it_finds_out_what_the_drive_likes(monkeypatch, arm):
     disk = OneArm(arm)
     monkeypatch.setattr(reading, "open", disk.open, raising=False)
+    monkeypatch.setattr(reading, "time", SimpleNamespace(monotonic=lambda: disk.clock))
     monkeypatch.setattr(reading.Lanes, "WINDOW", 0.1)
     monkeypatch.setattr(drives, "spins", lambda root: None)
-    # a busy computer measures badly and needs more tries before it dares four at once, so that one gets the time it needs
-    r, seen, end = reading.Reading("x", 8), [], time.monotonic() + (3 if arm else 30)
+    r, seen, end = reading.Reading("x", 8), [], time.monotonic() + 30
     four = threading.Event()
 
     def work():
-        while time.monotonic() < end and (arm or not four.is_set()):
+        while time.monotonic() < end and (disk.clock < 6 if arm else not four.is_set()):
             r("a.jpg", 1000)
             seen.append(r.lanes.n)
             if seen[-1] >= 4:
