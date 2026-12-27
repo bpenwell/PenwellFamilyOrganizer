@@ -88,7 +88,7 @@ def test_what_is_on_screen_comes_first_and_nobody_looking_stops_it(tree, monkeyp
     monkeypatch.setattr(foldertree, "IDLE", 0.0)
     _until(lambda: tree.reader is None)
     assert tree.root.left > 0
-    monkeypatch.setattr(foldertree, "IDLE", 8.0)
+    monkeypatch.setattr(foldertree, "IDLE", 60.0)  # nobody asks again here, as a page does every 3 seconds: on a slow computer 8 weren't enough
     tree.ahead([])  # somebody looks again: it goes on where it was
     _all_read(tree)
 
