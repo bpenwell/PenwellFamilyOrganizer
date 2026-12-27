@@ -426,15 +426,20 @@ DUR_RX = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
 
 
 def video_ms(ffmpeg: str, path: str) -> int | None:
+    secs = video_look(ffmpeg, path)[0]
+    return None if secs is None else int(secs * 1000)
+
+
+def video_look(ffmpeg: str, path: str) -> tuple[float | None, int]:
+    """What ffmpeg says of a video without reading it: its length in seconds (None: it doesn't say) and its width (0)."""
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     try:
         p = subprocess.run([ffmpeg, "-hide_banner", "-i", path], capture_output=True, timeout=60, **kw)
     except (OSError, subprocess.TimeoutExpired):
-        return None
-    m = DUR_RX.search(p.stderr.decode("utf-8", "replace"))
-    if not m:
-        return None
-    return int((int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) * 1000)
+        return None, 0
+    said = p.stderr.decode("utf-8", "replace")
+    m, wide = DUR_RX.search(said), re.search(r"Video:.*?\b(\d{2,5})x\d{2,5}\b", said)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None, int(wide.group(1)) if wide else 0
 
 
 def cut_audio(ffmpeg: str, src: str, start_s: float, secs: float, wav: str, job: jobs.Job | None) -> bool:

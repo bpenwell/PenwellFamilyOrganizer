@@ -8,11 +8,14 @@ Two small text readers (PP-OCRv6, downloaded once when somebody first asks: docs
 A date that was read is only ever a suggestion, kept in `printed_dates`: Fix the date offers it for the open photo, and Manage › Dates
 lists them all to say yes or no to. Nobody's date changes until somebody presses the button (`accept`), and then it is an
 ordinary fixed date (`date_source='user'`) that can be undone. Photos are only read. No picture is kept: the page cuts the
-date out of the photo when it shows it (`strip`).
+date out of the photo when it shows it (`strip`). Home videos are read too, a still for every other second (tapedates.py): one tape can
+hold several days, and `spans` says where each one starts.
 """
 from __future__ import annotations
 
+import collections
 import io
+import json
 import os
 import re
 import sqlite3
@@ -58,9 +61,12 @@ CREATE TABLE IF NOT EXISTS printed_dates (
     score REAL,
     x REAL, y REAL, w REAL, h REAL,     -- where, as a fraction of the (upright) picture
     answer TEXT,                        -- 'no': somebody said it isn't the photo's date
-    read_at TEXT
+    read_at TEXT,
+    at REAL,                            -- a video: the second where the date can be seen best
+    spans TEXT                          -- a video: [[date, second it starts], ...]
 );
 """
+NEW_COLUMNS = {"at": "REAL", "spans": "TEXT"}  # (after 2.62)
 UNSURE = "COALESCE(p.date_source,'') NOT IN ('user','claude') AND (p.taken_at IS NULL OR p.date_source IS NULL OR p.date_source IN (" + \
     ",".join(f"'{s}'" for s in sorted(metadata.UNCERTAIN_SOURCES)) + "))"
 STATE_KEY = "printed_state"  # "" never asked for | running | paused | stopped | done
@@ -68,6 +74,10 @@ STATE_KEY = "printed_state"  # "" never asked for | running | paused | stopped |
 
 def ensure_schema(c) -> None:
     c.executescript(SCHEMA)
+    have = {r[1] for r in c.execute("PRAGMA table_info(printed_dates)")}
+    for name, kind in NEW_COLUMNS.items():
+        if name not in have:
+            c.execute(f"ALTER TABLE printed_dates ADD COLUMN {name} {kind}")
 
 
 # --------------------------------------------------------------------------- what a line of writing says
@@ -166,11 +176,12 @@ def download_models(progress=None, stop=None) -> bool:
 
 
 class Found:
-    """`dates`: the ways to read the line it was surest of. `more`: other dates elsewhere on the picture."""
-    __slots__ = ("dates", "text", "score", "box", "more")
+    """`dates`: the ways to read the line it was surest of. `more`: other dates elsewhere on the picture, or in the video."""
+    __slots__ = ("dates", "text", "score", "box", "more", "at", "spans")
 
     def __init__(self, dates, text, score, box, more=()):
         self.dates, self.text, self.score, self.box, self.more = dates, text, score, box, list(more)
+        self.at, self.spans = None, None  # in a video (tapedates.days)
 
 
 class Engine:
@@ -298,12 +309,13 @@ def open_photo(lib: Library, r) -> Image.Image | None:
 
 def _keep(c, r, found: Found | None) -> None:
     d = found.dates if found else []
-    c.execute("INSERT INTO printed_dates(photo_id, quick_hash, date, other, more, score, x, y, w, h, read_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
+    c.execute("INSERT INTO printed_dates(photo_id, quick_hash, date, other, more, score, x, y, w, h, read_at, at, spans) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
               " ON CONFLICT(photo_id) DO UPDATE SET answer=CASE WHEN date IS excluded.date THEN answer END, quick_hash=excluded.quick_hash,"
               " date=excluded.date, other=excluded.other, more=excluded.more, score=excluded.score, x=excluded.x, y=excluded.y, w=excluded.w, h=excluded.h,"
-              " read_at=excluded.read_at",
+              " read_at=excluded.read_at, at=excluded.at, spans=excluded.spans",
               (r["id"], r["quick_hash"], d[0] if d else None, d[1] if len(d) > 1 else None, ",".join(found.more) if found and found.more else None, found.score if found else None,
-               *(found.box if found else (None,) * 4), now()))
+               *(found.box if found else (None,) * 4), now(), found.at if found else None,
+               json.dumps(found.spans) if found and found.spans else None))
 
 
 ROW = "p.id, p.path, p.kind, p.thumb, p.quick_hash"
@@ -314,11 +326,13 @@ def of_photo(lib: Library, pid: int, eng=None) -> dict:
     c = lib.conn()
     r = c.execute(f"SELECT {ROW}, d.photo_id AS seen, d.date, d.other, d.more, d.quick_hash AS was FROM photos p"
                   " LEFT JOIN printed_dates d ON d.photo_id=p.id WHERE p.id=?", (pid,)).fetchone()
-    if not r or r["kind"] != "photo":
+    if not r or r["kind"] not in ("photo", "video"):
         return {"state": "none", "dates": []}
     if r["seen"] is None or (r["was"] or "") != (r["quick_hash"] or ""):
         if eng is None and not support().get("models_ready"):
             return {"state": "ask" if support()["ok"] else "none", "dates": [], "download_mb": DOWNLOAD_MB}
+        if r["kind"] == "video":  # takes minutes: `PrintedJob` does it, once somebody asks
+            return {"state": "offer" if can_read_videos() else "none", "dates": []}
         img = open_photo(lib, r)
         if img is None:
             return {"state": "none", "dates": []}
@@ -334,9 +348,9 @@ def of_photo(lib: Library, pid: int, eng=None) -> dict:
 
 def strip(lib: Library, pid: int) -> bytes | None:
     """The printed date, cut out of the photo, so the family can check it with their own eyes."""
-    r = lib.conn().execute(f"SELECT {ROW}, d.x, d.y, d.w, d.h FROM printed_dates d JOIN photos p ON p.id=d.photo_id"
+    r = lib.conn().execute(f"SELECT {ROW}, d.x, d.y, d.w, d.h, d.at FROM printed_dates d JOIN photos p ON p.id=d.photo_id"
                            " WHERE p.id=? AND d.date IS NOT NULL", (pid,)).fetchone()
-    img = r and open_photo(lib, r)
+    img = r and (tapedates.still_at(lib.abs_path(r["path"]), r["at"] or 0) if r["kind"] == "video" else open_photo(lib, r))
     if not img:
         return None
     W, H = img.size
@@ -360,28 +374,40 @@ def waiting(lib: Library) -> int:
 
 
 def _sure(r) -> bool:
-    """Ticked from the start. Not when it was hard to read, can be read two ways, isn't the only date, or is the January 1 of a camera whose clock was never set."""
-    return r["score"] >= SURE_SCORE and not r["other"] and not r["more"] and not r["date"].endswith("-01-01")
+    """Ticked from the start. Not when it was hard to read, can be read two ways, isn't the only date on a photo (a tape often has several
+    days), or is the January 1 of a camera whose clock was never set."""
+    return r["score"] >= SURE_SCORE and not r["other"] and (not r["more"] or r["kind"] == "video") and "-01-01" not in f"{r['date']},{r['more'] or ''}"
 
 
 def to_answer(lib: Library, limit: int = 60) -> list[dict]:
     return [{**{k: r[k] for k in ("id", "filename", "path", "thumb", "kind", "taken_at", "date", "other", "more")}, "label": datefix.describe_typed(r["date"]),
-             "sure": _sure(r)} for r in lib.conn().execute(
+             "more_labels": [datefix.describe_typed(x) for x in (r["more"] or "").split(",") if x], "sure": _sure(r)} for r in lib.conn().execute(
         f"SELECT p.id, p.filename, p.path, p.thumb, p.kind, p.taken_at, d.date, d.other, d.more, d.score{WAITING} ORDER BY p.folder, p.filename LIMIT ?", (limit,))]
 
 
 def accept(lib: Library, ids=None) -> list[int]:
     """The family says these printed dates are right (no ids: every one that is sure). Kept like a date typed by hand, so it can be undone."""
     c = lib.conn()
-    rows = c.execute("SELECT p.id, d.date, d.other, d.more, d.score" + WAITING).fetchall()
+    rows = c.execute("SELECT p.id, p.kind, d.date, d.other, d.more, d.score" + WAITING).fetchall()
     want = None if ids is None else {int(i) for i in ids}
     rows = [r for r in rows if (_sure(r) if want is None else r["id"] in want)]
     done = [r["id"] for r in rows]
     prev = datefix.before(lib, done)
     c.executemany("UPDATE photos SET taken_at=?, date_source='user' WHERE id=?", [(r["date"] + "T12:00:00", r["id"]) for r in rows])
+    for r in rows:
+        if r["kind"] == "video" and r["more"]:  # every day on the tape: it shows up for each of them
+            datefix.set_other_days(c, r["id"], r["more"].split(","))
     datefix.remember(lib, done, prev)
     c.commit()
     return done
+
+
+def days_in(c, pid: int, taken_at: str | None) -> list[dict]:
+    """Where each day starts in a video with several, for the video's own page. Only once somebody said that these are its days."""
+    r = c.execute("SELECT spans FROM printed_dates WHERE photo_id=? AND spans IS NOT NULL", (pid,)).fetchone()
+    its = {(taken_at or "")[:10], *datefix.other_days(c, pid)}
+    out = [{"date": d, "label": datefix.describe_typed(d), "at": at} for d, at in (json.loads(r["spans"]) if r else []) if d in its]
+    return out if len(out) > 1 else []
 
 
 def dismiss(lib: Library, ids) -> int:
@@ -392,12 +418,23 @@ def dismiss(lib: Library, ids) -> int:
 
 
 # --------------------------------------------------------------------------- the task
-TODO = (f" FROM photos p LEFT JOIN printed_dates d ON d.photo_id=p.id WHERE p.status='ok' AND p.kind='photo' AND {UNSURE}"
+TODO = (f" FROM photos p LEFT JOIN printed_dates d ON d.photo_id=p.id WHERE p.status='ok' AND p.kind=? AND {UNSURE}"
         " AND (d.photo_id IS NULL OR COALESCE(d.quick_hash,'')!=COALESCE(p.quick_hash,''))")
 
 
-def to_check(lib: Library) -> int:
-    return lib.conn().execute("SELECT COUNT(*)" + TODO).fetchone()[0]
+def can_read_videos() -> bool:
+    from .scanner import find_ffmpeg
+
+    return bool(find_ffmpeg())
+
+
+def to_check(lib: Library, kind: str | None = None) -> int:
+    """How many photos, videos, or both."""
+    if kind is None:
+        return to_check(lib, "photo") + to_check(lib, "video")
+    if kind == "video" and not can_read_videos():
+        return 0
+    return lib.conn().execute("SELECT COUNT(*)" + TODO, (kind,)).fetchone()[0]
 
 
 def wanted(lib: Library) -> bool:
@@ -422,39 +459,66 @@ class _Ctl(jobs.Job):
     def __init__(self, db_path: str, stop, busy):
         super().__init__("printed", "Reading printed dates", stop=stop, unit="photos", busy=busy)
         self.db_path = db_path
+        self.keeps = True  # what somebody presses here is still so the next time the app opens (not for one video by itself)
+
+    def _keep(self, value: str) -> None:
+        if self.keeps:
+            _remember(self.db_path, value)
 
     def pause(self) -> None:
         super().pause()
-        _remember(self.db_path, "paused")
+        self._keep("paused")
 
     def resume(self) -> None:
         super().resume()
-        _remember(self.db_path, "running")
+        self._keep("running")
 
     def cancel(self) -> None:
         super().cancel()
-        _remember(self.db_path, "stopped")
+        self._keep("stopped")
 
 
 class PrintedJob:
-    """Look for a printed date on every photo whose date is only a guess. It gives way to every other task (`busy`), apart from the
-    photo somebody has open (`first`): that one is read as soon as the readers are here."""
+    """Look for a printed date on every photo whose date is only a guess, then on every such video. It gives way to every other task
+    (`busy`), apart from the photo or video somebody has open (`first`, `ask`): that one is read as soon as the readers are here.
+    `only`: nothing but that one."""
 
-    def __init__(self, lib: Library, engine_factory=None, busy=lambda: False, first: int | None = None, start_paused: bool = False):
-        self.lib, self.engine_factory, self.first = lib, engine_factory, first
+    def __init__(self, lib: Library, engine_factory=None, busy=lambda: False, first: int | None = None, start_paused: bool = False, only: bool = False):
+        self.lib, self.engine_factory, self.only = lib, engine_factory, only
+        self.asked = collections.deque([first] if first else [])
+        self.unit, self.videos, self.now = "photos", 0, None  # `now`: the video it is in, and how far, 0 to 1
         self.state, self.message, self.error_id = "starting", "", None
         self.total = self.done = self.found = 0
         self.stop = threading.Event()
-        self.ctl = _Ctl(lib.db_path, self.stop, busy)
+        self.ctl = _Ctl(lib.db_path, self.stop, lambda: False if self.asked or self.now and self.now[2] else busy())
+        self.ctl.keeps = not only
         if start_paused:
             self.ctl.pause()
         self.thread = threading.Thread(target=self._work, name="printed", daemon=True)
 
     def start(self) -> "PrintedJob":
-        _remember(self.lib.db_path, "paused" if self.ctl.paused else "running")
+        self.ctl._keep("paused" if self.ctl.paused else "running")
         jobs.register(self.ctl)
         self.thread.start()
         return self
+
+    def ask(self, pid: int) -> None:
+        """Somebody has this one open: before the others."""
+        if pid not in self.asked and not (self.now and self.now[0] == pid):
+            self.asked.append(pid)
+
+    def all_of_them(self) -> None:
+        """It was here for one video, and now somebody wants the rest looked at too."""
+        self.only, self.ctl.keeps = False, True
+        self.ctl._keep("paused" if self.ctl.paused else "running")
+
+    def at_work_on(self, pid: int) -> str:
+        """What to say on the page of this one, or "" when it isn't its turn."""
+        if not self.active or not (pid in self.asked or self.now and self.now[0] == pid):
+            return ""
+        if self.ctl.paused:
+            return "Paused. Press Resume in the bar at the bottom to go on."
+        return self.message or (f"Looking through the video: {round(self.now[1] * 100)}%" if self.now and self.now[0] == pid else "Getting ready to look through the video…")
 
     @property
     def active(self) -> bool:
@@ -462,7 +526,7 @@ class PrintedJob:
 
     def status(self) -> dict:
         s = self.ctl.status()
-        return {"state": self.state, "total": self.total, "done": self.done, "found": self.found, "message": self.message,
+        return {"state": self.state, "total": self.total, "done": self.done, "found": self.found, "message": self.message, "unit": self.unit,
                 "paused": self.ctl.paused, "waiting": s["state"] == "waiting", "eta_seconds": s["eta_seconds"], "error_id": self.error_id}
 
     def _work(self) -> None:
@@ -494,33 +558,74 @@ class PrintedJob:
         jobs._listeners.append(cap)
         try:
             eng = (self.engine_factory or engine)()
-            if self.first and not self.stop.is_set():
-                self.found += of_photo(self.lib, self.first, eng)["state"] == "found"
+            self._those_asked_for(c, eng)
             self.state = "reading"
-            if not self.ctl.checkpoint():
-                return self._stopped()
             tried: set[int] = set()
-            while True:  # photos that came in meanwhile are looked at too
-                todo = [r for r in c.execute(f"SELECT {ROW}{TODO} ORDER BY p.folder, p.filename").fetchall() if r["id"] not in tried]
+
+            def left(kind):
+                return [r for r in c.execute(f"SELECT {ROW}{TODO} ORDER BY p.folder, p.filename", (kind,)).fetchall() if r["id"] not in tried]
+
+            looked = {"photos": 0, "videos": 0}
+            while not self.only:  # photos that came in meanwhile are looked at too
+                if not self._go_on(c, eng):
+                    return self._stopped()
+                todo = left("photo")
                 if not todo:
-                    break
+                    videos = left("video") if can_read_videos() else []
+                    if not videos:
+                        if self.asked:
+                            continue
+                        break
+                    self._now_for("videos", looked["videos"], looked["videos"] + len(videos))
+                    tried.add(videos[0]["id"])
+                    if self._look_through(c, eng, videos[0]) is None:
+                        return self._stopped()
+                    looked["videos"] = self.done = self.done + 1
+                    self.ctl.progress(self.done, self.total)
+                    continue
+                self._now_for("photos", looked["photos"], looked["photos"])
                 tried |= {r["id"] for r in todo}
                 self.total += len(todo)
                 for r, img in jobs.prefetch(self._open, todo, self.ctl, workers=2, ahead=4):
-                    if not self.ctl.checkpoint():
+                    if not self._go_on(c, eng):
                         return self._stopped()
                     if img is not None:
                         self._look(c, eng, r, img)
-                    self.done += 1
+                    looked["photos"] = self.done = self.done + 1
                     self.ctl.progress(self.done, self.total)
                 if self.stop.is_set():
                     return self._stopped()
         finally:
             if cap in jobs._listeners:  # (the face finder clears these too)
                 jobs._listeners.remove(cap)
-        _remember(self.lib.db_path, "done")
-        self.message = f"Looked at {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.found, 'printed date')}."
+        if self.stop.is_set():
+            return self._stopped()
+        if not self.only:
+            _remember(self.lib.db_path, "done")
+            what = " and ".join(diag.n_of(n, k[:-1]) for k, n in looked.items() if n) or "0 photos"
+            self.message = f"Looked at {what}, and found {diag.n_of(self.found, 'printed date')}."
         return "done"
+
+    def _now_for(self, unit: str, done: int, total: int) -> None:
+        self.unit = self.ctl.unit = unit
+        self.done, self.total = done, total
+        self.ctl.progress(done, total)
+
+    def _go_on(self, c, eng) -> bool:
+        """Between two pieces of work. The one somebody has open comes in between."""
+        if not self.ctl.checkpoint():
+            return False
+        self._those_asked_for(c, eng)
+        return not self.stop.is_set()
+
+    def _those_asked_for(self, c, eng) -> None:
+        while self.asked and not self.stop.is_set():
+            r = c.execute(f"SELECT {ROW} FROM photos p WHERE p.id=?", (self.asked[0],)).fetchone()
+            if r and r["kind"] == "video" and can_read_videos():
+                self._look_through(c, eng, r, asked=True)
+            elif r and r["kind"] == "photo":
+                self.found += of_photo(self.lib, r["id"], eng)["state"] == "found"
+            self.asked.popleft()
 
     def _stopped(self) -> str:
         self.message = "Stopped. Start it again to carry on where it left off."
@@ -529,15 +634,52 @@ class PrintedJob:
     def _open(self, r):
         return r, open_photo(self.lib, r) if self.ctl.wait_while_paused() else None
 
-    def _look(self, c, eng, r, img) -> None:
+    def _look_through(self, c, eng, r, asked: bool = False) -> bool | None:
+        """One video from start to end. None: stopped. False: the drive went away, so nothing is said about this video."""
+        path = self.lib.abs_path(r["path"])
+        was, self.now = self.now, [r["id"], 0.0, asked]
+        frames = None
         try:
-            found = eng.analyze(img)
+            if not os.path.isfile(path):
+                return False
+            secs, wide = tapedates.about(path)
+            reads, frames = [], tapedates.stills(path, wide)
+            for t, img in frames:
+                if not (self._go_on(c, eng) if not asked else self.ctl.checkpoint()):
+                    return None
+                found = img and self._read(eng, img)
+                if found:
+                    reads.append((t, found))
+                if secs:
+                    self.now[1] = min(1.0, t / secs)
+                    if not asked:
+                        self.ctl.progress(self.done + self.now[1], self.total)
+            if not os.path.isfile(path):
+                return False
+            self._save(c, r, tapedates.days(reads))
+            return True
+        finally:
+            if frames:
+                frames.close()
+            self.now = was
+
+    def _read(self, eng, img) -> Found | None:
+        try:
+            return eng.analyze(img)
         except (cv2.error, OSError, ValueError) as e:
             diag.record("Reading the printed date of one photo", e)
-            found = None
+            return None
+
+    def _look(self, c, eng, r, img) -> None:
+        self._save(c, r, self._read(eng, img))
+
+    def _save(self, c, r, found: Found | None) -> None:
         try:
             _keep(c, r, found)
             c.commit()  # after every photo: the family's own changes never wait for this
             self.found += found is not None
         except sqlite3.IntegrityError:  # deleted or hidden while it was being looked at
             c.rollback()
+
+
+from . import tapedates  # noqa: E402 - it takes its scores and `Found` from here

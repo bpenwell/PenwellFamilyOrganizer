@@ -348,7 +348,7 @@ class Library:
 
                     _dates_schema(c)
                     c.commit()
-                if "printed_dates" not in have:
+                if "spans" not in {r[1] for r in c.execute("PRAGMA table_info(printed_dates)")}:  # none yet, or made before videos were read
                     from .printed import ensure_schema as _printed_schema
 
                     _printed_schema(c)

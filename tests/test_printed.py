@@ -1,4 +1,4 @@
-"""Dates printed on the photos: what counts as a date, that nothing changes until somebody says yes, and undo.
+"""Dates printed on the photos and in videos: what counts as a date, that nothing changes until somebody says yes, and undo.
 
 A made-up reader stands in for the real one: it "reads" the date the test gave each picture."""
 import io
@@ -11,7 +11,7 @@ from datetime import date
 import pytest
 from PIL import Image, ImageDraw
 
-from familyphotos import datefix, licensing, printed
+from familyphotos import datefix, licensing, printed, tapedates
 from familyphotos.catalog import Library
 from familyphotos.printed import Found, PrintedJob, dates_in
 
@@ -199,3 +199,110 @@ def test_a_broken_download_is_refused(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="didn't download properly"):
         printed.download_models()
     assert not any(printed.find_model(k) and str(tmp_path) in printed.find_model(k) for k in printed.MODELS)
+
+
+# ---------------------------------------------------------------- home videos (tapedates.py)
+def _read(day, score=0.95, *ways):
+    return Found([day, *ways], day, score, (0.5, 0.8, 0.4, 0.08))
+
+
+def test_the_days_on_a_tape():
+    june, july = [(t, _read("1998-06-22")) for t in (0, 2, 4, 6)], [(t, _read("1998-07-04", 0.8)) for t in (60, 62)]
+    d = tapedates.days(june + july)
+    assert d.dates == ["1998-06-22"] and d.more == ["1998-07-04"] and d.score == 0.8
+    assert d.spans == [("1998-06-22", 0), ("1998-07-04", 60)] and d.at in (2, 4)
+    # a misread between good reads isn't a day; one good read far from the others is, but it's never sure
+    assert tapedates.days([*june, (5, _read("1998-06-23"))]).more == []
+    far = tapedates.days([*june, (300, _read("1998-06-23"))])
+    assert far.more == ["1998-06-23"] and far.score < printed.SURE_SCORE
+    assert tapedates.days([(8, _read("1998-06-23", 0.5))]) is None and tapedates.days([]) is None
+    assert tapedates.days([*june, *[(t, _read("1998-06-07", 0.95, "1998-07-06")) for t in (60, 62)]]).score < printed.SURE_SCORE
+    # a camera whose clock wasn't set yet
+    assert tapedates.days([(0, _read("1990-01-01")), (2, _read("1990-01-01")), *[(t + 20, f) for t, f in june]]).dates == ["1998-06-22"]
+
+
+@pytest.fixture()
+def tape(lib):  # noqa: F811
+    """A 12 second video that is 312 dots wide and has only the file's own date."""
+    import os
+    import subprocess
+
+    from familyphotos.scanner import find_ffmpeg
+
+    from .test_app import scan
+
+    if not find_ffmpeg():
+        pytest.skip("no ffmpeg")
+    d = os.path.join(lib.drive_root, "Tapes")
+    os.makedirs(d)
+    subprocess.run([find_ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=312x200:rate=10:duration=12", "-pix_fmt", "yuv420p", os.path.join(d, "tape.mp4")], check=True)
+    scan(lib)
+    return lib.conn().execute("SELECT id FROM photos WHERE folder='Tapes'").fetchone()[0]
+
+
+class TapeEngine(FakeEngine):
+    """June 22 for the first stills of the tape, July 4 after that."""
+    def __init__(self, wait=None):
+        super().__init__()
+        self.frames, self.wait = 0, wait
+
+    def analyze(self, img):
+        if img.width != 312:
+            return super().analyze(img)
+        if self.wait:
+            self.wait.wait(10)
+        self.frames += 1
+        return _read("1998-06-22" if self.frames <= 3 else "1998-07-04")
+
+
+def test_a_tape_is_read_and_a_yes_takes_all_its_days(lib, stills, tape):  # noqa: F811
+    before = dated(lib, tape)
+    assert before[1] == "file" and printed.of_photo(lib, tape, TapeEngine()) == {"state": "offer", "dates": []}  # takes minutes: only when asked
+    job, eng = run(lib, TapeEngine())
+    assert eng.frames == 6 and job.status()["unit"] == "videos" and "video" in job.message
+    assert dated(lib, tape) == before and printed.to_check(lib) == 0
+    row = next(r for r in printed.to_answer(lib) if r["id"] == tape)
+    assert row["sure"] and row["date"] == "1998-06-22" and row["more_labels"] == ["July 4, 1998"]
+    c = lib.conn()
+    assert printed.days_in(c, tape, before[0]) == []  # nobody said yes yet
+    assert Image.open(io.BytesIO(printed.strip(lib, tape))).format == "JPEG"
+    assert tape in printed.accept(lib)
+    assert dated(lib, tape) == ("1998-06-22T12:00:00", "user") and datefix.other_days(c, tape) == ["1998-07-04"]
+    assert [(d["label"], d["at"]) for d in printed.days_in(c, tape, "1998-06-22")] == [("June 22, 1998", 0.0), ("July 4, 1998", 6.0)]
+    assert datefix.forget(lib, [tape])["undone"] == 1
+    assert dated(lib, tape) == before and datefix.other_days(c, tape) == []
+
+
+def test_only_the_video_somebody_asked_for(lib, stills, tape):  # noqa: F811
+    job, eng = run(lib, TapeEngine(), first=tape, only=True, busy=lambda: True)
+    assert eng.frames == 6 and eng.seen == 0  # it waits for no other task, and nothing else is looked at
+    assert printed.of_photo(lib, tape)["state"] == "found" and not lib.meta_get(printed.STATE_KEY, "")
+
+
+def test_the_open_video_comes_before_the_others(lib, stills, tape):  # noqa: F811
+    go = threading.Event()
+    job = PrintedJob(Library(lib.drive_root, lib.lib_dir), engine_factory=lambda: TapeEngine(go), busy=lambda: not go.is_set()).start()
+    end = time.time() + 20
+    while job.state != "reading" and time.time() < end:
+        time.sleep(0.05)
+    job.ask(tape)
+    while not (job.now and job.at_work_on(tape).startswith("Looking")) and time.time() < end:
+        time.sleep(0.05)
+    assert job.at_work_on(tape) == "Looking through the video: 0%" and job.at_work_on(stills[SURE]) == ""
+    go.set()
+    job.thread.join(60)
+    assert job.state == "done" and printed.of_photo(lib, tape)["state"] == "found" and printed.to_check(lib) == 0
+
+
+def test_a_video_that_went_away_is_left_for_later(lib, tape, monkeypatch):  # noqa: F811
+    real = tapedates.about
+    monkeypatch.setattr(tapedates, "about", lambda p: (__import__("os").rename(p, p + ".gone"), real(p + ".gone"))[1])
+    run(lib, TapeEngine())
+    assert printed.to_check(lib, "video") >= 1 and not lib.conn().execute("SELECT 1 FROM printed_dates WHERE photo_id=?", (tape,)).fetchone()
+
+
+def test_a_catalog_from_before_videos_gets_the_new_columns(lib):  # noqa: F811
+    c = lib.conn()
+    c.executescript("DROP TABLE printed_dates; CREATE TABLE printed_dates (photo_id INTEGER PRIMARY KEY, quick_hash TEXT, date TEXT)")
+    printed.ensure_schema(c)
+    assert {"at", "spans"} <= {r[1] for r in c.execute("PRAGMA table_info(printed_dates)")}

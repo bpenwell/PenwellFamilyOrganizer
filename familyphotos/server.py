@@ -2058,6 +2058,7 @@ def photo_detail(pid: int) -> dict:
     out.pop("look", None)  # the look-alike fingerprint (bytes) isn't for the page
     out["tags"] = lib.photo_tags(pid)
     out["other_dates"] = [datefix.describe_typed(d) for d in datefix.other_days(c, pid)]
+    out["days"] = printed.days_in(c, pid, r["taken_at"]) if r["kind"] == "video" else []
     out["date_uncertain"] = r["date_source"] in metadata.UNCERTAIN_SOURCES
     if r["event_id"]:
         ev = c.execute("SELECT * FROM events WHERE id=?", (r["event_id"],)).fetchone()
@@ -2484,7 +2485,11 @@ def start_printed(first: int | None = None, **extra) -> dict:
     if not sup["ok"]:
         raise ApiError(400, sup["reason"])
     with STATE.lock:
-        if STATE.printed and STATE.printed.thread.is_alive() and not STATE.printed.stop.is_set():
+        if STATE.printed and STATE.printed.active and STATE.printed.thread.is_alive() and not STATE.printed.stop.is_set():
+            if first:
+                STATE.printed.ask(first)
+            if not extra.get("only") and STATE.printed.only:
+                STATE.printed.all_of_them()
             return {"started": False, "running": True}
         STATE.printed = printed.PrintedJob(Library(lib.drive_root, lib.lib_dir), busy=lambda: _after("faces", "looks", "sharp", "warmer")() or bool(STATE.moving_files()),
                                            first=first, **extra).start()
@@ -2506,7 +2511,7 @@ def _resume_printed(lib: Library) -> None:
 def printed_page() -> dict:
     lib = STATE.require_lib()
     job = STATE.printed.status() if STATE.printed and STATE.printed.lib.lib_dir == lib.lib_dir else None
-    return {"support": printed.support(), "job": job, "to_check": printed.to_check(lib), "waiting": printed.waiting(lib),
+    return {"support": printed.support(), "job": job, "to_check": printed.to_check(lib, "photo"), "videos": printed.to_check(lib, "video"), "waiting": printed.waiting(lib),
             "asked": bool(lib.meta_get(printed.STATE_KEY, "")), "photos": printed.to_answer(lib)}
 
 
@@ -2519,9 +2524,17 @@ def printed_action(path: str, body: dict) -> dict:
             STATE.printed.ctl.cancel()
         return {"ok": True}
     if path == "/api/printed/read":  # the photo with Fix the date open
-        out = printed.of_photo(lib, int(body["id"]))
+        pid = int(body["id"])
+        out = printed.of_photo(lib, pid)
+        if out["state"] == "offer" and body.get("look"):  # a video takes minutes, so only once somebody asks
+            start_printed(first=pid, only=True)
+            return {**out, "state": "wait", "message": ""}
         job = STATE.printed
-        if out["state"] == "ask" and job and job.active:
+        if out["state"] == "offer" and job and (said := job.at_work_on(pid)):
+            out.update(state="wait", message=said)
+        elif out["state"] == "offer" and job and job.state == "error":
+            out["message"] = job.message
+        elif out["state"] == "ask" and job and job.active:
             out.update(state="wait", message=job.message)
         elif out["state"] == "ask" and job and job.state == "error":
             out["message"] = job.message
@@ -2680,7 +2693,7 @@ def date_suggestions(pid: int) -> dict:
     add(neighbours[max(0, i - 3):i] + neighbours[i:i + 3], "Next to it in the folder")
     more = datefix.other_days(c, pid)  # several dates: the box starts with them, so a change to one keeps the rest
     typed = ", ".join(datefix.describe_typed(d).replace(",", "") for d in [me["taken_at"][:10], *more]) if more and me["taken_at"] else ""
-    return {"photo": {"id": me["id"], "taken_at": me["taken_at"], "date_source": me["date_source"], "typed": typed}, "suggestions": out[:12]}
+    return {"photo": {"id": me["id"], "kind": me["kind"], "taken_at": me["taken_at"], "date_source": me["date_source"], "typed": typed}, "suggestions": out[:12]}
 
 
 def list_plans() -> list[dict]:
