@@ -9,6 +9,7 @@ ended by itself, or a computer that was shut down, isn't a crash.
 """
 from __future__ import annotations
 
+import faulthandler
 import os
 import subprocess
 import sys
@@ -133,7 +134,43 @@ def _watch() -> None:
         logging.getLogger("familyphotos").info("no watch for crashes: %s", e)
 
 
+_faults = None  # stays open: Python writes into it in the moment the app is ended
+
+
+def note_faults() -> None:
+    """A fault in one of the parts the app is made of (OpenCV, PDFium...) ends it at once, with nothing in the log. Python can still write
+    down where each thread was (`fault.txt`); the next start keeps that for Report problem (`ended.json`)."""
+    global _faults
+    import logging
+
+    path = _file("fault.txt")
+    try:
+        if os.path.isfile(path) and os.path.isfile(_file("running.json")):  # no normal end
+            with open(path, encoding="utf-8", errors="replace") as f:
+                trace = f.read(20000).strip()
+            if trace:
+                doing = (paths.read_json(_file("running.json"), None) or {}).get("doing") or []
+                paths.write_json(_file("ended.json"), {"at": os.path.getmtime(path), "doing": doing, "trace": trace})
+                logging.getLogger("familyphotos").warning("the app was ended by a fault last time (%s):\n%s", ", ".join(doing), trace)
+        new = open(path, "w", encoding="utf-8")
+        faulthandler.enable(new)
+        _faults, old = new, _faults
+        if old:
+            old.close()
+    except Exception as e:  # noqa: BLE001 - the app works without it
+        logging.getLogger("familyphotos").info("faults won't be written down: %s", e)
+
+
+def fault_lines() -> list[str]:
+    """For Report problem."""
+    last = paths.read_json(_file("ended.json"), None)
+    if not isinstance(last, dict):
+        return ["no"]
+    return [f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(last['at']))}, at work: {', '.join(last['doing']) or 'nothing'}", *last["trace"].splitlines()[:80]]
+
+
 def start() -> None:
+    note_faults()
     _stop.clear()
     threading.Thread(target=_watch, name="crashwatch", daemon=True).start()
 

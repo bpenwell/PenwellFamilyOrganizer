@@ -210,6 +210,27 @@ def test_after_a_crash_of_the_computer_the_app_takes_it_easier(monkeypatch, tmp_
     assert not jobs.careful and crashwatch.look_back() is None
 
 
+def test_a_fault_that_ends_the_app_is_written_down(tmp_path):
+    """The app ends in the middle of its work with nothing in the log: the next start knows where it was."""
+    import os
+    import subprocess
+
+    code = ("import faulthandler, json, sys; from familyphotos import crashwatch as c, paths; paths.app_data_dir = lambda: sys.argv[1]; c.note_faults();"
+            "print(chr(10).join(c.fault_lines()));"
+            "paths.write_json(c._file('running.json'), {'at': 1, 'doing': ['printed']});"
+            "sys.argv[2] == 'fault' and faulthandler._sigsegv()")
+
+    def run(how):
+        return subprocess.run([sys.executable, "-c", code, str(tmp_path), how], capture_output=True, text=True, timeout=60,
+                              cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+    first = run("fault")
+    assert first.returncode != 0 and first.stdout.strip() == "no"
+    again = run("fine")
+    assert again.returncode == 0 and "at work: printed" in again.stdout and "most recent call first" in again.stdout
+    assert "at work: printed" in run("fine").stdout  # still there for Report problem
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows' own log and limits")
 def test_windows_answers():
     assert isinstance(crashwatch.crashes(), list) and crashwatch.report_lines()

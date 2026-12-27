@@ -35,7 +35,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     a file the drive didn't give (`drives.is_trouble`) or that memory ran out on is tried again and never saved as damaged; five in a row end the scan
     (`DriveTrouble`), which goes on when the drive opens again
   * `crashwatch.py` did the computer crash while the app was at work (`running.json`, Windows' own log)? Then `jobs.careful` for three days, until somebody picks a
-    speed; the stop code is in Report problem
+    speed; the stop code is in Report problem. `note_faults`: where every thread was when a fault in a bundled part (OpenCV, PDFium) ended the app
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL; "quoted words" are an exact phrase (`catalog.has_phrase`, whole words)
   * `tagkinds.py` the kinds of tag (`KINDS`): Events is what was going on, Activities what people are doing. Occasions became Events: `kind()` renames it on every way in
@@ -330,6 +330,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * What a phone sent never waits for a scan of the drive, which can take hours or be paused: `server._phone_scan` reads it beside that one (`STATE.phone_scan`), the
   drive's scan rests meanwhile (`_phone_first`), and files are sorted after both (`_sort_later`). Ask `STATE.scanning()`, never `STATE.scan.state`.
 * How many big photos or videos are open at once goes by this computer's memory (`jobs.lanes`, `jobs.run_small` for a short ffmpeg), not by its cores alone.
+* Never call `cv2.setNumThreads` in a task: all tasks share OpenCV's threads, and another number while one of them is at work ends the whole app
+  without a word (seen on Linux). `faces._share_opencv` says it once at the start.
 * Work that reads files ahead of a slower step uses `jobs.prefetch`, not `ThreadPoolExecutor.map`.
 * Sums over every photo go through `jobs.spread` (as many cores as the limit allows, files read one after the other). Never hold a
   Python object per photo of the whole library: flat numpy arrays (`dupes._Looks`), and whole rows only for the photos that need them.

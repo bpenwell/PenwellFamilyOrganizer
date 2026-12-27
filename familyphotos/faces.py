@@ -57,6 +57,18 @@ except Exception:  # pragma: no cover
     cv2 = None
 
 
+def _share_opencv() -> None:
+    """How many processor threads OpenCV uses: said once, before anything uses it, and never again. All tasks share its threads, and
+    another number throws them away while a task may be in the middle of a photo: that ends the whole app without a word
+    (seen on Linux; on Windows OpenCV has other threads, and millions of tries did no harm).
+    A limit picked later is kept by `jobs`: the cap on the whole app on Windows, the rests at each `checkpoint()` elsewhere."""
+    if cv2 is not None and jobs.threads_for_program() < jobs.CPUS:
+        cv2.setNumThreads(jobs.threads_for_program())
+
+
+_share_opencv()
+
+
 # --------------------------------------------------------------------------- tuning
 DETECT_SIDE = 1280          # longest side the detector sees
 MIN_FACE_PX = 28            # smaller faces make poor faceprints
@@ -286,19 +298,6 @@ class Engine:
             box = (x0 / W, y0 / H, min(w, W - x0) / W, min(h, H - y0) / H)
             out.append(Face(box, float(row[-1]), feat / n, crop_jpeg(img, x, y, w, h)))
         return out
-
-
-def _cap_opencv_threads():
-    def cap(_pct=None) -> None:
-        if cv2 is not None:
-            try:
-                cv2.setNumThreads(jobs.threads_for_program())
-            except Exception:
-                pass
-
-    cap._faces = True
-    cap()
-    return cap
 
 
 def load_for_faces(lib: Library, row) -> tuple[Image.Image | None, str]:
@@ -1167,10 +1166,6 @@ class FaceJob:
             todo = self._todo()
             self.total = len(todo)
             lib.meta_set("faces_enabled", "1")
-            # OpenCV spreads the detector over every processor thread unless told otherwise, which went
-            # straight past the processor limit: give it only the threads the limit allows, live
-            cap_threads = _cap_opencv_threads()
-            jobs._listeners.append(cap_threads)
             engine = self.engine_factory()
             store = crop_store(lib)
             crops: list = []
@@ -1240,9 +1235,6 @@ class FaceJob:
         finally:
             if self.state == "done" and not self.refresh_only:
                 _set_wanted(self.lib.db_path, "done")
-            for fn in list(jobs._listeners):
-                if getattr(fn, "_faces", False):
-                    jobs._listeners.remove(fn)
             self.current = ""
             self.finished = time.time()
             self.ctl.finish({"done": "done", "cancelled": "stopped"}.get(self.state, "failed"))

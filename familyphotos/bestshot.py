@@ -343,12 +343,6 @@ class Rater:
 
     def _spread(self, c, fn, items, into: str, total: int, count: dict | None = None) -> None:
         """`fn` over `items` on as many cores as the limit allows, its rows saved every `SAVE_EVERY` seconds."""
-        try:  # the photos are spread over the cores already
-            import cv2
-
-            cv2.setNumThreads(1)
-        except Exception:  # noqa: BLE001 - without OpenCV only sharpness is rated
-            pass
         rows, saved = [], time.monotonic()
 
         def save() -> None:
