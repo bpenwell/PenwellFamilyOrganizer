@@ -11,8 +11,8 @@ public key built into the exe, on the computer, with no login and no network. Th
 
 Why this and not a login or online activation:
 
-* **The product outlives the shop.** Hand-Down Drive is for a drive that gets handed down. A key keeps working
-  with no internet and even if the website, the AWS account or the company is gone. A login can't promise that.
+* **It works offline.** Hand-Down Drive is for a drive that gets handed down and opened anywhere. A key works
+  with no internet. A login can't promise that.
 * **Families hate passwords.** No account, no password reset, nothing to forget. The keys page opens from an
   emailed link.
 * **Least data held.** The site stores an email per key and nothing else about the family. No photo, name or
