@@ -152,6 +152,11 @@ def _kinds(tiers, costs):
             out.append({"tier": t["id"] if t else None, "drive": d["id"] if d else None,
                         "name": " + ".join(([d["name"]] if d else []) + ([t["name"] + " key"] if t else [])),
                         "price": price, "left": left, "sold": 0, "revenue": 0, "sold_left": 0})
+    for t, up in zip(tiers["tiers"], tiers["tiers"][1:]):   # a key that moves to the next plan for the difference (upgrades.py)
+        price = up["price_cents"] - t["price_cents"]
+        if price > 0:
+            out.append({"tier": up["id"], "drive": None, "upgrade": True, "name": f"{t['name']} to {up['name']}", "price": price,
+                        "left": round(left_after_costs(costs, price)), "sold": 0, "revenue": 0, "sold_left": 0})
     return out
 
 
@@ -200,14 +205,14 @@ def summarize(raw, settings, costs, days, now):
             row["waitlist_windows"] += w["platform"] == LAUNCH
 
     kinds = _kinds(settings.tiers, costs)
-    names = {(k["tier"], k["drive"]): k for k in kinds}
-    sold = {"orders": 0, "revenue": 0, "left": 0, "with_key": 0, "with_drive": 0, "refunded": 0, "disputed": 0,
+    names = {(k["tier"], k["drive"], bool(k.get("upgrade"))): k for k in kinds}
+    sold = {"orders": 0, "revenue": 0, "left": 0, "with_key": 0, "with_drive": 0, "refunded": 0, "disputed": 0, "upgrades": 0, "upgrades_back": 0,
             "test_orders": 0, "cost_unknown": 0}
     live = [o for o in raw["orders"] if o.get("live") is True and o.get("ref") != OWN]
     to_ship = []
     for o in raw["orders"]:
         if o.get("live") is True and o.get("ref") == OWN and o.get("status") == "fulfilled":
-            own["orders"] += 1
+            own["orders"] += not o.get("upgrade")
             if o.get("drive") and o.get("ship_status", "to_set_up") == "to_set_up":   # paid for, so it still has to go out
                 to_ship.append(o.get("paid_at") or o.get("created_at", 0))
     for o in raw["orders"]:
@@ -215,7 +220,8 @@ def summarize(raw, settings, costs, days, now):
             sold["test_orders"] += 1
     for o in live:
         made, paid_at = day_of(o.get("created_at", 0)), o.get("paid_at") or o.get("created_at", 0)
-        if made in series:
+        more = bool(o.get("upgrade"))   # the same customer paying the difference: money, but not another order
+        if made in series and not more:
             series[made]["checkouts"] += 1
         status, drive = o.get("status"), o.get("drive")
         if status == "fulfilled" and drive and o.get("ship_status", "to_set_up") == "to_set_up":
@@ -225,27 +231,27 @@ def summarize(raw, settings, costs, days, now):
         tax = int(o.get("tax") or 0)
         paid = int(o["amount_paid"]) - tax if o.get("amount_paid") is not None else int(o.get("amount") or 0)
         if status != "fulfilled":      # the price went back; Stripe keeps its fee, and a sent parcel was paid for
-            sold["refunded" if status == "refunded" else "disputed"] += 1
+            sold["upgrades_back" if more else "refunded" if status == "refunded" else "disputed"] += 1
             sold["left"] -= (paid + tax) * costs["stripe_share"] + costs["stripe_fixed_cents"]
             if drive and o.get("ship_status") == "shipped":
                 sold["left"] -= costs["shipping_cents"] + costs["packaging_cents"] + costs["setup_cents"]
             continue
-        sold["orders"] += 1
+        sold["upgrades" if more else "orders"] += 1
         sold["revenue"] += paid
-        sold["with_key"] += bool(o.get("tier"))
+        sold["with_key"] += bool(o.get("tier")) and not more
         sold["with_drive"] += bool(drive)
         day = day_of(paid_at)
-        if day in series:
+        if day in series and not more:
             series[day]["orders"] += 1
         row = ref_row(o.get("ref"))
-        row["orders"] += 1
+        row["orders"] += not more
         row["revenue"] += paid
         if drive and drive not in costs["drive_cost_cents"]:
             sold["cost_unknown"] += 1   # a drive with no cost in costs.json: better said than guessed
             continue
         left = left_after_costs(costs, paid, drive, tax)
         sold["left"] += left
-        kind = names.get((o.get("tier"), drive))
+        kind = names.get((o.get("tier"), drive, more))
         if kind:
             kind["sold"] += 1
             kind["revenue"] += paid

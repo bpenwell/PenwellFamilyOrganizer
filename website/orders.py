@@ -115,7 +115,7 @@ def waiting(order):
 
 
 def order_line(o):
-    what = " + ".join(x for x in (o.get("drive"), o.get("tier")) if x)
+    what = f"{o['upgrade']} to {o['tier']}" if o.get("upgrade") else " + ".join(x for x in (o.get("drive"), o.get("tier")) if x)
     cents = o.get("amount_paid") if o.get("amount_paid") is not None else o.get("amount") or 0
     status = o.get("status", "?") + (f", drive {o['ship_status']}" if o.get("ship_status") else "")
     missing = f"  EMAIL NOT SENT: {', '.join(o['emails_left'])}" if o.get("emails_left") else ""
@@ -234,14 +234,17 @@ def resend(app, what):
         return
     order = get_order(app, what)
     user = app.store.get_user(order["email"]) or {}
-    works = any(lic.get("order") == order["id"] and not lic.get("revoked") for lic in user.get("licences", []))
+    works = any(order["id"] in (lic.get("order"), *lic.get("upgrades", [])) and not lic.get("revoked") for lic in user.get("licences", []))
     if order.get("ship_status") == "shipped" and not works:
         raise Stop("That drive has left already: `shipped` with the same tracking number emails it again.")
-    names = (["drive"] if waiting(order) else []) + (["key"] if works else [])
-    if not names:
+    names = (["drive"] if waiting(order) else []) + (["upgraded" if order.get("upgrade") else "key"] if works and not order.get("unused") else [])
+    if not names and not order.get("emails_left"):
         raise Stop("The key from that order was taken back, so there is nothing to send.")
     left = sorted({*names, *(order.get("emails_left") or [])})
     say = {"drive": f"send {order['email']} the drive confirmation again", "key": f"send {order['email']} the key again",
+           "upgraded": f"tell {order['email']} again that their key is a Family key now",
+           "upgrade_unused": f"tell {order['email']} that this payment is going back (that email never went out)",
+           "refund_due": "tell whoever handles orders to refund this payment (that email never went out)",
            "ship": "tell whoever ships drives about this order (that email never went out)"}
     if ask([say[n] for n in left]):
         order["emails_left"] = left
@@ -293,6 +296,8 @@ def change_email(app, old, new):
             lic["revoked"] = True
         for lic in live:   # same plan, same order, new address inside the key
             app._issue(moved, app._tier(lic["tier"]), lic["role"], by=lic.get("by", ""), order=lic.get("order", ""))
+            old_one = next(x for x in moved["licences"] if x["id"] == lic["id"])   # a refund must find the new one
+            moved["licences"][-1].update({k: old_one.pop(k) for k in ("was", "upgrades") if k in old_one})
     drives = [o for o in orders if waiting(o) and not o.get("tier")]   # a drive with a key: the key's email says it all
     members = (user or {}).get("members", [])
     steps = ([f"make {len(live)} new key(s) for {new} and stop the old ones"] if live else []) \

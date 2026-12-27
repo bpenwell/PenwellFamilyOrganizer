@@ -59,6 +59,14 @@ Run `python website/orders.py resend <email>`. If `find` shows a bounce-looking 
 > the 2 computers with the days they were used; press **Replace** next to the one you no longer need. If family members need their
 > own, the Family plan has a key for each of them.
 
+### "Can I move from Personal to Family?"
+
+> Yes, and you only pay the difference. Open your keys page at handdowndrive.com/account and press **Move to Family**. Your own key keeps working,
+> and you can send 4 more keys right away.
+
+It can be refunded on its own within 30 days: they are back on Personal, and the family keys stop. Refunding the first payment stops their key, so
+refund the second one too. An email called "REFUND NEEDED" says which payment that is.
+
 A key can move 3 times a year. For a good reason, `python website/orders.py reset-computers <key id>` starts its count again (`find <email>`
 shows the key id). Looking at a drive never counts, only changing something, and nothing locks while a computer is offline.
 

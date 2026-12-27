@@ -291,3 +291,26 @@ def test_the_mac_files_come_from_the_newest_release_that_has_them(shop):
     page.goto(url + "/download")
     page.wait_for_selector('[data-file=mac_intel][href*="/v2/"]')
     assert [a.get_attribute("href").split("/")[-2] for a in page.locator("[data-file]:visible").all()] == ["v2", "v2"]
+
+
+def test_a_personal_key_moves_to_family_on_the_keys_page(shop):
+    """A relative asks for a key that Personal can't give: the offer is right there, and afterwards the request can be approved."""
+    app, page, url = shop
+    page.goto(url)
+    pay_page(page, '#tiers [data-tier="personal"]')
+    page.click("#mc-pay")
+    page.wait_for_url("**/thanks*")
+    page.evaluate("""fetch('/api/unlock/ask', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({email: 'ann@example.com', mine: 'kid@example.com'})}).then((r) => r.json())""")
+    page.goto(f"{url}/account#link={app._link(app.store.get_user('ann@example.com'))}")
+    page.wait_for_selector("#up-go")
+    assert page.is_disabled("#as-yes") and page.inner_text("#up-go") == "Move to Family for $30"
+    page.click("#up-go")
+    page.wait_for_url("**/mock-checkout.html*")
+    page.click("#mc-pay")
+    page.wait_for_selector("text=Your key is a Family key now")
+    page.click("text=Your keys page")
+    page.wait_for_selector("#as-yes:enabled")
+    assert not page.is_visible("#ac-upgrade")
+    page.click("#as-yes")
+    page.wait_for_selector("#ac-members:has-text('kid@example.com')")

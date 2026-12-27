@@ -405,7 +405,7 @@ def test_drives_waiting_and_ads(app):
     assert d["to_ship"] == {"count": 1, "promise": 5, "oldest": 10}
     assert d["ads"] == 1250 and d["sales"]["with_drive"] == 3 and d["sales"]["cost_unknown"] == 1
     kinds = {k["name"]: k for k in d["kinds"]}
-    assert len(kinds) == 4 and kinds["2 TB drive + Family key"]["price"] == 23900
+    assert len(kinds) == 5 and kinds["2 TB drive + Family key"]["price"] == 23900
     assert kinds["2 TB drive + Personal key"]["sold"] == 1 and kinds["2 TB drive + Personal key"]["left"] == 4744
 
 

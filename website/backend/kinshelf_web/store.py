@@ -25,7 +25,7 @@ from pathlib import Path
 
 
 # all the numbers page may read of an order or a sign-up: no email, name, address or key
-ORDER_FACTS = ("status", "tier", "drive", "amount", "amount_paid", "tax", "created_at", "paid_at", "ship_status", "ref", "live")
+ORDER_FACTS = ("status", "tier", "drive", "amount", "amount_paid", "tax", "created_at", "paid_at", "ship_status", "ref", "live", "upgrade")
 WAITLIST_FACTS = ("platform", "joined_at", "wants", "ref")
 
 

@@ -134,7 +134,7 @@ function drawSlice(d) {
     tile("Visits", num(t.visit), hint("Someone who comes back counts again")),
     tile("Visits that joined the waitlist", `${num(t.waitlist)} of ${num(t.visit)}`, hint(rate(t.waitlist, t.visit, d.few))),
     tile("Visits that ordered", `${num(s.orders)} of ${num(t.visit)}`, hint(rate(s.orders, t.visit, d.few))),
-    tile("Money in", usd(s.revenue), hint(`${plural(s.orders, "order")}, without sales tax`))));
+    tile("Money in", usd(s.revenue), hint(`${plural(s.orders, "order")}${s.upgrades ? ` and ${plural(s.upgrades, "move")} to Family` : ""}, without sales tax`))));
   out.push(el("section", { class: "box wide" }, el("h2", {}, "From visit to order"),
     el("p", { class: "sub" }, `People whose browser asks not to be tracked aren't counted as visits, so the shares can look a little high. Your own visits are left out, see the end of this page. Shares show from ${d.few} visits.`),
     bars(steps.map(([name, value]) => ({ name, value, label: num(value), tip: name === "Visits" ? num(value) : `${num(value)} · ${share(value)}` })), { max: Math.max(...steps.map((x) => x[1])), what: "Steps from visit to order" }),
@@ -179,7 +179,7 @@ function drawSlice(d) {
   out.push(el("div", { class: "row two" },
     box("The app out there", "Two rough counts. Neither says who.", table(["What", "#Count"], [["Download pressed on the site", num(t.download)], ["Weekly check-ins from computers with a key", num(t.app)], ["Downloads from GitHub, all time", el("span", { id: "gh" }, "…")]]),
       hint("GitHub's count also includes updates and our own tests.")),
-    box("Orders", "Real ones only, in these days.", table(["What", "#Count"], [["With a key", num(s.with_key)], ["With a drive", num(s.with_drive)], ["Refunded in full", num(s.refunded)], ["Disputes lost", num(s.disputed)]]), hint("Part refunds made in Stripe don't show here."))));
+    box("Orders", "Real ones only, in these days.", table(["What", "#Count"], [["With a key", num(s.with_key)], ["With a drive", num(s.with_drive)], ["Moved from Personal to Family (same customer)", num(s.upgrades)], ["Moves to Family paid back", num(s.upgrades_back)], ["Refunded in full", num(s.refunded)], ["Disputes lost", num(s.disputed)]]), hint("Part refunds made in Stripe don't show here."))));
   out.push(yours(d));
   $("#slice").replaceChildren(...out);
   github(d.download_url);
