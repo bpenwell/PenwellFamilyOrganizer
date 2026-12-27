@@ -309,7 +309,7 @@ def test_a_personal_key_moves_to_family_on_the_keys_page(shop):
     page.wait_for_url("**/mock-checkout.html*")
     page.click("#mc-pay")
     page.wait_for_selector("text=Your key is a Family key now")
-    page.click("text=Your keys page")
+    page.click("#th-keys a.btn")
     page.wait_for_selector("#as-yes:enabled")
     assert not page.is_visible("#ac-upgrade")
     page.click("#as-yes")
