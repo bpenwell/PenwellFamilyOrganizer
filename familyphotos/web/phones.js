@@ -587,7 +587,14 @@ function phWifiResult(w) {
   const halted = fresh.some((p) => p.phase === 'stopped' && phApp(p) === 'Immich');
   const left = (p) => Math.max(0, p.total - p.have - p.skipped - p.sent - p.failed);
   const unsent = now.reduce((n, p) => n + (p.phase === 'sending' ? left(p) : p.unsent || 0), 0);
-  return { added, already, removed, failed, missed: failed, skipped: since(now, 'skipped'), errors: failed ? [...bad.values()].slice(-failed) : [], error_id: null, unsent,
+  // each phone's own share, once they have names or there are more of them
+  const by = new Map();
+  for (const p of now) if (phApp(p) === 'Immich') by.set(p.device, (by.get(p.device) || 0) + Math.max(0, p.sent - before(p.session, 'sent')));
+  const from = [...by].filter(([, n]) => n > 0);
+  const named = from.filter(([d]) => (phOf(w, d) || {}).named);
+  return { fromWhom: from.length > 1 ? from.map(([d, n]) => `${n.toLocaleString()} from ${d}`).join(' · ') : named.length ? `From ${named[0][0]}` : '',
+    why: fresh.map((p) => phWhy(p.device, w)).find(Boolean) || null,
+    added, already, removed, failed, missed: failed, skipped: since(now, 'skipped'), errors: failed ? [...bad.values()].slice(-failed) : [], error_id: null, unsent,
     cut: broke, halted, ok: !broke && !unsent && !cut.some((p) => p.phase !== 'sending' || left(p)), query: phQuery(w),
     adding: w.adding || (w.on && (w.scanning || w.added > w.in_library)), w, open: w.on && !w.closing, app: phApp(fresh.find((p) => !page(p)) || { session: '' }),
     batches: fresh.map((p) => p.sent - before(p.session, 'sent')).filter((n) => n > 0),
@@ -603,7 +610,7 @@ function phHasResult(w) {
 // Draws the finish screen in `host`. Asked again with the same result (the page looks every 1.5 s) it only lets the
 // buttons work once the photos are in the library, so a focused button stays focused and nothing is read out twice.
 function phFinale(host, box, r) {
-  const sig = JSON.stringify([r.added, r.docs, r.already, r.removed, r.failed, r.skipped, r.unsent, r.ok, r.cut, r.halted, r.query]);
+  const sig = JSON.stringify([r.added, r.docs, r.already, r.removed, r.failed, r.skipped, r.unsent, r.ok, r.cut, r.halted, r.query, r.fromWhom, r.why && r.why.title]);
   let el = host.querySelector(':scope > .ph-finale');
   const fresh = !el || el.phSig !== sig;
   if (fresh) {
@@ -654,7 +661,7 @@ function phDone(r, box) {
   const title = told ? `${r.ok ? '' : 'Stopped: '}${phTally(r.added, r.already, r.missed, { docs: r.docs })}`
     : !r.ok ? 'Stopped before anything was saved' : r.failed ? 'Nothing was saved' : r.removed ? 'Nothing new was saved' : 'Nothing was imported';
   const many = (r.batches || []).length;
-  const line = [r.app === 'LocalSend' && many > 1 ? `${r.batches[0].toLocaleString()} in the last batch` : '',
+  const line = [r.fromWhom || '', r.app === 'LocalSend' && many > 1 ? `${r.batches[0].toLocaleString()} in the last batch` : '',
     r.unsent ? `${r.unsent.toLocaleString()} not ${r.card ? 'copied' : 'sent'} yet` : '',
     r.skipped ? `${plural(r.skipped, 'file')} ${r.skipped === 1 ? 'wasn\'t a photo or video' : 'weren\'t photos or videos'}` : ''].filter(Boolean).join(' · ');
   const pics = r.added && ((r.paths || []).length || (r.pics || []).length);
@@ -667,8 +674,8 @@ function phDone(r, box) {
     line ? h('p', { class: 'muted ph-done-line' }, line) : null,
     r.removed ? h('p', { class: 'ph-left-out' }, phLeftOut(r.removed, r.card ? r.from || 'the card' : 'your phone')) : null,
     // the next batch comes first: with thousands of photos on the phone, someone is waiting to send it
-    r.open && r.app ? h('div', { class: 'ph-next' }, h('b', {}, r.app === 'Immich' ? (r.cut ? PH_GO_ON : 'Not everything here yet?') : ok ? 'Ready for the next batch' : 'Ready for the rest'),
-      r.app === 'Immich' ? h('p', {}, r.cut ? 'It stopped partway, and carries on by itself once Immich is on the screen again.' : `${PH_GO_ON}. To send others, choose more albums there.`, phStuck())
+    r.open && r.app ? h('div', { class: 'ph-next' }, h('b', {}, r.why ? r.why.title : r.app === 'Immich' ? (r.cut ? PH_GO_ON : 'Not everything here yet?') : ok ? 'Ready for the next batch' : 'Ready for the rest'),
+      r.why ? h('p', {}, r.why.text, infoTip(r.why.tip, 'How can you tell?')) : r.app === 'Immich' ? h('p', {}, r.cut ? 'It stopped partway, and carries on by itself once Immich is on the screen again.' : `${PH_GO_ON}. To send others, choose more albums there.`, phStuck())
       : h('p', {}, 'In LocalSend, pick ', ok ? 'more photos' : 'them again', ' and tap ', h('b', {}, 'Hand-Down Drive'), '.',
         infoTip('LocalSend takes up to 999 at a time. You don\'t have to wait between batches, and photos you sent before are skipped.'))) : null,
     h('div', { class: 'ph-adding', hidden: true }, r.w ? null : [h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Getting them ready to look at…']),
@@ -839,8 +846,10 @@ function phWifiPhone(p, w, qrSrc, more = {}) {
     if (p.open) {  // Immich doesn't say how many are coming: what has come in so far, from one phone counted since the last finish screen
       const still = p.stale || p.cut;
       const n = more.came ? more.came.added + more.came.already + more.came.failed : p.sent;
-      return card('ph-phone-big' + (still ? ' stale' : ''), h('div', { class: 'ph-line' }, still ? PH_GO_ON : `${plural(n, 'photo')} from ${who} so far`), phBar(still ? 0 : null, still),
-        still ? h('div', { class: 'small muted ph-numbers' }, `${who} stopped sending after ${plural(n, 'photo')}. It carries on by itself once Immich is on the screen again.`, phStuck())
+      const why = still ? phWhy(p.device, w) : null;
+      return card('ph-phone-big' + (still ? ' stale' : ''), h('div', { class: 'ph-line' }, why ? why.title : still ? PH_GO_ON : `${plural(n, 'photo')} from ${who} so far`), phBar(still ? 0 : null, still),
+        why ? h('div', { class: 'ph-why' }, why.text, infoTip(why.tip, 'How can you tell?'), h('div', { class: 'small muted ph-numbers' }, `${plural(n, 'photo')} saved so far. It carries on by itself.`))
+          : still ? h('div', { class: 'small muted ph-numbers' }, `${who} stopped sending after ${plural(n, 'photo')}. It carries on by itself once Immich is on the screen again.`, phStuck())
           : phFacts(more.came ? phOutcome(more.came) : '', more.behind));
     }
     const all = checking && p.batch_done + checking >= p.batch_total;
@@ -885,7 +894,7 @@ function phWifiHelp(w, onCheck, onAddress) {
   const item = (title, ...kids) => h('li', {}, h('b', {}, `${title}: `), ...kids);
   return [
     h('ul', {},
-      item('Same Wi-Fi', 'on the phone, open Settings › Wi-Fi and join ', name ? h('b', {}, name) : wired ? 'the Wi-Fi from the router this computer is plugged into' : 'the one this computer is on', '.'),
+      item('Same Wi-Fi', 'on the phone, open Settings › Wi-Fi and join ', name ? h('b', {}, name) : wired ? 'the Wi-Fi from the router this computer is plugged into' : 'the one this computer is on', '. If you see 5G or LTE at the top of the phone\'s screen, it\'s on mobile data and can\'t reach this computer.'),
       w.network && w.network.public ? h('li', { class: 'ph-public' }, h('b', {}, 'Windows has this network set to Public: '), 'that usually keeps phones out. At home, open Settings › Network & internet › ',
         wired ? 'Ethernet' : 'Wi-Fi › this network\'s properties', ' and pick Private network.') : null,
       item('iPhone', `open Settings › Privacy & Security › Local Network and turn on ${app}.`),
@@ -944,7 +953,7 @@ function phHow(ui, w, done) {
   const list = im ? [
     ['Put the phone on the same Wi-Fi as this computer', name ? [': ', h('b', { class: 'ph-ssid' }, `📶 ${name}`)] : '.',
       wired ? infoTip('This computer is on a network cable, so use the Wi-Fi from the same router.', 'Which Wi-Fi?') : null],
-    ['Get ', b('Immich'), ' from the App Store or Google Play and open it. Type in the address, email and password shown here. ', h('span', { class: 'muted' }, 'It\'s a free phone app made by other people.'),
+    im.phones && im.phones.length ? ['Open ', b('Immich'), ' on a phone that\'s signed in. For any other phone, press ', b('Add another phone'), '.'] : ['Get ', b('Immich'), ' from the App Store or Google Play and open it. Type in the address, email and password shown here. ', h('span', { class: 'muted' }, 'It\'s a free phone app made by other people.'),
       infoTip('Immich sends your photos straight to this computer. There\'s no account to make, and nothing goes online.')],
     ['In Immich, tap the cloud at the top, choose your albums and turn on ', b('Enable Backup'), '.',
       infoTip('For everything on an iPhone, choose the album Recents. The first time, Immich sends every photo in the albums you choose. Ones already on your drive aren\'t saved twice. Live Photos keep their moving part.')],
@@ -956,18 +965,18 @@ function phHow(ui, w, done) {
     app ? ['In LocalSend, tap ', b('Send'), ' › ', b('Media'), ' and pick your photos. Then tap ', b('Hand-Down Drive'), ' under Nearby devices.']
       : ['On that page, pick your photos. Keep it open until it says Done.'],
   ];
-  const key = JSON.stringify([name, wired, !app, done, !!im]);
+  const key = JSON.stringify([name, wired, !app, done, !!im, !!(im && im.phones && im.phones.length)]);
   if (ui.how.dataset.key === key) return;  // left alone otherwise: an open info bubble stays open
   ui.how.dataset.key = key;
   phUpdate(ui.how, h('ol', { class: 'ph-how' }, list.map((kids, i) =>
     h('li', { class: i < done ? 'done' : i === done && done ? 'now' : '' }, h('span', { class: 'ph-flow-dot', 'aria-hidden': 'true' }, i < done ? '✓' : String(i + 1)),
       h('div', {}, i < done ? h('span', { class: 'ph-say' }, 'Done: ') : null, kids)))));
 }
-// Immich instead of the code: what to type into it. An address, because Immich can't read our code.
+// Immich instead of the code: what to type into it, or the phones that are signed in already (phonelist.js)
 function phImmichBox(ui) {
-  const row = (label, k) => [h('div', { class: 'small muted' }, label), ui[k] = h('code', { class: 'ph-type' }, '\u00a0')];
-  return ui.immich = h('div', { class: 'ph-type-box', hidden: true }, h('b', { class: 'ph-type-head' }, 'Type these into Immich'), row('Server Endpoint URL', 'imUrl'), row('Email', 'imEmail'), row('Password', 'imPassword'),
-    h('div', { class: 'small muted' }, 'The password is new for every import. A phone that signed in before stays signed in.'));
+  ui.signIn = phSignIn();
+  ui.phones = h('div', { hidden: true });
+  return ui.immich = h('div', { class: 'ph-type-box', hidden: true }, ui.signIn.el, ui.phones);
 }
 // Whole albums (Immich) or photos you pick (LocalSend): which one the page explains. Both can send all the while.
 function phWhichApp(ui, w) {
@@ -984,7 +993,10 @@ function phWhichApp(ui, w) {
   ui.careful.hidden = ui.open.hidden = !im;
   ui.help.querySelector('summary').textContent = im ? 'Immich can\'t find this computer?' : 'Hand-Down Drive isn\'t in the list?';
   const x = w.immich || {};
-  for (const [el, v] of [[ui.imUrl, x.url], [ui.imEmail, x.email], [ui.imPassword, x.password]]) if (v && el.textContent !== v) el.textContent = v;
+  const some = !!(x.phones && x.phones.length);
+  ui.signIn.el.hidden = some;
+  ui.phones.hidden = !some;
+  if (some) phPhoneList(ui.phones, w, (now) => phWhichApp(ui, now)); else ui.signIn.draw(x);
 }
 const phWaiting = (what = 'phone') => h('div', { class: 'ph-none' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), h('span', {}, `Watching for your ${what}…`));
 
@@ -1118,7 +1130,8 @@ async function phWifi(ui, body, box, info) {
   };
   put(ui.banners, trouble, netBox, askBox);
   put(ui.under, hint, recv, finishRow, found);
-  add(el, flow, foot, prints);
+  const phonesFoot = h('section', { class: 'ph-card ph-phones-foot', hidden: true });  // during an import: who is signed in, and a way in for one more
+  add(el, flow, foot, prints, phonesFoot);
 
   ui.choose = async (app, button) => {
     button.disabled = true;
@@ -1137,21 +1150,24 @@ async function phWifi(ui, body, box, info) {
     if (PH.met.url !== w.url || PH.met.im !== im) PH.met = { url: w.url, im, page: false, app: false };
     PH.met.app = PH.met.app || near;
     PH.met.page = PH.met.page || (!im && w.phone_seen);
+    PH.met.page = PH.met.page || (im && !!w.immich && w.immich.reached);  // it opened the page with its sign-in
     const met = PH.met.app ? 2 : PH.met.page ? 1 : 0;
     ui.qr.classList.toggle('met', met > 0);
     phHow(ui, w, met);
     if (w.firewall_hint && !met && !helpShown) { helpShown = true; ui.help.open = true; }
     else if (met && helpShown && ui.help.open && !ui.help.dataset.met) ui.help.open = false;  // it opened by itself, and isn't needed now
     if (met) ui.help.dataset.met = '1';
-    const who = (w.devices || []).join(', ') || 'Your phone';
+    const here = im && w.immich ? w.immich.phones.filter((p) => ['here', 'sending'].includes(p.state)).map((p) => p.name) : w.devices || [];
+    const who = here.join(' and ') || 'Your phone';
     const pulse = () => h('span', { class: 'ph-pulse', 'aria-hidden': 'true' });
     phUpdate(ui.status, w.active.length
       ? h('div', { class: 'ph-active-list small muted' }, w.active.slice(0, 4).map((a) => h('div', { class: 'ph-active' }, pulse(), a.saving ? `Checking ${a.name}` : `Receiving ${a.name} · ${Math.round((a.done / Math.max(1, a.size)) * 100)}%`)))
       : met ? h('div', { class: 'ph-connected' }, h('span', { class: 'ph-wave', 'aria-hidden': 'true' }, '👋'),
-        h('span', {}, h('b', {}, `${who} is here!`), im ? ' Choose your albums in Immich and turn on Enable Backup.' : !w.localsend ? ' Pick your photos on it.' : met > 1 ? ' Pick your photos in LocalSend.' : ' Open LocalSend on it next.'))
+        h('span', {}, h('b', {}, `${who} ${here.length > 1 ? 'are' : 'is'} here!`), im && met < 2 ? ' Now sign in to Immich on it.' : im ? ' Choose your albums in Immich and turn on Enable Backup.' : !w.localsend ? ' Pick your photos on it.' : met > 1 ? ' Pick your photos in LocalSend.' : ' Open LocalSend on it next.'))
         : phWaiting(),
       w.scanning ? h('div', { class: 'ph-adding small' }, pulse(), 'Adding what came in to your library…') : null);
-    put(hint, !w.private ? h('div', { class: 'ph-warn small' }, 'This computer\'s address doesn\'t look like a home network. This works on home Wi-Fi, not on public or office networks.') : null);
+    put(hint, w.firewall_hint && !met && im ? h('div', { class: 'ph-warn small ph-no-phone' }, h('b', {}, 'No phone has reached this computer yet.'), ' If you see 5G or LTE at the top of the phone\'s screen, it\'s on mobile data. Connect it to the same Wi-Fi as this computer.') : null,
+      !w.private ? h('div', { class: 'ph-warn small' }, 'This computer\'s address doesn\'t look like a home network. This works on home Wi-Fi, not on public or office networks.') : null);
     const news = phNews(w);  // after Import more the page starts fresh
     const came = phWifiResult(w);
     put(recv, news && ((w.received || []).length || w.added || w.dupes) ? [
@@ -1199,6 +1215,8 @@ async function phWifi(ui, body, box, info) {
     const sending = going.filter((p) => p.phase === 'sending');
     prints.phShow(w, sending.length > 0, sending.reduce((n, p) => n + p.batch_total, 0));
     ui.setup.hidden = focus || asking;
+    phonesFoot.hidden = !focus || !(w.immich && w.immich.phones.length);
+    if (!phonesFoot.hidden) phPhoneList(phonesFoot, w, draw);
     ui.steps.hidden = over;  // the finish screen has them, all ticked
     foot.hidden = !focus || over;
     cancel.hidden = !going.length;  // once everything has arrived there's nothing left to cancel
@@ -1209,7 +1227,7 @@ async function phWifi(ui, body, box, info) {
     setText(keepWords, `${apps.length ? `Keep ${apps.join(' and ')} open and stay` : 'Keep the phone and this computer'} on this Wi-Fi until it's done.${apps.includes('Immich') ? ' Immich shows how many are left.' : ''}`);
     const im = String(apps.includes('Immich'));
     if ((keepTip.dataset.immich || 'false') !== im) { keepTip.dataset.immich = im; put(keepTip, im === 'true' ? phKeepOpen(` ${PH_MEANWHILE}`) : phMeanwhile()); }  // left alone otherwise: an open info bubble stays open
-    const tell = going.map((p) => { const who = p.device || 'The phone'; return (p.stale || p.cut) && p.open ? PH_GO_ON : p.stale ? `${who} went quiet` : { sending: `Receiving photos from ${who}`, held: `${who} is waiting for an answer`, stopped: `${who} stopped`, picker_failed: `${who} couldn't hand over the photos` }[p.phase]; }).filter(Boolean).join('. ');
+    const tell = going.map((p) => { const who = p.device || 'The phone'; return (p.stale || p.cut) && p.open ? (phWhy(p.device, w) || { title: PH_GO_ON }).title : p.stale ? `${who} went quiet` : { sending: `Receiving photos from ${who}`, held: `${who} is waiting for an answer`, stopped: `${who} stopped`, picker_failed: `${who} couldn't hand over the photos` }[p.phase]; }).filter(Boolean).join('. ');
     if (aloud.textContent !== tell) aloud.textContent = tell;
     if (over) { phFinale(flow, box, phWifiResult(w)); return true; }
     if (!focus) {

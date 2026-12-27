@@ -6,9 +6,9 @@ this file answers the handful of questions the phone app asks (written from its 
 The first choice on the import page: on while an import is on, and off again when it ends. Written against the phone app
 4.0.1. An update of that app can ask for something new and stop working here; LocalSend stays beside it for that.
 
-* **Signing in**: the import page shows an address and a password. The password is made anew each time and after
-  `WRONG_MOST` wrong ones. The phone gets a long random key for it, of which this computer keeps only a fingerprint, so
-  a phone stays signed in. Without it only the address check and the version are answered.
+* **Signing in**: every phone has a sign-in of its own (phonelogins.py). The import page shows an address and a password; the password says which
+  phone it is, works for one phone, and is made anew after `WRONG_MOST` wrong ones. The phone gets a long random key for it, of which this
+  computer keeps only a fingerprint, so a phone stays signed in. Without it only the address check and the version are answered.
 * **What is already here** (`sync/stream`): the app compares SHA-1 fingerprints and sends only what isn't on our list. The
   list (`Seen`) is in the app data folder of this computer, never on the drive, and holds no names or folders. A photo gets on it only
   after it was read back from the drive. We never say that one was deleted: on Android the app can be set to delete it from the phone too.
@@ -38,14 +38,12 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import unquote, urlparse
 
-from . import importclock, livephotos, metadata, paths, platforms
+from . import importclock, livephotos, metadata, paths, phonelogins, platforms
 
 HTTP_PORT = 53319
-EMAIL = "me@home"         # the app wants one; any will do
 VERSION = (4, 0, 1)       # the Immich we answer like: the app asks for nothing newer than this knows
 MAX_JSON = 1_000_000
 MAX_FIELD = 200_000
-LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"  # none that look alike
 
 
 def _utc(value=None) -> str:
@@ -86,6 +84,7 @@ class Seen:
                             " sha1 TEXT NOT NULL, id TEXT NOT NULL, kind TEXT, taken TEXT, at TEXT, UNIQUE(lib, sha1))")
             self.db.execute("INSERT OR IGNORE INTO meta VALUES ('user', ?)", (str(uuid.uuid4()),))
         self.user = self.db.execute("SELECT v FROM meta WHERE k='user'").fetchone()[0]
+        self.logins = phonelogins.Logins(self.db, self.lock, self.user)
 
     def close(self) -> None:
         with self.lock:
@@ -95,20 +94,28 @@ class Seen:
     def _print(token: str) -> str:
         return hashlib.sha256(token.encode()).hexdigest()
 
-    def sign_in(self, device: str) -> str:
+    def sign_in(self, device: str, login: str) -> str:
         token = secrets.token_urlsafe(32)
         with self.lock, self.db:
             self.db.execute("INSERT INTO phones VALUES (?,?,'{}',?)", (self._print(token), device, _utc()))
+        self.logins.join(self._print(token), login)
         return token
 
     def phone(self, token: str) -> dict | None:
         with self.lock:
             r = self.db.execute("SELECT key, device, acks FROM phones WHERE key=?", (self._print(token),)).fetchone() if token else None
-        return {"key": r[0], "device": r[1], "acks": json.loads(r[2])} if r else None
+        if not r:
+            return None
+        who = self.logins.of(r[0])
+        if who is None:  # signed in before every phone had its own
+            self.logins.adopt(r[0], r[1])
+            who = self.logins.of(r[0])
+        return {"key": r[0], "acks": json.loads(r[2]), **who} if who else None
 
     def sign_out(self, key: str) -> None:
         with self.lock, self.db:
             self.db.execute("DELETE FROM phones WHERE key=?", (key,))
+            self.db.execute("DELETE FROM signed WHERE key=?", (key,))
 
     def save_acks(self, key: str, change) -> None:
         with self.lock, self.db:
@@ -215,6 +222,10 @@ class Immich:
     SLOW = 20.0         # the app hangs up after a minute without a sign of life; a long video takes longer to read back
     BEAT = 10.0
     SILENT = 120
+    # A photo that is only in iCloud: the app waits five minutes for it, gives up and takes the next, so a few photos come every five
+    # minutes (seen on a real import: three at 12:06, 12:11, 12:16 ...)
+    ICLOUD = (285, 320)
+    ICLOUD_FEW = 6
 
     def __init__(self, rx, port: int = HTTP_PORT):
         from . import phones
@@ -223,7 +234,12 @@ class Immich:
         self.seen = Seen()
         info = rx.lib.info
         self.lib_id = hashlib.sha256(f"{info.get('id')}|{info.get('volume_id')}".encode()).hexdigest()[:16]
-        self.password = self._new_password()
+        self.codes: dict[str, dict] = {}   # password -> the phone it is for ("" for one that is new here), until that phone has used it
+        self.name = ""                     # what the next new phone will be called, if somebody said
+        self.password = self._code("")
+        self.reached = 0.0                 # a phone opened the page with its sign-in: it is on this Wi-Fi
+        self.pace: dict[str, dict] = {}    # phone -> how its photos come in (`ICLOUD`)
+        self.told: set[str] = set()        # names this library knows already
         self.wrong = 0
         self.lock = threading.Lock()
         self.runs: dict[str, dict] = {}    # phone -> what it has sent since it last paused
@@ -231,6 +247,7 @@ class Immich:
         self.clips: dict[str, dict] = {}   # Live Photo clips waiting for their photo
         self.met = 0.0                     # a signed-in phone last asked something
         self.closed = threading.Event()
+        self.links = phonelogins.Links(self.closed)
         handler = type("ImmichHandler", (_Handler,), {"im": self})
         self.server = None
         for p in (port, 0):
@@ -244,14 +261,16 @@ class Immich:
             raise OSError("no port for Immich")
         self.port = self.server.server_address[1]
 
-    @staticmethod
-    def _new_password() -> str:
-        return "".join(secrets.choice(LETTERS) for _ in range(8))
+    def _code(self, login: str) -> str:
+        p = phonelogins.new_password()
+        self.codes[p] = {"login": login, "used": False}
+        return p
 
     # -- life
     def start(self) -> "Immich":
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
         threading.Thread(target=self._watch, daemon=True).start()
+        threading.Thread(target=self.links.run, daemon=True).start()
         return self
 
     def stop(self) -> None:
@@ -270,7 +289,8 @@ class Immich:
                 if r["busy"]:
                     if self._moving(device):  # else it goes quiet, and the page says to open Immich again
                         self._report(device, "sending")
-                elif time.time() - r["at"] > self.QUIET:
+                elif time.time() - r["at"] > (self.ICLOUD[1] + 10 if self.why(device) == "icloud" else self.QUIET):
+                    r["cut"] = r["cut"] or self.why(device) == "away"  # it left in between two photos: there may be more
                     self._report(device, "finished")
                     with self.lock:
                         if not r["busy"]:
@@ -282,24 +302,91 @@ class Immich:
         with rx.lock:
             return any(a["saving"] or t - a["at"] < 3 for a in rx.active.values() if a["device"] == device)
 
+    def why(self, device: str) -> str:
+        """Why this phone sends nothing now, if that can be told: `away` (not on this Wi-Fi any more) or `icloud`."""
+        login = (self.pace.get(device) or {}).get("login", "")
+        return "away" if self.links.away(login) else "icloud" if (self.pace.get(device) or {}).get("slow") else ""
+
     def status(self) -> dict:
-        return {"url": f"http://{self.rx.ip}:{self.port}", "email": EMAIL, "password": self.password,
-                "met": time.time() - self.met < 30}
+        with self.lock:
+            busy = {d for d, r in self.runs.items() if r["busy"]}
+            again = {c["login"]: p for p, c in self.codes.items() if c["login"] and not c["used"]}
+            password, name = self.password, self.name
+        out = []
+        for p in self.seen.logins.all():
+            ago = self.links.ago(p["id"])
+            state = ("out" if not p["signed"] else "sending" if p["name"] in busy and self._moving(p["name"]) else
+                     "away" if self.links.away(p["id"]) else "here" if ago < 30 else "quiet")
+            seen = p.pop("seen")
+            out.append({**p, "state": state, "why": self.why(p["name"]), "ago": None if seen is None else round(min(ago, max(0.0, time.time() - seen))),
+                        **({"email": phonelogins.email(p["name"]), "password": again[p["id"]]} if p["id"] in again else {})})
+        return {"url": f"http://{self.rx.ip}:{self.port}", "email": phonelogins.email(name), "password": password, "name": name,
+                "met": time.time() - self.met < 30, "reached": time.time() - self.reached < 600, "phones": out}
 
     # -- signing in
-    def sign_in(self, password: str, device: str) -> str | None:
+    def sign_in(self, password: str, device: str) -> tuple[str, dict] | None:
+        """The key for this phone and who it is; None when that isn't a password."""
         with self.lock:
             said = re.sub(r"[\s-]", "", password).lower()
-            if not hmac.compare_digest(said.encode(), self.password.encode()):
+            code = None
+            for p, c in self.codes.items():
+                code = c if hmac.compare_digest(said.encode(), p.encode()) else code
+            if code is None:
                 self.wrong += 1
                 if self.wrong >= self.WRONG_MOST:  # someone is guessing
-                    self.password, self.wrong = self._new_password(), 0
+                    waiting = {c["login"] for c in self.codes.values() if c["login"] and not c["used"]}
+                    self.codes, self.wrong = {}, 0
+                    self.password = self._code("")
+                    for login in waiting:
+                        self._code(login)
                 return None
             self.wrong = 0
-        return self.seen.sign_in(device)
+            if not code["login"]:  # a new phone, and the next one gets another password
+                code["login"] = self.seen.logins.add(self.name or device, bool(self.name))
+                self.name, self.password = "", self._code("")
+            code["used"] = True
+            token = self.seen.sign_in(device, code["login"])
+        return token, self.seen.phone(token)
 
-    def me(self) -> dict:
-        return {"id": self.seen.user, "email": EMAIL, "name": "Hand-Down Drive"}
+    def heard(self, phone: dict, ip: str) -> None:
+        """A signed-in phone asked something: it has its key, so its password is done with."""
+        self.met = time.time()
+        with self.lock:
+            mine = [p for p, c in self.codes.items() if c["used"] and c["login"] == phone["login"]]
+        if mine and self.seen.logins.only(phone["key"], phone["login"]):
+            with self.lock:
+                for p in mine:
+                    self.codes.pop(p, None)
+        if self.links.heard(phone["login"], ip) > 60:
+            self.seen.logins.saw(phone["login"])
+        self.pace.setdefault(phone["device"], {"at": 0.0, "n": 0, "slow": False})["login"] = phone["login"]
+        self.rx.hello(phone["device"])
+
+    def rename(self, login: str, name: str) -> None:
+        """`login` "" is the phone that hasn't signed in yet."""
+        name = phonelogins.label(name)
+        if not login:
+            with self.lock:
+                self.name = name
+        elif name:
+            old = self.seen.logins.rename(login, name)
+            if old and not any(p["device"] == old for p in list(self.rx.phones.values())):
+                self.rx.devices.discard(old)
+
+    def again(self, login: str) -> None:
+        """This phone signs in once more: another address, Immich installed anew, or a new phone for the same person."""
+        with self.lock:
+            if any(p["id"] == login for p in self.seen.logins.all()) and not any(c["login"] == login and not c["used"] for c in self.codes.values()):
+                self._code(login)
+
+    def remove(self, login: str) -> None:
+        with self.lock:
+            self.codes = {p: c for p, c in self.codes.items() if c["login"] != login}
+        self.links.phones.pop(login, None)
+        self.seen.logins.remove(login)
+
+    def me(self, phone: dict) -> dict:
+        return {"id": phone["user"], "email": phonelogins.email(phone["device"]), "name": phone["device"]}
 
     # -- what is here already
     def stream(self, phone: dict, types: list):
@@ -308,7 +395,7 @@ class Immich:
         if any(str(a).split("|")[1:2] != [self.lib_id] for a in acks.values()):
             yield {"type": "SyncResetV1", "data": {}, "ack": f"SyncResetV1|{self.lib_id}|0"}  # another drive is open now: start over
             return
-        me = self.me()
+        me = self.me(phone)
         user = {**me, "deletedAt": None, "hasProfileImage": False, "avatarColor": "primary", "profileChangedAt": "2026-01-01T00:00:00.000Z"}
         mine = {**user, "isAdmin": False, "oauthId": None, "pinCode": None, "quotaSizeInBytes": None, "quotaUsageInBytes": 0, "storageLabel": None}
         for ask, kind, data in (("AuthUsersV1", "AuthUserV1", {**mine, "oauthId": ""}), ("AuthUsersV2", "AuthUserV2", mine), ("UsersV1", "UserV1", user)):
@@ -355,17 +442,20 @@ class Immich:
         with self.lock:
             r = self.runs.setdefault(device, {"page": f"immich-{secrets.token_hex(6)}", "begun": 0, "done": 0, "failed": 0, "busy": 0, "batch": 0, "at": 0.0, "cut": False,
                                               "clock": importclock.Clock(10 ** 9, own=True)})  # (the app doesn't say how many more there are)
+            pace = self.pace.setdefault(device, {"at": 0.0, "n": 0, "slow": False, "login": ""})
+            if self.ICLOUD[0] < time.time() - pace["at"] < self.ICLOUD[1]:
+                pace.update(slow=pace["n"] <= self.ICLOUD_FEW, n=0, at=time.time())
             r["busy"] += 1
             r["cut"] = False
             r["at"] = time.time()
             return r
 
-    def take(self, body, boundary: bytes, size: int | None, device: str):
+    def take(self, body, boundary: bytes, size: int | None, phone: dict):
         """Read one file into the staging folder. Returns the work that is left (checking it, putting it in its folder) as a
         function that returns the answer or raises `_Reply`; `size` is that of the whole form, if the phone said."""
         from . import phones
 
-        rx = self.rx
+        rx, device = self.rx, phone["device"]
         if rx.closing or rx.stop_event.is_set():
             raise phones._Reply(503, {"error": "The import on the computer is closed."})
         if size and size > phones.MAX_UPLOAD:
@@ -410,6 +500,9 @@ class Immich:
                         old["begun"] -= 1
                     if failed:
                         self.bad[who] = run
+                    pace = self.pace[device]
+                    pace["at"], pace["n"] = time.time(), pace["n"] + 1
+                    pace["slow"] = pace["slow"] and pace["n"] <= self.ICLOUD_FEW
                 if counts:
                     run["begun"] += 1
                     run["failed" if failed else "done"] += 1
@@ -474,10 +567,14 @@ class Immich:
                 r = rx._save(token, entry, part, sums[0], created)
                 waiting = self.clips.pop(fields.get("livePhotoVideoId") or "", None)
                 failed = False
+                if r["outcome"] == "added" and phone["named"] and device not in self.told:
+                    self.told.add(device)
+                    phones.set_phone_name(rx.lib, f"wifi:{device}", device)  # (`filing.tag_phones`)
                 if r.get("removed"):  # don't say it's here: the app offers to clear the phone of what is
                     raise phones._Reply(400, {"error": "Left out: this photo was deleted from the drive or hidden there before."})
                 if waiting:
                     self._beside(waiting, r, created, device)
+                self.seen.logins.saw(phone["login"], int(r["outcome"] == "added"))
                 aid = self.seen.add(self.lib_id, sums[1], metadata.kind_for(name), _moment(created))
                 return (201 if r["outcome"] == "added" else 200), {"id": aid, "status": "created" if r["outcome"] == "added" else "duplicate"}
             finally:
@@ -673,13 +770,14 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(200, {"image": sorted(metadata.PHOTO_EXTS), "video": sorted(metadata.VIDEO_EXTS), "sidecar": []})
         if ask == "POST /auth/login":
             device = _device(self.headers.get("deviceModel") or "", self.headers.get("deviceType") or "")
-            token = im.sign_in(str(self._data().get("password") or ""), device)
-            if token is None:
+            signed = im.sign_in(str(self._data().get("password") or ""), device)
+            if signed is None:
                 time.sleep(0.5)
                 return self._no(401, "That isn't the password the computer shows")
+            token, phone = signed
             im.met = time.time()
-            im.rx.hello(device)
-            me = im.me()
+            im.rx.hello(phone["device"])
+            me = im.me(phone)
             return self._json(201, {"accessToken": token, "userId": me["id"], "userEmail": me["email"], "name": me["name"], "profileImagePath": "",
                                     "isAdmin": False, "isOnboarded": True, "shouldChangePassword": False},
                               {"immich_access_token": token, "immich_auth_type": "password", "immich_is_authenticated": "true"})
@@ -687,8 +785,7 @@ class _Handler(BaseHTTPRequestHandler):
         if phone is None:
             self.close_connection = True
             return self._no(401, "Sign in again with the password the computer shows")
-        im.met = time.time()
-        im.rx.hello(phone["device"])
+        im.heard(phone, self.client_address[0])
         if ask == "POST /assets":
             return self._upload(phone)
         data = self._data() if method != "GET" else {}
@@ -699,7 +796,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(200, {"authStatus": True})
         if ask == "GET /users/me":
             t = "2026-01-01T00:00:00.000Z"
-            return self._json(200, {**im.me(), "avatarColor": "primary", "clusterGroupId": im.seen.user, "createdAt": t, "updatedAt": t, "deletedAt": None,
+            return self._json(200, {**im.me(phone), "avatarColor": "primary", "clusterGroupId": phone["user"], "createdAt": t, "updatedAt": t, "deletedAt": None,
                                     "isAdmin": False, "license": None, "oauthId": "", "profileChangedAt": t, "profileImagePath": "", "quotaSizeInBytes": None,
                                     "quotaUsageInBytes": 0, "shouldChangePassword": False, "status": "active", "storageLabel": None})
         if ask == "GET /users/me/preferences":
@@ -763,7 +860,7 @@ class _Handler(BaseHTTPRequestHandler):
             raise ValueError("not a form")
         src = _Chunked(self.rfile) if self._chunked() else self.rfile
         body = phones._Body(src, n if not self._chunked() else phones.MAX_UPLOAD, self.connection)
-        finish = self.im.take(body, m.group(1).encode(), n or None, phone["device"])
+        finish = self.im.take(body, m.group(1).encode(), n or None, phone)
         if self._chunked() or body.left > 1000:
             self.close_connection = True  # whatever comes after the form
         else:

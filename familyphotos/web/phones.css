@@ -175,9 +175,9 @@ header.top button.phones-btn { white-space: nowrap; }
 main.manage-tool:has(.ph-finale) > .tool-head, .tool-body:has(.ph-finale) .ph-head { display: none; }
 .ph-finale { display: grid; justify-items: center; gap: 14px; text-align: center; max-width: 720px; margin: 0 auto; padding: 48px 20px 40px; border: none; background: none; box-shadow: none; }
 .ph-finale > * { margin: 0; }
-.ph-check { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; font-size: 44px; font-weight: 700; line-height: 1;
+div.ph-check { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; font-size: 44px; font-weight: 700; line-height: 1;
   background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 9px color-mix(in srgb, var(--accent) 16%, transparent); animation: ph-pop .45s cubic-bezier(.2, 1.4, .4, 1) both; }
-.ph-finale.partly .ph-check { background: none; color: var(--warn); border: 3px solid var(--warn); box-shadow: none; }
+.ph-finale.partly div.ph-check { background: none; color: var(--warn); border: 3px solid var(--warn); box-shadow: none; }
 .ph-finale .ph-done-title { font-size: clamp(26px, 4vw, 40px); line-height: 1.2; margin-top: 10px; text-wrap: balance; }
 .ph-finale .ph-done-title:focus { outline: none; }
 .ph-finale-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
@@ -218,7 +218,7 @@ p.ph-behind { text-align: center; }
 @keyframes ph-pop { from { transform: scale(.4); opacity: 0; } }
 @keyframes ph-deal { from { transform: translateY(26px); opacity: 0; } }
 @media (max-width: 480px) { .ph-finale { padding: 28px 4px 24px; } .ph-fan { height: 124px; } .ph-fan img { width: 92px; height: 92px; margin: 0 -13px; padding: 6px; } .ph-finale-row { width: 100%; } .ph-finale-row button { flex: 1 1 100%; } }
-@media (prefers-reduced-motion: reduce) { .ph-check, .ph-fan img { animation: none; } }
+@media (prefers-reduced-motion: reduce) { div.ph-check, .ph-fan img { animation: none; } }
 
 /* the prints landing while a phone sends */
 /* they are what the page is about: big, four beside each other */
@@ -260,3 +260,21 @@ p.ph-behind { text-align: center; }
 .ph-always-head { display: flex; align-items: center; gap: 6px; }
 .ph-always label { cursor: pointer; }
 .ph-always-say { margin-top: 4px; }
+/* each phone's own sign-in (phonelist.js) */
+.ph-sign-in { display: grid; gap: 4px; }
+.ph-sign-in[hidden], .ph-whose-row[hidden] { display: none; }
+.ph-whose-row { display: grid; gap: 8px; margin-bottom: 14px; font-weight: 600; }
+.ph-whose { width: 100%; box-sizing: border-box; font-weight: 400; }
+.ph-in-code { display: flex; gap: 12px; align-items: center; }
+.ph-in-qr { flex: none; width: 104px; height: 104px; box-sizing: border-box; padding: 4px; border-radius: 6px; background: #fff; image-rendering: pixelated; }
+.ph-phones { list-style: none; margin: 8px 0 14px; padding: 0; }
+.ph-phones li { padding: 10px 0; border-top: 1px solid var(--line); }
+.ph-phone-row { display: grid; gap: 1px; }
+.ph-phones li[data-state="here"] .ph-phone-state, .ph-phones li[data-state="sending"] .ph-phone-state { color: var(--accent-deep); }
+.ph-phones li[data-state="away"] .ph-phone-state, .ph-phones li[data-state="icloud"] .ph-phone-state { color: var(--ink); font-weight: 600; }
+.ph-phone-do { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+.ph-phone-do button { padding: 0; font-size: inherit; }
+.ph-phones-foot { max-width: var(--ph-wide); box-sizing: border-box; margin: 28px auto 0; padding: 16px 32px; text-align: left; }
+.ph-phones-foot .ph-phones li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; }
+.ph-why { max-width: 560px; margin: 10px auto 0; font-size: 16px; }
+.ph-add .ph-wifi-status { margin-bottom: 0; }

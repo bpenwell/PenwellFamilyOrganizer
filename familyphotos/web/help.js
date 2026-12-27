@@ -23,6 +23,7 @@
   const needsKey = () => (typeof LIC !== 'undefined' && LIC.status && !LIC.status.unlocked ? ' This part needs a key.' : '');
   const HOWTOS = [
     ['Bring in photos from my phone', () => 'Press Import at the top, then From phone. Get Immich on the phone, a free app made by other people, and type in the address, email and password from the import page. '
+      + 'Each phone gets its own password: for the next one, press "Add another phone" there. '
       + 'Choose your albums and turn on Enable Backup. The phone and this computer need to be on the same Wi-Fi. '
       + 'Did it stop? Open Immich on your phone, and it carries on. If it doesn\'t, check that your phone has free space: photos kept in iCloud are downloaded to it first. To send only a few, choose "Photos you pick" on the import page. '
       + `Nothing is deleted from the phone.${needsKey()}`],

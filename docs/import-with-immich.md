@@ -19,7 +19,24 @@ run Immich's own photo server at home. Hand-Down Drive answers the phone app its
   "Open Immich on your phone to continue". A photo that was cut off (`run["cut"]`) tells us for sure that there is more; otherwise the finish screen only offers it.
 
 * It also stops when the phone is full: Immich downloads originals that are only in iCloud to the phone before it sends them (seen with a real iPhone, "asset not found on
-  iCloud"). We can't tell that from here, so the ⓘ beside "Open Immich on your phone to continue" says to check the free space.
+  iCloud"). We can only guess that from the timing (below), so the ⓘ beside "Open Immich on your phone to continue" says to check the free space.
+
+## Each phone signs in for itself
+
+Several phones on one Wi-Fi can send at the same time (`familyphotos/phonelogins.py`, `web/phonelist.js`).
+
+* **A password is good for one phone.** The first phone that signs in with it has it; "Add another phone" makes the next one. The email only shows whose phone it is, any email works.
+* The code beside the password opens a page on the phone with a Copy button for each line. Immich can't read a code itself.
+* The import page lists the phones, what each is doing and how many photos came from it. There a phone can be renamed, signed in again or removed. A removed phone can't send anything more; its photos stay.
+* New photos of a phone with a name get that name as a tag. Photos that came before it had a name don't.
+* Phones that signed in with an earlier version stay signed in.
+
+## Why a phone is quiet
+
+* **Not on this Wi-Fi** (`Links`): while a phone is quiet, the app tries to reach it at its last address. Only a phone that answered before and then missed three times in a row
+  is called away; it may be on mobile data, asleep or out of the house, so the page says "seems".
+* **Waiting for iCloud** (`icloud`): seen in a real import, three photos every 5 minutes for more than an hour, mostly older ones, while recent ones took a second or two each. The likely reason is
+  that Immich gives up on an original in iCloud after 5 minutes. A few photos, then a gap of about 5 minutes, is read as this. We can't see it from here for sure.
 
 ## Always receive from my phone
 
@@ -60,7 +77,7 @@ On the phone: keep Immich open with the screen on, use 5 GHz Wi-Fi near the rout
 ## Safety
 
 * The connection is plain `http`, like our phone page and LocalSend. Someone on the same Wi-Fi who knows how could read along: for home networks only.
-* Sending needs the password on the import page (8 characters, new every time, and new again after 10 wrong tries).
+* Sending needs the password on the import page (8 characters, for one phone, new every time, and new again after 10 wrong tries).
 * A photo counts as backed up only after it was read back from the drive. Immich's "Free Up Space" deletes backed-up photos from the phone, so the import
   page says to make a second copy first.
 * We never tell the app that a photo was deleted here, because on Android it can be set to delete it from the phone as well.

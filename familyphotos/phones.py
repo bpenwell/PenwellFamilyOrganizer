@@ -25,6 +25,7 @@ import errno
 import filecmp
 import hashlib
 import hmac
+import html
 import io
 import json
 import math
@@ -1674,6 +1675,7 @@ class WifiReceiver:
 
     BUSY = ("choosing", "preparing", "checking", "held", "sending")
     GO_ON = "open Immich on your phone to continue"
+    WHY = {"away": "seems to be on mobile data, connect it to your Wi-Fi", "icloud": "waiting for photos kept in iCloud"}  # (`Immich.why`)
     STUCK = ("picker_failed", "stopped")  # over for now, but not finished: someone has to do something
 
     def _background_over(self, t: float) -> bool:
@@ -1820,7 +1822,8 @@ class WifiReceiver:
             note = f"{who} went quiet, unlock it to carry on" if quiet else f"{min(files, sent + sum(here[p['session']] for p in sending) + 1):,} of {files:,}"
             if open_end:
                 unit, done, total = "files", 0, 0
-                note = self.GO_ON if quiet or all(p.get("cut") for p in sending) else f"{sent:,} so far"
+                still = quiet or all(p.get("cut") for p in sending)
+                note = (self._why(sending) or self.GO_ON) if still else f"{sent:,} so far"
         elif busy:
             phases = {p["phase"] for p in busy}
             note = ("waiting for an answer on the phone (originals or copies)" if "held" in phases else
@@ -1834,7 +1837,7 @@ class WifiReceiver:
             note = ("the phone couldn't hand over the photos" if all(p["phase"] == "picker_failed" for p in stuck) else
                     "stopped before the end")
         else:
-            note = self.GO_ON if cut else ""
+            note = (self._why(cut) or self.GO_ON) if cut else ""
         ask = self.localsend.status()["ask"] if self.localsend else None
         if note == Settling.NOTES[""]:
             st = self.settling.status()
@@ -1861,6 +1864,11 @@ class WifiReceiver:
                 self.ctl.detail = ""  # the last file's name looked like one it was stuck on
             self._left = max(left) if left and None not in left else None
             self.ctl.progress(min(done, total), total)
+
+    def _why(self, phones: list[dict]) -> str:
+        """In the bottom bar: why these phones went quiet, when it is the same for all of them and can be told."""
+        why = {self.immich.why(p["device"]) for p in phones} if self.immich else set()
+        return self.WHY.get(why.pop(), "") if len(why) == 1 else ""
 
     def _add_now(self) -> None:
         """The phone paused: add what came in to the library now, so it shows up without pressing Finish."""
@@ -2371,6 +2379,11 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return None
+        if rest.startswith("in/"):  # one phone's sign-in for Immich (`login_page`)
+            rx.last_phone = time.time()
+            if rx.immich is not None:
+                rx.immich.reached = rx.last_phone
+            return rest
         if rest not in ("", "app", "check", "upload", "state", "looks"):
             self._nope()
             return None
@@ -2383,6 +2396,8 @@ class _PhoneHandler(BaseHTTPRequestHandler):
         r = self._route()
         if r == "":
             self._send(200, phone_page().encode("utf-8"), "text/html; charset=utf-8")
+        elif r and r.startswith("in/"):
+            self._send(200, login_page(self.rx, r[3:]).encode("utf-8"), "text/html; charset=utf-8")
         elif r == "app":  # is LocalSend on this phone? (it answered the computer's announcement)
             ls = self.rx.localsend
             self._json(200, {"app": bool(ls and ls.has_app(self.client_address[0]))})
@@ -2488,6 +2503,49 @@ class _PhoneHandler(BaseHTTPRequestHandler):
 
 def phone_page() -> str:
     return PHONE_PAGE
+
+
+def login_page(rx: WifiReceiver, password: str) -> str:
+    """What the code beside Immich's sign-in opens: the same three things with a button to copy each, because Immich can't read a code itself."""
+    st = rx.immich.status() if rx.immich and rx.on else {}
+    one = {**st, "who": st.get("name") or "this phone"} if st and hmac.compare_digest(st["password"].encode(), password.encode()) else None
+    for p in st.get("phones", []):
+        if one is None and p.get("password") and hmac.compare_digest(p["password"].encode(), password.encode()):
+            one = {**p, "url": st["url"], "who": p["name"]}
+    style = PHONE_PAGE[PHONE_PAGE.index("<style>"):PHONE_PAGE.index("/* the way in")] + "</style>"
+    if one is None:
+        body = ("<h1>This sign-in was used</h1><p>If this phone is signed in to Immich, you're done here. If not, look at the computer: "
+                "it shows a new code.</p>")
+    else:
+        rows = "".join(f'<div class="card row"><div><span class="small muted">{k}</span><code id="v{i}">{html.escape(v)}</code></div>'
+                       f'<button class="copy" data-for="v{i}">Copy</button></div>'
+                       for i, (k, v) in enumerate((("Server Endpoint URL", one["url"]), ("Email", one["email"]), ("Password", one["password"]))))
+        body = (f"<h1>Sign in {html.escape(one['who'])}</h1><p>Open <b>Immich</b> on this phone. Copy each line and paste it there.</p>{rows}"
+                "<p>Then tap the cloud at the top of Immich, choose your albums and turn on <b>Enable Backup</b>.</p>"
+                '<p class="muted">Not on the phone yet? It\'s free:</p>'
+                '<a class="second" href="https://apps.apple.com/app/id1613945652" target="_blank" rel="noopener">Get Immich for iPhone or iPad</a>'
+                '<a class="second" href="https://play.google.com/store/apps/details?id=app.alextran.immich" target="_blank" rel="noopener">Get Immich for Android</a>'
+                '<p class="small muted">This sign-in is for one phone. Every phone gets its own on the computer.</p>')
+    return ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
+            f'<meta name="robots" content="noindex"><title>Sign in to Immich</title>{style}{LOGIN_STYLE}</head><body>'
+            f'<div class="brand">Hand-Down Drive</div>{body}{LOGIN_SCRIPT}</body></html>')
+
+
+LOGIN_STYLE = """<style>
+.row { display:flex; align-items:center; gap:12px; margin:10px 0; } .row > div { flex:1; min-width:0; }
+.row code { display:block; font-size:18px; overflow-wrap:anywhere; -webkit-user-select:all; user-select:all; }
+.copy { min-width:92px; min-height:48px; border:0; border-radius:12px; background:var(--accent); color:var(--accent-ink); font-weight:600; }
+.copy.did { background:var(--ok); } .second { box-sizing:border-box; text-align:center; text-decoration:none; font-weight:600; }
+</style>"""
+# (a page without https can't use the clipboard any other way)
+LOGIN_SCRIPT = """<script>
+document.querySelectorAll('.copy').forEach(function (b) { b.onclick = function () {
+  var t = document.createElement('textarea'); t.value = document.getElementById(b.dataset.for).textContent;
+  t.readOnly = true; t.style.cssText = 'position:fixed;top:0;opacity:0;font-size:16px'; document.body.appendChild(t);
+  t.select(); t.setSelectionRange(0, 999); var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove();
+  b.textContent = ok ? 'Copied' : 'Hold to copy'; b.classList.toggle('did', ok);
+}; });
+</script>"""
 
 
 # What a phone gets when it scans the code: the way to the LocalSend app, and folded below it, sending from the browser.
