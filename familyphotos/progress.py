@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS progress_marks (
 """
 TABLE = "progress_marks"
 ENOUGH = "progress_enough"  # meta: {step: how many were left when they said so}
-STEPS = ("dupes", "blurry", "naming", "events", "review", "dates", "thumbs", "deleted")  # the checklist's (web/manage.js)
+STEPS = ("screenshots", "dupes", "blurry", "naming", "events", "review", "dates", "thumbs", "deleted")  # the checklist's (web/manage.js)
 WAITING = ("copies", "blurry", "face_groups")
 LIVE = "status NOT IN ('missing','archived')"
 PEOPLE = 6    # faces to pick from on the page

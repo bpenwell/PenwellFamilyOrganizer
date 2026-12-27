@@ -32,7 +32,7 @@ function add(el, ...kids) { el.append(...norm(kids)); return el; }
 // glowing bar while something loads and a filling bar with time left while a background job runs. It floats
 // over the page (nothing moves when it comes and goes) and only shows after a short moment.
 const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Loading filters'], [/^\/api\/duplicates/, 'Looking for duplicates'],
-  [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
+  [/^\/api\/screenshots/, 'Loading screenshots'], [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
   [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
   [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Counting what there is to tidy'],
   [/^\/api\/videos/, 'Loading videos'], [/^\/api\/archive/, 'Opening the Archive'], [/^\/api\/places/, 'Loading places'], [/^\/api\/progress/, 'Counting what was done'], [/^\/api\/(growing|lucky|onthisday)/, 'Picking photos'],
@@ -434,7 +434,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 // ---------------------------------------------------------------- state
 const S = {
   lib: null, drive: null, view: 'photos', q: '', mode: 'search', tool: null,
-  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null, place: null },
+  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null },
   order: 'desc', seed: 1, items: [], shifted: 0, total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
@@ -444,7 +444,7 @@ function queryString(extra = {}) {
   if (S.q) p.set('q', S.q);
   for (const t of S.f.tag) p.append('tag', t);
   for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place']) if (S.f[k] != null) p.set(k, S.f[k]);
-  for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry']) if (S.f[k]) p.set(k, '1');
+  for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots']) if (S.f[k]) p.set(k, '1');
   p.set('order', S.order);
   if (S.order === 'shuffle') p.set('seed', S.seed);
   if (S.q && S.peopleAny === S.q) p.set('people', 'any');
@@ -1029,6 +1029,7 @@ const JOB_TIPS = {
   documents: 'A thumbnail is the small picture of the first page you see on the Documents tab. Your documents don\'t change, and nothing is uploaded.',
   looks: 'Compares your photos to find ones that look nearly the same. You\'ll find them in Manage › Clean up › Duplicates. Nothing is deleted unless you say so.',
   sharpness: 'Finds photos that came out blurry. You\'ll find them in Manage › Clean up › Blurry. Nothing is deleted unless you say so.',
+  screenshots: 'Finds pictures of a phone or computer screen. You\'ll find them in Manage › Clean up › Screenshots. Nothing is deleted unless you say so.',
   tones: 'Finds pictures that are almost one color, such as a black frame. You can pick them in Manage › Clean up › Thumbnails. Nothing is deleted unless you say so.',
   bestshot: 'When several photos look alike, it works out which one came out best, to help you pick. Nothing is deleted unless you say so.',
   faces: 'Finds the faces in your photos, so you can put names to them. It all happens on this computer.',
@@ -1527,7 +1528,7 @@ function activeFilters() {
   one('camera', `Camera: ${S.f.camera}`);
   one('priority', PRIORITY_LABEL[S.f.priority] || S.f.priority);
   for (const id of S.f.tag) list.push([S.tagNames[id] || 'Tag', () => { S.f.tag = S.f.tag.filter((x) => x !== id); }]);
-  for (const [k, label] of [['uncertain', 'Approximate dates'], ['untagged', 'No tags yet'], ['gps', 'Has a map location'], ['dupes', 'Possible duplicates'], ['blurry', 'Blurry']]) {
+  for (const [k, label] of [['uncertain', 'Approximate dates'], ['untagged', 'No tags yet'], ['gps', 'Has a map location'], ['dupes', 'Possible duplicates'], ['blurry', 'Blurry'], ['shots', 'Screenshots']]) {
     if (S.f[k]) list.push([label, () => { S.f[k] = false; }]);
   }
   one('event', 'One event');
@@ -1537,7 +1538,7 @@ function activeFilters() {
   return list;
 }
 function activeFilterCount() {
-  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry'].filter((k) => S.f[k]).length;
+  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots'].filter((k) => S.f[k]).length;
 }
 
 function rememberSearch(q) {
@@ -1684,7 +1685,8 @@ async function loadFacets(attempt = 0) {
     flag('untagged', 'No tags yet'),
     flag('gps', 'Has a map location'),
     flag('dupes', 'Possible duplicates', 'Photos that look the same'),
-    flag('blurry', 'Blurry', 'Photos that look out of focus or shaken. See Manage › Clean up › Blurry to sort them out.')], 'check');
+    flag('blurry', 'Blurry', 'Photos that look out of focus or shaken. See Manage › Clean up › Blurry to sort them out.'),
+    flag('shots', 'Screenshots', 'Pictures of a phone or computer screen. See Manage › Clean up › Screenshots to go through them.')], 'check');
 }
 
 // Over the years: somebody stopped the app before it had read every photo, so years can be missing. (While it reads, arriving.js says how far it is.)
@@ -1776,7 +1778,7 @@ function renderChips(chips, dym, people) {
       ` (${dym.total.toLocaleString()} ${dym.total === 1 ? 'item' : 'items'})?`));
   }
   for (const c of chips) {
-    const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
+    const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' || c.type === 'shots' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
     add(box, h('span', { class: 'chip word' + (c.missing_birth_date ? ' warn' : ''), title: !c.missing_birth_date ? null : c.type === 'birthday' ? 'Add the full birth date (month, day and year) on the People page to find birthdays' : 'Add a birth date on the People page to search by age' },
       h('b', {}, kind), c.label, chipX(c, (q) => { S.q = q; const b = $('header.top input[type=search]'); if (b) b.value = q; refreshPhotos(); })));
   }
@@ -1825,7 +1827,7 @@ const PHOTO_SORTS = [
 ];
 const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first', small: 'Smallest first' };
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
-function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, event: null, folder: null, since: null, priority: null, place: null }; }
+function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null }; }
 
 let loading = 0;      // the request number of the page load in flight, 0 when idle
 let observer;
@@ -3440,6 +3442,8 @@ const backButton = (label, onclick) => h('button', { class: 'back', onclick }, s
 // group isn't shown any more: which box a tool is in is said in boxes.js. tone 'warn' and a count: it can have something waiting
 const n0 = (x) => (x || 0).toLocaleString();
 const TOOLS = [
+  ['act', 'screenshots', '▯', 'Screenshots', 'Finds pictures of a phone or computer screen, so you can clear them out.',
+    (m) => m.screenshots == null ? 'Looking for screenshots…' : m.screenshots ? `${plural(m.screenshots, 'screenshot')} to check` : 'None found', panelOf('screenshotsPage', ''), null, 'warn', true],
   ['act', 'dupes', '⧉', 'Duplicates', 'Finds extra copies of the same photo, and photos that look alike. You choose which to keep.',
     (m) => m.dupes == null ? 'Comparing your photos…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
   ['act', 'blurry', '◌', 'Blurry', 'Finds photos that look out of focus. Keep them, set them aside, or make a sharper copy.',
@@ -3519,7 +3523,7 @@ const PLACES = [
 ];
 
 // a tool has something to do when its count is above zero (or its count isn't known yet)
-const toolCount = (t, m) => ({ dupes: m.dupes, blurry: m.blurry, dates: m.dates, deleted: m.deleted, organize: m.organize }[t.key]);
+const toolCount = (t, m) => ({ screenshots: m.screenshots, dupes: m.dupes, blurry: m.blurry, dates: m.dates, deleted: m.deleted, organize: m.organize }[t.key]);
 const toolWaiting = (t, m) => (t.key === 'updates' && updateReady()) || t.tone === 'warn' && (toolCount(t, m) == null ? !('dupes' in m) && (t.key === 'dupes' || t.key === 'blurry') : toolCount(t, m) > 0);
 
 async function viewManage(v) {
@@ -3723,7 +3727,7 @@ async function archiveJob(action, sets, n, after, btn, lastOk = false, opts = {}
   return true;
 }
 function stillThere(path, data) {
-  if (!GOING.size || !data || !Array.isArray(data.items) || !/^\/api\/(photos|blurry|thumbnails|archive|videos)(\?|$)/.test(path)) return;
+  if (!GOING.size || !data || !Array.isArray(data.items) || !/^\/api\/(photos|blurry|screenshots|thumbnails|archive|videos)(\?|$)/.test(path)) return;
   const archive = path.startsWith('/api/archive');
   const left = data.items.filter((x) => !GOING.has(x.id) || (GOING.get(x.id) === 'restore' && !archive));
   if (typeof data.total === 'number') data.total -= data.items.length - left.length;
@@ -4139,6 +4143,45 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
   return card;
 }
 
+// Blurry photos and Screenshots: pages of pictures to pick from. st: {page, per, picked, last}
+function reviewPager(st, total, go) {
+  const pages = Math.max(1, Math.ceil(total / st.per));
+  return h('span', { class: 'pager' },
+    h('button', { disabled: st.page === 0, onclick: () => go(st.page - 1), 'aria-label': 'Previous page' }, '‹'),
+    h('span', { class: 'small' }, total ? `${(st.page * st.per + 1).toLocaleString()}–${Math.min(total, (st.page + 1) * st.per).toLocaleString()} of ${total.toLocaleString()}` : '0'),
+    h('button', { disabled: st.page >= pages - 1, onclick: () => go(st.page + 1), 'aria-label': 'Next page' }, '›'));
+}
+// open(i): the viewer; changed(): the picks changed; badge, notes, foot: what the page says on, beside the date of and under a picture
+function reviewTiles(items, st, { open, changed, badge = () => null, notes = () => null, foot = () => null }) {
+  const boxes = [];
+  const syncTicks = () => {
+    boxes.forEach(([b, x, t]) => { b.checked = st.picked.has(x.id); t.classList.toggle('picked', b.checked); });
+    changed();
+  };
+  const tiles = h('div', { class: 'blur-grid' }, items.map((x, i) => {
+    const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Pick ${x.filename}` });
+    const toggle = (on, shift) => {
+      const a = shift && st.last != null ? items.findIndex((y) => y.id === st.last) : -1;
+      for (const y of a >= 0 ? items.slice(Math.min(a, i), Math.max(a, i) + 1) : [x]) { if (on) st.picked.add(y.id); else st.picked.delete(y.id); }
+      st.last = x.id;
+      syncTicks();
+    };
+    box.addEventListener('click', (e) => { e.stopPropagation(); toggle(box.checked, e.shiftKey); });
+    const tile = h('div', { class: 'blur-tile' },
+      h('div', { class: 'blur-img' },
+        x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb, true), alt: x.filename, loading: 'lazy', onclick: () => open(i) }) : h('div', { class: 'fd-noimg' }),
+        badge(x),
+        h('label', { class: 'blur-check', title: 'Pick (Shift picks a range)' }, box)),
+      h('div', { class: 'blur-foot', onclick: (e) => { if (e.target.closest('button')) return; box.checked = !box.checked; toggle(box.checked, e.shiftKey); } },
+        h('div', { class: 'small' }, fmtDate(x.taken_at, true), UNCERTAIN.has(x.date_source) ? h('span', { class: 'warn' }, ' (approx.)') : null, notes(x)),
+        h('div', { class: 'small muted dup-path', title: x.path }, x.filename, x.width ? ` · ${x.width}×${x.height}` : ''),
+        foot(x)));
+    boxes.push([box, x, tile]);
+    return tile;
+  }));
+  return { tiles, syncTicks };
+}
+
 const BL = { sort: 'blur', year: '', fine: false, show: 'all', page: 0, per: Number(PREF.get('blurPer2', 60)) || 60, picked: new Set(), last: null, seq: 0 };
 async function viewBlurry(v, again) {
   const seq = ++BL.seq;
@@ -4172,14 +4215,9 @@ async function viewBlurry(v, again) {
   const fine = h('input', { type: 'checkbox', checked: BL.fine });
   fine.addEventListener('change', () => { BL.fine = fine.checked; BL.show = 'all'; refilter(); });
   const bar = h('div', { class: 'sticky-bar blur-bar' });
-  const tiles = h('div', { class: 'blur-grid' });
   const pages = Math.max(1, Math.ceil(r.total / BL.per));
   const go = (p) => { BL.page = Math.max(0, Math.min(pages - 1, p)); reload(true); };
-  const pager = () => h('span', { class: 'pager' },
-    h('button', { disabled: BL.page === 0, onclick: () => go(BL.page - 1), 'aria-label': 'Previous page' }, '‹'),
-    h('span', { class: 'small' }, r.total ? `${(BL.page * BL.per + 1).toLocaleString()}–${Math.min(r.total, (BL.page + 1) * BL.per).toLocaleString()} of ${r.total.toLocaleString()}` : '0'),
-    h('button', { disabled: BL.page >= pages - 1, onclick: () => go(BL.page + 1), 'aria-label': 'Next page' }, '›'));
-  const boxes = [];
+  const pager = () => reviewPager(BL, r.total, go);
   const renderBar = () => {
     headHeight();
     const ids = [...picked];
@@ -4199,10 +4237,6 @@ async function viewBlurry(v, again) {
             h('button', { class: 'danger', disabled: !ids.length, onclick: () => deleteFlow([{ ids, keep_id: null }], () => { picked.clear(); reload(); }, { done: ifStayed(reload) }) }, 'Archive or delete…')]),
       h('div', { class: 'row small' }, BL.fine ? null : show, year, sort, per, h('label', {}, fine, ' Show ones marked fine'), reviewSizer(), h('span', { class: 'spacer' }), pager()));
   };
-  const syncTicks = () => {
-    boxes.forEach(([b, x, t]) => { b.checked = picked.has(x.id); t.classList.toggle('picked', b.checked); });
-    renderBar();
-  };
   const fineOnes = (ids, ok) => guard(() => api('/api/blurry/ok', { ids, ok }));
   // Keep in Swipe review is "They're fine"
   const keepFine = { says: (n) => `${n === 1 ? 'It leaves' : 'They leave'} the Blurry list and ${n === 1 ? 'isn\'t' : 'aren\'t'} offered again.`,
@@ -4211,33 +4245,12 @@ async function viewBlurry(v, again) {
     const x = await fineOnes(ids, ok);
     if (x) { toast(ok ? `Took ${ids.length} off the Blurry list.` : `Put ${ids.length} back on the Blurry list.`); picked.clear(); reload(); }
   };
-  r.items.forEach((x, i) => {
-    const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Pick ${x.filename}` });
-    const tile = h('div', { class: 'blur-tile' });
-    const toggle = (on, shift) => {
-      if (shift && BL.last != null) {
-        const a = r.items.findIndex((y) => y.id === BL.last);
-        if (a >= 0) for (const y of r.items.slice(Math.min(a, i), Math.max(a, i) + 1)) { if (on) picked.add(y.id); else picked.delete(y.id); }
-      }
-      if (on) picked.add(x.id); else picked.delete(x.id);
-      BL.last = x.id;
-      syncTicks();
-    };
-    box.addEventListener('click', (e) => { e.stopPropagation(); toggle(box.checked, e.shiftKey); });
-    boxes.push([box, x, tile]);
-    put(tile,
-      h('div', { class: 'blur-img' },
-        x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb, true), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(r.items, i, () => reload(), BL.fine ? null : 'blurry') }) : h('div', { class: 'fd-noimg' }),
-        x.blur_pct != null ? h('span', { class: 'blur-pct', title: `How sharp it is: ${x.sharpness}` }, `${x.blur_pct}% blurry`) : null,
-        h('label', { class: 'blur-check', title: 'Pick (Shift picks a range)' }, box)),
-      h('div', { class: 'blur-foot', onclick: (e) => { if (e.target.closest('button')) return; box.checked = !box.checked; toggle(box.checked, e.shiftKey); } },
-        h('div', { class: 'small' }, fmtDate(x.taken_at, true), UNCERTAIN.has(x.date_source) ? h('span', { class: 'warn' }, ' (approx.)') : null,
-          x.people ? h('span', { class: 'badge warnb', style: { marginLeft: '6px' } }, 'People') : x.maybe ? h('span', { class: 'badge grey', style: { marginLeft: '6px' } }, 'Maybe people') : null,
-          x.sharper_copy ? h('span', { class: 'badge ok', style: { marginLeft: '6px' }, title: 'You have a sharper photo like this one' }, 'Sharper copy exists') : null),
-        h('div', { class: 'small muted dup-path', title: x.path }, x.filename, x.width ? ` · ${x.width}×${x.height}` : ''),
-        x.copy_id ? h('button', { class: 'small ai-compare', onclick: (e) => { e.stopPropagation(); compareDialog(x, { id: x.copy_id, filename: 'sharpened copy' }); } }, 'Compare with the AI copy') : null));
-    add(tiles, tile);
-  });
+  const { tiles, syncTicks } = reviewTiles(r.items, BL, {
+    open: (i) => openViewerList(r.items, i, () => reload(), BL.fine ? null : 'blurry'), changed: renderBar,
+    badge: (x) => (x.blur_pct != null ? h('span', { class: 'blur-pct', title: `How sharp it is: ${x.sharpness}` }, `${x.blur_pct}% blurry`) : null),
+    notes: (x) => [x.people ? h('span', { class: 'badge warnb', style: { marginLeft: '6px' } }, 'People') : x.maybe ? h('span', { class: 'badge grey', style: { marginLeft: '6px' } }, 'Maybe people') : null,
+      x.sharper_copy ? h('span', { class: 'badge ok', style: { marginLeft: '6px' }, title: 'You have a sharper photo like this one' }, 'Sharper copy exists') : null],
+    foot: (x) => (x.copy_id ? h('button', { class: 'small ai-compare', onclick: (e) => { e.stopPropagation(); compareDialog(x, { id: x.copy_id, filename: 'sharpened copy' }); } }, 'Compare with the AI copy') : null) });
   put(v, h('main', { class: 'content blur-view' },
     h('h2', { style: { margin: 0 } }, 'Blurry ', infoTip('The % says how blurry the sharpest part of a photo is. Some photos are soft on purpose, like fog: mark those as fine, and they leave this list. Use Show to start with the easy ones, such as photos that have a sharper copy.')),
     BL.fine ? h('p', { class: 'muted' }, `${plural(r.total, 'photo')} marked as fine.`)
@@ -4764,7 +4777,7 @@ async function applyRoute() {
         S.q = p.get('q') || '';
         S.f.tag = p.getAll('tag');
         for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place']) if (p.has(k)) S.f[k] = p.get(k);
-        for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry']) S.f[k] = p.get(k) === '1';
+        for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots']) S.f[k] = p.get(k) === '1';
         S.order = PHOTO_SORTS.some(([v]) => v === p.get('order')) ? p.get('order') : 'desc';
         S.seed = Number(p.get('seed')) || newSeed();
       }
