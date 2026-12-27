@@ -920,6 +920,6 @@ def test_ui_manage_never_scrolls_sideways(page):
     """Hidden ⓘ bubbles near the right edge made the Manage page wider than the window."""
     for w in (1280, 820):
         page.set_viewport_size({"width": w, "height": 700})
-        tip = page.locator(".next-progress .info-tip")
+        tip = page.locator(".next-up h3 .info-tip")
         tip.hover()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
