@@ -82,7 +82,7 @@ def test_each_reason_and_what_is_never_listed(thumbs):
     for p in ("Phone/IMG_0001.jpg", "Phone/output/2004.jpg", "Scans/lake.jpg", "Scans/barn.jpg"):
         assert at(p) == (None, None), p
     assert seen["full"][ids["Scans/barn_thumb.jpg"]] == ids["Scans/barn.jpg"]
-    assert toolpics.count(thumbs) == 21
+    assert len(toolpics.counted(thumbs)) == 21
 
 
 @pytest.mark.parametrize("path, w, h, want", [
@@ -157,6 +157,114 @@ def test_a_date_goes_to_the_photo_only_when_it_is_missing_there(thumbs):
     c.execute("UPDATE photos SET date_source='user' WHERE id=?", (ids["Scans/lake.jpg"],))
     c.commit()
     assert _all(thumbs)["dates"] == []
+
+
+def _counted(monkeypatch):
+    """How many thumbnails are compared with how many photos (None: all of them), each time."""
+    calls, real = [], toolpics.full_size
+
+    def count(lib, ids, among=None):  # noqa: F811
+        if ids and (among is None or among):
+            calls.append((len(ids), among and len(among)))
+        return real(lib, ids, among)
+    monkeypatch.setattr(toolpics, "full_size", count)
+    return calls
+
+
+def test_deleting_does_not_compare_every_photo_again(thumbs, monkeypatch):
+    from familyphotos import dupes
+
+    ids, calls = _ids(thumbs), _counted(monkeypatch)
+    lake, barn, lost = ids["Scans/Thumbnails/lake.jpg"], ids["Scans/barn_thumb.jpg"], ids["Old/iPhoto Library/Data/2005/lost.jpg"]
+    first = toolpics.look(thumbs)
+    assert first["full"] == {lake: ids["Scans/lake.jpg"], barn: ids["Scans/barn.jpg"]} and len(calls) == 1
+    dupes.delete_files(thumbs, [lake, ids[f"{OUT}/stamps/00001.png"]])
+    seen = toolpics.look(thumbs)
+    assert len(calls) == 1 and seen["full"] == {barn: ids["Scans/barn.jpg"]} and lake not in seen["group"]
+    dupes.delete_files(thumbs, [ids["Scans/barn.jpg"]])  # the full-size photo goes: its thumbnail may be all that is left of it
+    seen = toolpics.look(thumbs)
+    assert calls[1:] == [(1, None)] and seen["group"][barn] == "check" and barn not in _all(thumbs)["ids"]
+
+
+def test_a_full_size_photo_that_comes_in_later_is_found(thumbs, env, monkeypatch):  # noqa: F811
+    ids = _ids(thumbs)
+    lost = ids["Old/iPhoto Library/Data/2005/lost.jpg"]
+    assert toolpics.look(thumbs)["group"][lost] == "check"
+    calls = _counted(monkeypatch)
+    _save(env, "Scans/found.jpg", _scene(102))
+    scan(thumbs)
+    seen = toolpics.look(thumbs)
+    assert seen["group"][lost] == "sure" and seen["full"][lost] == _ids(thumbs)["Scans/found.jpg"]
+    assert calls and all(among == 1 for _, among in calls)  # compared with the new photo only
+    c = thumbs.conn()  # cropped to something else: not its full-size photo any more
+    c.execute("UPDATE photos SET dhash=(SELECT dhash FROM photos WHERE id=?), look=(SELECT look FROM photos WHERE id=?) WHERE path='Scans/found.jpg'",
+              (ids["Scans/barn.jpg"],) * 2)
+    c.commit()
+    assert toolpics.look(thumbs)["group"][lost] == "check"
+
+
+def test_a_thumbnail_that_goes_while_the_list_is_made(thumbs, monkeypatch):
+    from familyphotos import dupes
+
+    lake, real = _ids(thumbs)["Scans/Thumbnails/lake.jpg"], toolpics._full_again
+
+    def slow(lib, ids):  # noqa: F811
+        out = real(lib, ids)
+        dupes.delete_files(lib, [lake])
+        return out
+    monkeypatch.setattr(toolpics, "_full_again", slow)
+    assert lake not in toolpics.look(thumbs)["dates"]
+
+
+def test_going_on_while_thumbnails_are_deleted(page, env, monkeypatch):  # noqa: F811
+    """The delete is held up at its first file: the tiles are gone, the next ones can be picked and kept, and more can be deleted."""
+    import threading
+
+    from familyphotos import dupes
+
+    lib, go, real = server.STATE.lib, threading.Event(), dupes.delete_files  # noqa: F811
+
+    def held_up(*a, **k):
+        go.wait(60)
+        return real(*a, **k)
+    monkeypatch.setattr(dupes, "delete_files", held_up)
+    build(env)
+    scan(lib)
+    before = len(_ids(lib))
+    page.reload()
+    try:
+        open_tool(page, "thumbs")
+        page.wait_for_selector(".thumbs-view .blur-tile")
+        page.click(".thumbs-full >> nth=0")  # the big one, to compare
+        page.wait_for_selector(".viewer .stage img")
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".viewer", state="detached")
+        page.hover(".seg + .info-tip")
+        _shot(page, "thumbs-first-tip")
+
+        def take(n):
+            for i in range(n):
+                page.locator(".blur-tile input.pick").nth(i).check()
+            page.click(".thumbs-view button:has-text('Archive or delete…')")
+            page.wait_for_selector(".modal .last-copy input, .modal .actions button.danger:enabled")
+            page.click(".modal .actions button.danger")
+            page.wait_for_selector(".modal", state="detached")
+        take(4)
+        page.wait_for_function("document.querySelectorAll('.blur-tile').length === 15")
+        assert len(_ids(lib)) == before  # nothing has gone from the drive yet
+        page.locator(".blur-tile input.pick").nth(0).check()
+        page.click("button:has-text('Keep these')")
+        page.wait_for_function("document.querySelectorAll('.blur-tile').length === 14")
+        take(2)
+        page.wait_for_function("document.querySelectorAll('.blur-tile').length === 12")
+        _shot(page, "thumbs-going")
+        assert page.evaluate("fetch('/api/manage').then((r) => r.json()).then((m) => m.thumbs)") == 14  # 21, but for 6 on their way out and 1 kept
+        assert len(_ids(lib)) == before
+    finally:
+        go.set()
+    page.wait_for_selector("#toast:has-text('Deleted 6 files')", timeout=20000)
+    assert len(_ids(lib)) == before - 6 and page.locator(".blur-tile").count() == 12
+    assert not page.errors
 
 
 def _shot(page, name):  # noqa: F811

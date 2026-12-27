@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 
 from . import jobs, lineage, safety
 from .catalog import Library
@@ -108,19 +109,23 @@ def _sure_date(r) -> bool:
     return bool(r["taken_at"] and r["date_source"] and r["date_source"] not in UNCERTAIN_SOURCES)
 
 
-def full_size(lib: Library, ids) -> dict[int, int]:
-    """The full-size photo of each of these: the bigger one that looks the same, by the fingerprints in the catalog."""
+def full_size(lib: Library, ids, among=None) -> dict[int, int]:
+    """The full-size photo of each of these: the bigger one that looks the same, by the fingerprints in the catalog. `among`: look
+    only at these photos."""
     ids = set(ids)
-    if not ids:
+    if not ids or among is not None and not among:
         return {}
     import numpy as np
 
     from .dupes import _Looks
 
     c = lib.conn()
-    n = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {LIVE} AND p.dhash IS NOT NULL").fetchone()[0]
-    s = _Looks(n).fill(c.execute(f"SELECT p.id, p.kind, p.dhash, p.look, p.width, p.height, p.taken_at, p.date_source FROM photos p"
-                                 f" WHERE {LIVE} AND p.dhash IS NOT NULL"))
+    which, some = f"{LIVE} AND p.dhash IS NOT NULL", ()
+    if among is not None:
+        which, some = which + " AND p.id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(ids | among)),)
+    n = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {which}", some).fetchone()[0]
+    s = _Looks(n).fill(c.execute("SELECT p.id, p.kind, p.dhash, p.look, p.width, p.height, p.taken_at, p.date_source FROM photos p"
+                                 f" WHERE {which}", some))
     out = {}
     least, most = s.wide.min(axis=1), s.wide.max(axis=1)
     for pid in ids:
@@ -137,6 +142,51 @@ def full_size(lib: Library, ids) -> dict[int, int]:
             if r[best] >= ALIKE:
                 out[pid] = int(s.ids[near[best]])
     return out
+
+
+_full_known: dict = {}  # db_path -> (photo ids, a number for how each looked, the full-size photo or None of each thumbnail compared)
+_full_lock = threading.Lock()
+MANY_NEW = 20_000  # so many new photos: comparing with all of them again is as good
+
+
+def _full_again(lib: Library, ids) -> dict[int, int]:
+    """`full_size`, without comparing again what was compared before. That takes seconds to minutes on a big drive, and while
+    pictures are being deleted the catalog changes with every one of them: only thumbnails that are new, or whose full-size photo went or
+    changed, are looked for again, and ones without a full-size photo only among the photos that came in since."""
+    import numpy as np
+
+    ids = set(ids)
+    with _full_lock:
+        # as one long text: read row by row, every row waits for its turn beside a delete that is at work (eight times as long)
+        text = lib.conn().execute("SELECT group_concat(p.id || ' ' || p.dhash || ' ' || (p.look IS NULL) || ' ' || COALESCE(p.width, 0) || ' '"
+                                  f" || COALESCE(p.height, 0), char(10)) FROM photos p WHERE {LIVE} AND p.dhash IS NOT NULL").fetchone()[0]
+        now = np.array([(int(x.split(" ", 1)[0]), hash(x)) for x in (text or "").split("\n") if x], np.int64).reshape(-1, 2)
+        now = now[np.argsort(now[:, 0])]
+        del text
+        was, known = _full_known.get(lib.db_path) or (now[:0], {})
+        at = np.searchsorted(was[:, 0], now[:, 0])
+        same = np.zeros(len(now), bool)
+        inside = at < len(was)
+        same[inside] = (was[at[inside]] == now[inside]).all(axis=1)
+        new, still = set(now[~same, 0].tolist()), now[same, 0]
+
+        def there(i, among=still) -> bool:
+            k = np.searchsorted(among, i)
+            return bool(k < len(among) and among[k] == i)
+
+        out = {i: known[i] for i in ids if i in known and there(i) and (known[i] is None or there(known[i]))}
+        alone = {i for i, full in out.items() if full is None}
+        if len(new) > MANY_NEW:
+            for i in alone:
+                del out[i]
+        elif new:
+            out.update(full_size(lib, alone, new))
+        ask = {i for i in ids - out.keys() if there(i, now[:, 0])}  # not one that was deleted a moment ago
+        out.update({**dict.fromkeys(ask), **full_size(lib, ask)})
+        for old in [k for k in _full_known if k != lib.db_path]:
+            _full_known.pop(old, None)
+        _full_known[lib.db_path] = (now, out)
+        return {i: full for i, full in out.items() if full is not None}
 
 
 def _has(c, table: str) -> bool:
@@ -197,10 +247,10 @@ def keep(lib: Library, ids: list[int], on: bool = True) -> dict:
     return {"updated": len(ids)}
 
 
-def count(lib: Library) -> int:
+def counted(lib: Library) -> set[int]:
     """For Manage: the ones there is a clear reason for. (Quick: nothing is compared.)"""
     k = kept(lib)
-    return sum(why != "tiny" and i not in k for i, (why, _) in found(lib).items())
+    return {i for i, (why, _) in found(lib).items() if why != "tiny" and i not in k}
 
 
 def look(lib: Library) -> dict:
@@ -209,13 +259,15 @@ def look(lib: Library) -> dict:
     all_ = found(lib)
     k = kept(lib)
     # strips and stills from videos have no full-size photo to look for
-    full = full_size(lib, [i for i, (why, _) in all_.items() if why not in ("output", "cover")])
+    full = _full_again(lib, [i for i, (why, _) in all_.items() if why not in ("output", "cover")])
     group = {i: "sure" if sure and (i in full or why in ("output", "cover")) else "check" for i, (why, sure) in all_.items()}
     rows = {r["id"]: r for r in c.execute("SELECT id, taken_at, date_source FROM photos WHERE id IN (SELECT value FROM json_each(?))",
                                           (json.dumps(sorted({*full, *full.values()})),))}
     best: dict[int, int] = {}  # one thumbnail for each photo: the first that knows its date
     for t in sorted(full):
         p = full[t]
+        if t not in rows or p not in rows:
+            continue  # deleted just now
         if t in k or p in all_ or p in best or not _sure_date(rows[t]) or _sure_date(rows[p]):
             continue
         if (rows[p]["taken_at"] or "")[:10] != rows[t]["taken_at"][:10]:
@@ -251,5 +303,10 @@ def listing(lib: Library, seen: dict, params: dict) -> dict:
         full = seen["full"].get(r["id"])
         items.append({**dict(r), "why": WHY[seen["why"][r["id"]]], "held": seen["held"].get(r["id"]), "printed": r["id"] in seen["printed"], "full_id": full if full not in leaving else None,
                       "alone": full is None and seen["why"][r["id"]] not in ("output", "cover")})
+    big = {r["id"]: dict(r) for r in c.execute(
+        f"SELECT p.id, p.path, p.folder, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.size, p.thumb, p.status FROM photos p"
+        f" WHERE {LIVE} AND p.id IN (SELECT value FROM json_each(?))", (json.dumps([x["full_id"] for x in items if x["full_id"]]),))}
+    for x in items:
+        x["full"] = big.get(x["full_id"])  # to look at it beside the small one
     return {"total": len(ids), "offset": offset, "items": items, "sure": sum(g == "sure" for g in todo.values()),
             "check": sum(g == "check" for g in todo.values()), "kept": len(seen["kept"] & here.keys()), "all": len(every), "printed": sum(i in seen["printed"] for i in free), "dates": dates}

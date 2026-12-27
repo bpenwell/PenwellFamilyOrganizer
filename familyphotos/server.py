@@ -1114,7 +1114,7 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
         out["blurry"] = None
         out["failed"]["blurry"] = diag.record("Counting blurry photos", e)
     try:
-        out["thumbs"] = _cached(lib, "thumbs", "count", lambda: toolpics.count(lib))
+        out["thumbs"] = len(_cached(lib, "thumbs", "count", lambda: toolpics.counted(lib)) - _leaving(lib))
     except Exception as e:  # noqa: BLE001
         out["thumbs"] = None
         out["failed"]["thumbs"] = diag.record("Counting thumbnails", e)
@@ -3053,7 +3053,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(e)})
         if path == "/api/thumbnails":
             lib = STATE.require_lib()
-            return self._json(toolpics.listing(lib, thumbs_seen(lib), {**params, "leaving": _leaving(lib)}))
+            gone, seen = _leaving(lib), thumbs_seen(lib)  # asked before and after: one may have gone while the list was made
+            return self._json(toolpics.listing(lib, seen, {**params, "leaving": gone | _leaving(lib)}))
         if path == "/api/sharpen":
             return self._json({"setup": STATE.sharpen_setup.status(),
                                "job": STATE.sharpening.status() if STATE.sharpening else None})
