@@ -1,9 +1,11 @@
-"""Manage › Family folders: what each folder on the drive is, at any depth.
+"""Manage › Folders: which folders of the drive are in the library, at any depth.
 
 * family: its photos are in the library (the folders ticked under Folders to scan, `scanner.picked_folders`).
-* work: left out of the library, so it's in no album, search, AI tag or handed-down copy. Can become family later.
+* work: "Left out" on the page (it was called Work until 2.74). Not in the library, so it's in no album, search, AI tag or handed-down copy. Can become family later.
 * private: like work, and never offered either: not for a scan and not for a copy, until somebody changes it here.
 * no label: nobody said yet. Left out too.
+
+What the photos of a folder in the library are for (Family, Property, Work, anything) is another question: ownfolders.py.
 
 A folder counts as what it, or the closest folder around it, was said to be. A private folder stays private when the
 folder around it changes: only a change of its own opens it. The files themselves are never touched.

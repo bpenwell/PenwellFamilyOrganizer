@@ -45,7 +45,7 @@ def test_photos_that_wait_are_moved_from_folders(page, monkeypatch):  # noqa: F8
     monkeypatch.setattr(copycheck, "waiting", lambda lib: [1, 2])
     monkeypatch.setattr(copycheck, "ASK", True)
     page.reload()
-    page.wait_for_selector(".box-card[data-box=clean]:has-text('2 photos to move')")
+    page.wait_for_selector(".box-card[data-box=folders]:has-text('2 photos to move')")
     open_tool(page, "organize")
     page.wait_for_selector(".copy-waiting:has-text('2 photos wait to move')")
     page.click(".copy-waiting button")  # asks first, like every sort

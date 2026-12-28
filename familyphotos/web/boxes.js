@@ -1,5 +1,5 @@
 'use strict';
-/* The boxes on Manage (Your checklist, Import, Clean up, People and tags, Share and back up, Settings and help), and the page each
+/* The boxes on Manage (Your checklist, Import, Clean up, Folders, People and tags, Share and back up, Settings and help), and the page each
    one opens: a short list of choices. Everything in TOOLS and PLACES (app.js) belongs to one box; a new tool that isn't
    named here shows under Settings and help › More settings, so nothing gets lost. */
 
@@ -19,18 +19,19 @@ const BOXES = [
         open: () => { Object.assign(PH, { dismissed: true, pickNext: true }); openTool('phones'); } },
       { tool: 'merge', line: 'From a relative\'s drive' },
     ] },
-  { key: 'clean', icon: '⧉', title: 'Clean up', blurb: 'Screenshots, copies, blurry photos, folders and dates.',
-    items: [{ tool: 'longtasks' }, { tool: 'screenshots' }, { tool: 'dupes' }, { tool: 'blurry' }, { tool: 'thumbs' }, { tool: 'samefolders' }, { tool: 'organize', line: 'Sort everything by year, event, person or place.', status: true },
-      { tool: 'original', line: 'Open a folder by the name it had before it was sorted.' }, { tool: 'dates' }, { place: 'archive' }, { tool: 'deleted', when: (m) => m.deleted > 0 }],
+  { key: 'clean', icon: '⧉', title: 'Clean up', blurb: 'Screenshots, copies, blurry photos and dates.',
+    items: [{ tool: 'longtasks' }, { tool: 'screenshots' }, { tool: 'dupes' }, { tool: 'blurry' }, { tool: 'thumbs' }, { tool: 'dates' }, { place: 'archive' }, { tool: 'deleted', when: (m) => m.deleted > 0 }],
     status: (m) => [m.paused ? `${plural(m.paused, 'task')} paused` : '', m.screenshots ? plural(m.screenshots, 'screenshot') : '', m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
-      m.file_dates ? `${plural(m.file_dates, 'date')} to fix` : '', m.early ? `${plural(m.early, 'date')} can't be right` : '', m.printed ? `${plural(m.printed, 'printed date')} to check` : '', m.dates ? `${plural(m.dates, 'date')} to save` : '',
-      toMove(m) ? `${plural(toMove(m), 'photo')} to move` : ''].filter(Boolean).join(' · ') },
+      m.file_dates ? `${plural(m.file_dates, 'date')} to fix` : '', m.early ? `${plural(m.early, 'date')} can't be right` : '', m.printed ? `${plural(m.printed, 'printed date')} to check` : '', m.dates ? `${plural(m.dates, 'date')} to save` : ''].filter(Boolean).join(' · ') },
+  { key: 'folders', icon: '▤', title: 'Folders', blurb: 'Move photos into your own folders, or sort them all.',
+    items: [{ tool: 'labels', title: 'Your folders' }, { tool: 'organize', line: 'Into folders by year, event, person or place.', status: true }, { tool: 'original', line: 'Open a folder by the name it had before it was sorted.' }, { tool: 'samefolders' }],
+    status: (m) => (toMove(m) ? `${plural(toMove(m), 'photo')} to move` : '') },
   { key: 'people', icon: '☺', title: 'People and tags', blurb: 'Name faces and events. Let AI suggest tags.',
     items: [{ place: 'people', line: 'Name faces and pets. Add birthdays.' }, { place: 'events' }, { tool: 'tagging' }, { place: 'review', when: () => S.lib.stats.review > 0 }, { tool: 'transcribe' }],
     status: (m) => (m.faces_off ? 'Faces aren\'t turned on yet'
       : [m.faces_groups ? `${plural(m.faces_groups, 'group')} to name` : '', S.lib.stats.review ? `${plural(S.lib.stats.review, 'tag')} to check` : ''].filter(Boolean).join(' · ')) },
   { key: 'share', icon: '⎘', title: 'Share and back up', blurb: 'A copy for the family, or a second copy for you.',
-    items: [{ tool: 'clone', line: 'Everything on another drive, for family or as your second copy.' }, { tool: 'secondcheck', status: true }, { tool: 'carry' }, { place: 'vault' }, { tool: 'labels' }] },
+    items: [{ tool: 'clone', line: 'Your photos on another drive, for family or as your second copy.' }, { tool: 'secondcheck', status: true }, { tool: 'carry' }, { place: 'vault' }] },
   { key: 'settings', icon: '⚙', title: 'Settings and help', blurb: 'Help, updates, product key, switch drive.',
     items: [{ tool: 'progress' }, { tool: 'help' }, { tool: 'updates' }, { tool: 'scan', status: true }, { tool: 'licence' }, { tool: 'drives' }, { tool: 'quit' }, { tool: 'desktop' }, { tool: 'jobs' }, { tool: 'diagnostics' }],
     more: [{ tool: 'library' }, { tool: 'videos' }, { tool: 'tidy' }, { tool: 'fingerprints' }, { tool: 'opensource' }],
