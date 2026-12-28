@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS photos (
 );
 CREATE INDEX IF NOT EXISTS ix_photos_taken ON photos(taken_at);
 CREATE INDEX IF NOT EXISTS ix_photos_folder ON photos(folder);
+CREATE INDEX IF NOT EXISTS ix_photos_folder_counts ON photos(folder, status, kind);
 
 CREATE TABLE IF NOT EXISTS tags (
     id INTEGER PRIMARY KEY,

@@ -74,7 +74,7 @@ LAYOUTS = {
                "blurb": "Pick what the folders are named after, and what goes inside what."},
 }
 # what "Your own order" is made of, from the outside in
-LEVELS = {"year": "Year", "month": "Month", "event": "Event", "person": "Person", "place": "Place", "folder": "Folder it was in"}
+LEVELS = {"year": "Year", "month": "Month", "event": "Event", "person": "Person", "people": "With or without people", "place": "Place", "folder": "Folder it was in"}
 
 # how month and day folders are named ("legacy" is how it named them at first; families who filed that way keep it)
 MONTH_STYLES = {
@@ -92,6 +92,7 @@ SEVERAL = "Several people"
 NO_ONE = "No one named"
 NO_PLACE = "Place unknown"
 NO_EVENT = "Other photos"
+WITH_PEOPLE, WITHOUT = "With people", "No people"  # one nobody looked at yet, or that might have somebody in it, is with the people
 VIDEOS = "Videos"
 
 # a photo's date that is only a guess (folder name, file date, a camera clock that was wrong) doesn't say
@@ -374,6 +375,18 @@ class _Facts:
             for r in c.execute("SELECT pt.photo_id, t.name FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
                                " WHERE t.grp='People' AND pt.status='ok' ORDER BY t.name"):
                 self.people.setdefault(r[0], []).append(r[1])
+        self.nobody: set[int] = set()
+        self.not_looked: set[int] = set()
+        if "people" in layouts:
+            from . import bestshot
+
+            bestshot.ensure_schema(c)
+            # (an app that can't look for people calls every photo one without: here that has to have been seen)
+            for i, level, seen in c.execute(f"SELECT p.id, {bestshot.level_sql(c)}, EXISTS (SELECT 1 FROM people_hint h WHERE h.photo_id=p.id) FROM photos p WHERE p.status NOT IN ('missing','archived') AND p.kind IN ('photo','video')"):
+                if level == bestshot.NO and seen:
+                    self.nobody.add(i)
+                elif level in (bestshot.NO, bestshot.NOT_YET):
+                    self.not_looked.add(i)
         if "place" in layouts:
             for r in c.execute("SELECT pt.photo_id, t.name FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
                                " WHERE t.grp='Places' AND pt.status='ok'"):
@@ -489,6 +502,8 @@ def _by_levels(r, o: dict, facts: _Facts, when, ydir: str) -> str:
             part = _event_label(r, facts, when, style, together) if when else NO_EVENT
         elif level == "person":
             part = _who(r, facts)
+        elif level == "people":
+            part = WITHOUT if r["id"] in facts.nobody else WITH_PEOPLE
         elif level == "place":
             part = _where(r, facts)
         else:
@@ -665,11 +680,15 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
             return p.startswith(f + "/")
         return True
 
+    everyone = rows
     rows = [r for r in rows if in_scope(r)]
     asked = len(rows)
     rows = [r for r in rows if not is_outside(r["path"])]  # its folder was unticked: not a photo to move
     left_outside = asked - len(rows)
+    moving = {r["id"] for r in rows}
+    twins = {((r["folder"] or "").lower(), os.path.splitext(r["filename"])[0].lower()) for r in everyone if r["id"] not in moving} if ids is not None else set()
     places = ownfolders.Places(lib)
+    places.main = dest_l  # the folder everything is sorted into isn't left alone because it was made in the app
     used = [(o["layout"], o["levels"])] + [(x["layout"], x["levels"]) for x in places.rows.values() if x["layout"]]
     facts = _Facts(lib, [r["id"] for r in rows], {k for k, _ in used} | {x for k, lv in used if k == "custom" for x in lv})
     disk = _Disk(lib)
@@ -699,10 +718,13 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
         mine = places.own(goes or r["folder"] or "")
         if goes and mine and mine["path"].lower() != goes.lower():
             mine = {**mine, "layout": None}  # a folder further down, picked on purpose
-        inside = o["within"] and mine and mine["path"].lower() == o["within"].lower()  # this is the folder being sorted
+        # this is the folder being sorted, or it's in one that is left alone otherwise
+        inside = o["within"] and mine and (o["within"].lower() + "/").startswith(mine["path"].lower() + "/")
+        put = not goes and not o["within"] and places.placed_here(r["id"], r["folder"])  # by hand, just this photo
         by = {**o, "layout": mine["layout"], "levels": mine["levels"]} if mine and mine["layout"] and not inside else o
-        if not goes and mine and not inside and not mine["layout"]:
-            left_own[mine["path"]] = left_own.get(mine["path"], 0) + 1
+        if put or (not goes and mine and not inside and not mine["layout"]):
+            own = r["folder"] if put else mine["path"]
+            left_own[own] = left_own.get(own, 0) + 1
             taken.add(r["path"].lower())
             continue
         base = o["dest"] if inside or not mine else mine["path"]
@@ -718,6 +740,8 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
         at = r["folder"] or ""
         if r["path"] != ours.get(r["id"]) and (safety.in_set(at) or (not goes and o["work"] == "stay" and work.belongs(at))):
             left_work[r["folder"]] = left_work.get(r["folder"], 0) + 1  # part of somebody's work: left with it
+            if goes:
+                skipped.append({"id": r["id"], "path": r["path"], "why": "It belongs to another program or a saved web page, which would break without it."})
             taken.add(r["path"].lower())
             continue
         if straight:
@@ -736,9 +760,10 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
             left_kept += 1
             taken.add(r["path"].lower())
             continue
-        if not goes and places.label(folder) != places.label(r["folder"] or ""):
+        # house photos are never sorted among the family's. The other way round, somebody gave a folder that sorting fills ("Duluth/No people") a label
+        if not goes and places.label(folder) != places.label(r["folder"] or "") and places.label(r["folder"] or "") != ownfolders.FAMILY:
             skipped.append({"id": r["id"], "path": r["path"],
-                            "why": f"{folder} has the label {places.label(folder)}, so photos with another label aren't sorted into it."})
+                            "why": f"{folder} has the label {ownfolders.shown(places.label(folder))}, so photos with another label aren't sorted into it."})
             taken.add(r["path"].lower())
             continue
         shut = closed(base if not straight else straight, folder)
@@ -747,6 +772,8 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
             taken.add(r["path"].lower())
             continue
         cars = _sidecars(disk, r, catalog_paths, sidecar_src)
+        if ((r["folder"] or "").lower(), os.path.splitext(r["filename"])[0].lower()) in twins:  # IMG_1.HEIC stays: what's shared stays with it
+            cars = [x for x in cars if x.lower().removeprefix("._").startswith(r["filename"].lower())]
         stem, ext = os.path.splitext(name)
         n = 1
         while True:
@@ -778,7 +805,7 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
         moves.append({"id": r["id"], "from": r["path"], "to": dst, "sidecars": car_pairs, "kind": r["kind"],
                       "thumb": r["thumb"], "taken_at": r["taken_at"]})
 
-    sidecar_n += _with_folder_file(disk, moves, rows, ids)
+    sidecar_n += _with_folder_file(disk, moves, everyone if into else rows, None if into else ids)
     run = _check_run(run) if run else new_run()
     out = {"run": run, "made": now(), "kind": "reorganize", "options": o, "considered": len(rows),
            "moves": moves, "unchanged": unchanged, "skipped": skipped, "renamed": renamed,
@@ -786,6 +813,7 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
            "kept": kept, "left_kept": left_kept, "left_outside": left_outside,
            "opens": sorted(opens), "joins": [{"folder": f, "files": n} for f, n in labels.already_in(lib, sorted(opens)).items()] if write else [],
            "left_work": sum(left_work.values()), "work_folders": sorted(left_work, key=lambda f: (-left_work[f], f))[:200],
+           "not_looked": len(facts.not_looked & moving),
            "left_own": sum(left_own.values()), "own_folders": sorted(left_own, key=lambda f: (-left_own[f], f))[:200],
            "auto": ids is not None, "quiet": quiet, **({"into": into} if into else {})}
     if write and (moves or ids is None):
@@ -872,7 +900,7 @@ def summary(p: dict, limit: int = 300) -> dict:
             "left_undated": p.get("left_undated", 0), "left_work": p.get("left_work", 0),
             "kept": p.get("kept", []), "left_kept": p.get("left_kept", 0),
             "work_folders": p.get("work_folders", [])[:20], "left_own": p.get("left_own", 0), "own_folders": p.get("own_folders", [])[:20],
-            "left_outside": p.get("left_outside", 0), "joins": p.get("joins", []),
+            "not_looked": p.get("not_looked", 0), "left_outside": p.get("left_outside", 0), "joins": p.get("joins", []),
             "sources": [{"folder": f, "count": n} for f, n in sorted(sources.items(), key=lambda x: (-x[1], x[0].lower()))],
             "bytes": p["bytes"], "folders": len(folders), "tree": tree_list,
             "moves": [{k: m[k] for k in ("id", "from", "to", "kind", "thumb", "taken_at")} for m in p["moves"][:limit]]}
@@ -950,7 +978,7 @@ def runs(lib: Library) -> list[dict]:
         if p.get("quiet"):
             continue
         moved = len(_undo_lines(lib, run))
-        out.append({"run": run, "made": p.get("applied") or p.get("made"), "moved": moved,
+        out.append({"run": run, "by_hand": bool(p.get("into")), "made": p.get("applied") or p.get("made"), "moved": moved,
                     "layout": "Moved by hand" if p.get("into") else LAYOUTS.get(p["options"]["layout"], {}).get("title", ""),
                     "dest": p.get("into") or p["options"]["dest"],
                     "undone": p.get("undone"), "result": p.get("result")})
@@ -1015,6 +1043,40 @@ def _free_slot(lib: Library, paths: dict[str, int], rel: str, me: int) -> str:
             return cand
         n += 1
         cand = f"{stem} ({n}){ext}"
+
+
+def in_group(lib: Library, run: str, top: str) -> list[int]:
+    """The photos a preview puts into one of the folders it shows, to move them somewhere else instead."""
+    p = load_plan(lib, run)
+    start = p["options"]["dest"].lower() + "/"
+    return [m["id"] for m in p["moves"] if ((m["to"][len(start):] if m["to"].lower().startswith(start) else m["to"]).split("/")[:-1] or ["(top)"])[0] == top]
+
+
+def finish_cut_off(lib: Library) -> int:
+    """The power went, or the app was closed, right after a photo was moved: what belongs to it follows, and the catalog hears of it.
+    Only the last line of a run can be such a move. Returns how many there were."""
+    from . import lineage
+
+    c, n = lib.conn(), 0
+    d = _plans_dir(lib)
+    names = sorted((x for x in (os.listdir(d) if os.path.isdir(d) else []) if x.startswith(UNDO_PREFIX) and x.endswith(".jsonl")), reverse=True)
+    for name in names[:5]:
+        lines = _undo_lines(lib, name[len(UNDO_PREFIX):-6])
+        m = lines[-1] if lines else None
+        r = c.execute("SELECT path FROM photos WHERE id=?", (m["id"],)).fetchone() if m else None
+        to = lib.abs_path(m["to"]) if m else ""
+        if not r or r["path"] != m["from"] or os.path.lexists(lib.abs_path(m["from"])) or not os.path.isfile(to) or m.get("size") not in (None, os.path.getsize(to)):
+            continue
+        lineage.record(lib, m["id"], "reorganize", m["to"], commit=False)
+        for s, t in m.get("sidecars") or []:
+            if os.path.isfile(lib.abs_path(s)) and not os.path.lexists(lib.abs_path(t)):
+                _move(lib, s, t)
+        folder, filename = _split(m["to"])
+        c.execute("UPDATE photos SET path=?, folder=?, filename=? WHERE id=?", (m["to"], folder, filename, m["id"]))
+        c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (m["to"], m["from"]))
+        c.commit()
+        n += 1
+    return n
 
 
 # ------------------------------------------------------------------ the job
@@ -1130,6 +1192,7 @@ class Reorganizer:
         if p.get("opens"):
             labels.open_for_sorting(lib, p["opens"])
         is_outside = labels.outside(lib)
+        within, by_label = p["options"].get("within"), ownfolders.Places(lib)
         stop_at = {"", p["options"]["dest"].lower()} | {x.lower() for x in ownfolders.Places(lib).own_paths()}
         paths = _catalog_paths(c)
         with safety.Journal(self._undo_path()) as undo:
@@ -1147,6 +1210,13 @@ class Reorganizer:
                 if is_outside(m["from"]):
                     self._fail(m["from"], labels.OUTSIDE)
                     continue
+                if not p.get("into") and not within:
+                    said = ownfolders.Places(lib, c)  # somebody may give a folder a label while this is at work
+                    said.main = p["options"]["dest"].lower()
+                    was, own = said.label(_split(m["from"])[0]), said.own(_split(m["from"])[0])
+                    if (was != ownfolders.FAMILY and was != said.label(_split(m["to"])[0])) or (own and not own["layout"]) or said.placed_here(m["id"], _split(m["from"])[0]):
+                        self._fail(m["from"], "You said meanwhile that it belongs in this folder, so it stays there.")
+                        continue
                 if not os.path.isfile(lib.abs_path(m["from"])):
                     self._fail(m["from"], "The file isn't on the drive any more.")
                     continue
@@ -1176,7 +1246,8 @@ class Reorganizer:
                 folder, filename = _split(dst)
                 c.execute("UPDATE photos SET path=?, folder=?, filename=? WHERE id=?", (dst, folder, filename, m["id"]))
                 c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (dst, m["from"]))
-                foldernames.tag(lib, m["id"], (first or {}).get("orig_folder") or _split(m["from"])[0])  # "Fargo trip" stays with it
+                if not p.get("into") or by_label.label(_split(m["from"])[0]) == by_label.label(folder):  # out of the house's folder, it's no house photo any more
+                    foldernames.tag(lib, m["id"], (first or {}).get("orig_folder") or _split(m["from"])[0])  # "Fargo trip" stays with it
                 c.commit()  # one file at a time: never hold the catalog's write lock across the batch
                 paths.pop(m["from"].lower(), None)
                 paths[dst.lower()] = m["id"]

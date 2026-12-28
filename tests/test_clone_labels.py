@@ -115,7 +115,7 @@ def test_the_page_gets_each_label_by_itself(lib, env):  # noqa: F811
     assert of["Family"]["files"] + of["Property"]["files"] == m["files"]
     assert sum(x["bytes"] for x in m["labels"]) + m["rest"] == m["bytes"]
     quick = clone._by_label(lib, clone._catalog_by_label(lib))
-    assert {x["name"]: x["files"] for x in quick} == {k: v["files"] for k, v in of.items()}
+    assert {x["name"]: x["files"] for x in quick["labels"]} == {k: v["files"] for k, v in of.items()}
 
 
 def test_an_unfinished_copy_is_picked_up_with_fewer_labels(lib, env, tmp_path, monkeypatch):  # noqa: F811
@@ -173,7 +173,7 @@ def test_checking_the_copy_never_brings_over_what_stayed(lib, env, tmp_path, mon
     for how in ("new", "fill"):
         job = secondcheck.Check(lib, t, how=how).start()
         job.thread.join(60)
-        assert job.ctl.state == "done", job.status()
+        assert job.ctl.state == "done", job.__dict__
         assert job.result["missing"] == 0 and job.result["apart"] >= 2 and job.result["apart_labels"] == ["Property"]
     assert not _leaks(gift)
 
@@ -191,3 +191,46 @@ def test_the_server_never_guesses_which_labels_go(base, env, tmp_path, monkeypat
     assert st == 200, raw
     STATE.cloning.thread.join(60)
     assert STATE.cloning.result["finished"] and not any("Maine" in f for f in _files(gift))
+
+
+def test_a_folder_with_two_labels_goes_with_either_and_is_counted_once(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    _house(lib, env)
+    ownfolders.set_label(lib, "Pictures/Maine", ["Family", "Property"])
+    m = clone._measured(lib, clone.make_plan(lib, look=True))
+    assert sum(g["files"] for g in m["groups"]) == m["files"] < sum(x["files"] for x in m["labels"])
+    assert ["Family", "Property"] in [g["labels"] for g in m["groups"]]
+    assert _run(lib, gift, going=["Family"]).result["finished"]
+    copy = _open(gift)
+    assert any(p.startswith("Pictures/Maine/") for p in _paths(copy)) and ownfolders.used(copy) == []  # and nothing says Property there
+    copy.close()
+
+
+def test_a_photo_on_its_way_goes_only_when_both_folders_do(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    ids = _house(lib, env)
+    os.makedirs(os.path.join(env, "Pictures/Party"), exist_ok=True)
+    ownfolders.place(lib, [ids[1]], "Pictures/Party")  # still in the house folder, so its name would tell
+    lake = _id(lib, "Pictures/2005 Lake Trip/DSC0001.jpg")
+    ownfolders.place(lib, [lake], "Quillhouse")
+    assert _run(lib, gift, going=["Family"]).result["finished"]
+    assert not _leaks(gift)
+    copy = _open(gift)
+    assert "Pictures/2005 Lake Trip/DSC0001.jpg" not in _paths(copy)
+    copy.close()
+
+
+def test_a_label_said_after_the_check_counts_when_files_are_added(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    ownfolders.set_label(lib, "Pictures/Maine", "Work")
+    assert _run(lib, gift, going=["Family"]).result["finished"]
+    _photo(env, "Quillhouse/Boilerplate-77.jpg", "red")
+    scan(lib)
+    t = next(x for x in secondcheck.targets(lib) if x["root"] == os.path.abspath(gift))
+    for how in ("new", "fill"):
+        job = secondcheck.Check(lib, t, how=how).start()
+        job.thread.join(60)
+        assert job.ctl.state == "done", job.ctl.__dict__
+        assert (job.result["missing"], how) in ((1, "new"), (0, "fill"))
+        ownfolders.set_label(lib, "Quillhouse", "Property")
+    assert not any("Quillhouse" in f for f in _files(gift))

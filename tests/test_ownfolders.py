@@ -145,7 +145,7 @@ def test_labels(base, env, lib):  # noqa: F811
     st = ownfolders.states(lib, ["Pictures"])["Pictures"]
     assert st["tag"] == "Cabin" and st["tags_inside"] == ["Family"]
     _post(base, "/api/folders/forget-label", {"name": "Cabin"}, 409)
-    _post(base, "/api/folders/label", {"path": "Pictures", "tag": "Family"})  # everything inside follows
+    _post(base, "/api/folders/label", {"path": "Pictures", "tag": "Family", "inside": True})  # everything inside follows
     assert not ownfolders.Places(lib).rows
     _post(base, "/api/folders/forget-label", {"name": "Cabin"})
     assert "Cabin" not in ownfolders.names(lib)
@@ -221,3 +221,108 @@ def test_no_people(base, lib):  # noqa: F811
     assert MAINE in paths(lib, somebody="yes")
     left = _get(base, "/api/people-look")
     assert left["left"] > 0 or not bestshot.can_see_people()
+
+
+def test_a_second_move_wins(base, env, lib):  # noqa: F811
+    """Sent to one folder and right after to another: the first move leaves it to the second."""
+    from familyphotos import server
+
+    i = _ids(base)[LAKE]
+    for d in ("House", "Trips"):
+        os.mkdir(os.path.join(env, d))
+    ownfolders.place(lib, [i], "House")
+    ownfolders.place(lib, [i], "Trips")
+    server._move_by_hand(lib, reorganize.new_run(), "House", {i: "House"})
+    time.sleep(0.5)
+    assert ownfolders.Places(lib).going == {i: "Trips"} and LAKE in _files(env)
+    server._finish_moves(lib)
+    for _ in range(200):
+        if not ownfolders.Places(lib).going:
+            break
+        time.sleep(0.05)
+    assert "Trips/DSC0001.jpg" in _files(env)
+
+
+def test_a_photo_put_into_a_sorted_folder_stays_there(base, env, lib):  # noqa: F811
+    p = _preview(base, layout="year_month", dest="Photos", scope="all")
+    _post(base, "/api/reorganize/apply", {"run": p["run"], "confirm": True, "without_copy": True, "understood": True})
+    _wait(base)
+    i = _ids(base)["Photos/2005/July/DSC0001.jpg"]
+    _move(base, ids=[i], to="Photos/2012")
+    assert "Photos/2012/DSC0001.jpg" in _files(env)
+    p = _preview(base, layout="year_month", dest="Photos", scope="all")
+    assert i not in {m["id"] for m in p["moves"]}
+
+
+def test_with_and_without_people(base, lib):  # noqa: F811
+    from familyphotos import bestshot
+
+    c = lib.conn()
+    bestshot.ensure_schema(c)
+    i = _ids(base)
+    c.execute("INSERT INTO people_hint(photo_id, faces, body, face, v) VALUES (?,0,0,0,?), (?,1,1,1,?)",
+              (i[LAKE], bestshot.HINT_VERSION, i[MAINE], bestshot.HINT_VERSION))
+    c.commit()
+    p = _preview(base, layout="custom", levels=["people", "year"], dest="Photos", scope="all")
+    to = {m["from"]: m["to"] for m in p["moves"]}
+    assert to[LAKE] == "Photos/No people/2005/DSC0001.jpg" and to[MAINE] == "Photos/With people/2012/IMG_1001.jpg"
+    assert p["not_looked"] > 0
+    got = _get(base, f"/api/reorganize/group?run={p['run']}&top=No%20people")
+    assert got["ids"] == [i[LAKE]]
+
+
+def test_more_than_one_label(base, lib):  # noqa: F811
+    _post(base, "/api/folders/label", {"path": "Pictures/Maine", "tags": ["Work", "Family"]})
+    assert ownfolders.states(lib, ["Pictures/Maine"])["Pictures/Maine"]["tag"] == "Family and Work"
+    assert MAINE in paths(lib, label="Family") and MAINE in paths(lib, label="Work")
+    _post(base, "/api/folders/forget-label", {"name": "Work"}, 409)
+    page = _get(base, "/api/folders/page?path=")
+    assert {x["name"]: x["spare"] for x in page["labels"]} == {"Family": False, "Property": False, "Work": False}
+
+
+def test_a_folder_moved_in_file_explorer_takes_its_label_along(base, env, lib):  # noqa: F811
+    ownfolders.set_label(lib, "Pictures/Maine", "Property")
+    os.makedirs(os.path.join(env, "Old"))
+    os.rename(os.path.join(env, "Pictures", "Maine"), os.path.join(env, "Old", "Maine"))
+    scan(lib)
+    assert ownfolders.Places(lib).label("Old/Maine") == "Property"
+
+
+@pytest.mark.parametrize("step", ["photo", "clip"])
+def test_a_move_by_hand_cut_off_at_any_step_is_finished_with_all_that_belongs_to_it(base, env, lib, step, monkeypatch):  # noqa: F811
+    from familyphotos import server
+
+    beside = os.path.join(env, "Pictures/2005 Lake Trip/DSC0001.xmp")
+    with open(beside, "w") as f:
+        f.write("a note")
+    before = _files(env)
+    os.mkdir(os.path.join(env, "House"))
+    real, n = reorganize._move, []
+
+    def cut(lib_, a, b, *rest):
+        n.append(a)
+        if len(n) > (1 if step == "photo" else 2):
+            raise SystemExit
+        real(lib_, a, b, *rest)
+        if len(n) == (1 if step == "photo" else 2):
+            raise SystemExit  # the power went right after this file
+
+    i = _ids(base)[LAKE]
+    to, ids = ownfolders.place(lib, [i], "House")
+    p = reorganize.plan(lib, {}, ids={i}, run=reorganize.new_run(), into=to)
+    monkeypatch.setattr(reorganize, "_move", cut)
+    job = reorganize.Reorganizer(lib, p["run"])
+    try:
+        job._work() if hasattr(job, "_work") else job._run()
+    except SystemExit:
+        pass
+    monkeypatch.setattr(reorganize, "_move", real)
+    assert not lib.conn().in_transaction or lib.conn().rollback() is None
+    server._finish_moves(lib)
+    for _ in range(200):
+        if not ownfolders.Places(lib).going:
+            break
+        time.sleep(0.05)
+    now = _files(env)
+    assert {"House/DSC0001.jpg", "House/DSC0001.xmp"} <= set(now) and len(now) == len(before)
+    assert _ids(base)["House/DSC0001.jpg"] == i

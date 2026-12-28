@@ -658,11 +658,12 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         c = lib.conn()
         bestshot.ensure_schema(c)
         want = {"no": bestshot.NO, "yes": bestshot.YES, "maybe": bestshot.MAYBE}.get(params["somebody"][0], bestshot.NOT_YET)
-        where.append(f"p.kind='photo' AND {bestshot.level_sql(c)} = {want}")
+        seen = " AND p.id IN (SELECT photo_id FROM people_hint)" if want == bestshot.NO else ""  # never a guess of an app that can't look
+        where.append(f"p.kind='photo' AND {bestshot.level_sql(c)} = {want}{seen}")
     if params.get("folder"):
         f = params["folder"][0]
-        where.append("(p.folder = ? OR p.folder LIKE ?)")
-        args.extend([f, f + "/%"])
+        where.append("(p.folder = ? OR substr(p.folder, 1, ?) = ?)")
+        args.extend([f, len(f) + 1, f + "/"])
     if params.get("since"):  # what the last import added (its finish screen)
         where.append("p.added_at >= ?")
         args.append(params["since"][0])

@@ -1,10 +1,11 @@
 """Manage › Folders: labels for folders (Family, Property, Work, anything), folders of your own, and photos moved into a folder by hand.
 
 * Label: what a folder's photos are for. A folder has the label of the closest folder around it that has one, and Family when nobody said
-  anything. Copy drive takes only the labels that are ticked (`clone.py`), so a photo's label is always that of the folder it's in: there is
+  anything. It can have more than one ("Family" and "Work"), kept as one text with line breaks (`parts`). Copy drive takes only the labels that are ticked (`clone.py`), so a photo's label is always that of the folder it's in: there is
   nothing to keep in step, and a file moved in File Explorer counts for where it is now.
-* Own folder: made in the app, moved into by hand, or given another label than Family. Sorting (`reorganize.py`) never takes photos out of it.
+* Own folder: made in the app, or given another label than Family. Sorting (`reorganize.py`) never takes photos out of it.
   It can have a layout of its own ("Sort inside this folder"); without one everything stays where it was put.
+* `own_photos`: photos moved by hand into a folder that isn't one's own. Sorting leaves each one there, and sorts the others around it.
 * `to_place`: photos somebody just moved, until their files have followed (`server._move_by_hand`). They count for the new folder at once, so
   a copy made in that moment already leaves them out. Also what finishes a move that was cut off, when the drive opens again.
 
@@ -12,6 +13,7 @@ Which folders are in the library at all (and which are private) is said in label
 """
 from __future__ import annotations
 
+import collections
 import json
 import os
 import re
@@ -21,6 +23,7 @@ from .catalog import Library, now
 
 FAMILY = "Family"
 READY = ("Property", "Work")  # offered from the start, beside Family
+FOLDER_MOVE = "folder_on_its_way"  # in meta: [old, new] of a whole folder that is being moved
 NAMES = "folder_label_names"  # in meta: the labels somebody made
 TAKEN = {"private", "left out"}  # these say that a folder isn't in the library
 MOST = 30
@@ -33,6 +36,7 @@ class CantMove(Exception):
 def ensure_schema(c) -> None:
     if _has(c):
         return
+    c.execute("CREATE TABLE IF NOT EXISTS own_photos (photo_id INTEGER PRIMARY KEY, folder TEXT NOT NULL)")
     c.execute("CREATE TABLE IF NOT EXISTS own_folders (path TEXT PRIMARY KEY COLLATE NOCASE, label TEXT, own INTEGER NOT NULL DEFAULT 0,"
               " layout TEXT, levels TEXT, at TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS to_place (photo_id INTEGER PRIMARY KEY, folder TEXT NOT NULL, at TEXT)")
@@ -40,7 +44,7 @@ def ensure_schema(c) -> None:
 
 
 def _has(c) -> bool:
-    return c.execute("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('own_folders','to_place')").fetchone()[0] == 2
+    return c.execute("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('own_folders','own_photos','to_place')").fetchone()[0] == 3
 
 
 def _ups(rel: str):
@@ -50,6 +54,20 @@ def _ups(rel: str):
         rel = rel.rpartition("/")[0]
 
 
+def parts(label: str) -> list[str]:
+    """The labels of a folder that has more than one."""
+    return label.split("\n")
+
+
+def shown(label: str) -> str:
+    return " and ".join(parts(label))
+
+
+def goes(label: str, going) -> bool:
+    """Does a folder with this label go along, when these are picked? None is all of them."""
+    return going is None or any(x in going for x in parts(label))
+
+
 class Places:
     """What the folders were said to be, read once. It holds for one task: ask again for the next one."""
 
@@ -57,10 +75,13 @@ class Places:
         c = c or lib.conn()
         self.rows: dict[str, dict] = {}
         self.going: dict[int, str] = {}
+        self.by_hand: dict[int, str] = {}
+        self.main = _main(lib)
         if _has(c):
             for path, label, own, layout, levels in c.execute("SELECT path, label, own, layout, levels FROM own_folders").fetchall():
                 self.rows[path.lower()] = {"path": path, "label": label, "own": bool(own), "layout": layout, "levels": json.loads(levels or "[]")}
             self.going = dict(c.execute("SELECT photo_id, folder FROM to_place").fetchall())
+            self.by_hand = {i: f.lower() for i, f in c.execute("SELECT photo_id, folder FROM own_photos")}
         self._labels: dict[str, str] = {}
 
     def label(self, folder: str) -> str:
@@ -72,18 +93,32 @@ class Places:
 
     def own(self, folder: str) -> dict | None:
         """The folder of their own these photos are in, which sorting leaves alone."""
+        shared = None  # a Family folder inside somebody's Property folder: still theirs, and not sorted away
         for p in _ups(folder) if self.rows else ():
             r = self.rows.get(p)
-            if r and (r["own"] or r["label"]):
-                return r if r["own"] or r["label"] != FAMILY else None
+            if not r or (p == self.main and r["label"] in (None, FAMILY)):  # photos are sorted into the main folder, also when it was made in the app
+                continue
+            if r["own"] or r["label"] not in (None, FAMILY):
+                return {**r, "path": shared["path"], "layout": None} if shared else r
+            if r["label"] == FAMILY and not shared:
+                shared = r
         return None
+
+    def placed_here(self, pid: int, folder: str) -> bool:
+        """Did somebody put this photo in the folder it's in?"""
+        return self.by_hand.get(pid) == (folder or "").lower()
+
+    def goes(self, pid: int, folder: str, archived_from: str | None, going) -> bool:
+        """Does this photo go along on a copy with these labels? While it's being moved, both folders have to."""
+        return going is None or (goes(self.of_photo(pid, folder, archived_from), going)
+                                 and (pid not in self.going or goes(self.label(folder), going)))
 
     def of_photo(self, pid: int, folder: str, archived_from: str | None = None) -> str:
         """The label of one photo: where it's going, else where it is (for an archived one, where it was)."""
         return self.label(self.going.get(pid) or (archived_from.rpartition("/")[0] if archived_from else folder))
 
     def own_paths(self) -> list[str]:
-        return [r["path"] for r in self.rows.values() if r["own"] or r["label"] not in (None, FAMILY)]
+        return [r["path"] for r in self.rows.values() if r["own"] or r["label"]]
 
 
 # ------------------------------------------------------------------ labels
@@ -93,13 +128,13 @@ def names(lib: Library) -> list[str]:
         made = [str(x) for x in json.loads(lib.meta_get(NAMES) or "[]")]
     except (ValueError, TypeError):
         made = []
-    used = [r["label"] for r in Places(lib).rows.values() if r["label"]]
+    used = [x for r in Places(lib).rows.values() if r["label"] for x in parts(r["label"])]
     return list({x.lower(): x for x in reversed([FAMILY, *READY, *made, *sorted(used)])}.values())[::-1]
 
 
 def used(lib: Library) -> list[str]:
     """The labels to filter by: Family and the ones a folder has. None when everything is Family."""
-    there = {r["label"] for r in Places(lib).rows.values() if r["label"]} | {FAMILY}
+    there = {x for r in Places(lib).rows.values() if r["label"] for x in parts(r["label"])} | {FAMILY}
     return [x for x in names(lib) if x in there] if len(there) > 1 else []
 
 
@@ -121,15 +156,20 @@ def _tidy(c) -> None:
     c.execute("DELETE FROM own_folders WHERE label IS NULL AND own=0 AND layout IS NULL")
 
 
-def set_label(lib: Library, path: str, name: str) -> str:
-    """Everything in this folder gets this label, also the folders inside it that had another one."""
+def set_label(lib: Library, path: str, name: str | list[str], inside: bool = False) -> str:
+    """This folder gets this label (or these). The folders inside follow, apart from ones with a label of their own; `inside`: those too."""
     c = lib.conn()
     ensure_schema(c)
-    name = check_name(lib, name)
-    if name not in names(lib):
-        made = json.loads(lib.meta_get(NAMES) or "[]")
-        lib.meta_set(NAMES, json.dumps([*made, name]))
-    c.execute("UPDATE own_folders SET label=NULL WHERE path=? OR substr(path,1,?)=? COLLATE NOCASE", (path, len(path) + 1, path + "/"))
+    said = {check_name(lib, n) for n in ([name] if isinstance(name, str) else name)}
+    if not said:
+        raise CantMove("Pick at least one label.")
+    new = [n for n in said if n not in names(lib)]
+    if new:
+        lib.meta_set(NAMES, json.dumps([*json.loads(lib.meta_get(NAMES) or "[]"), *new]))
+    name = "\n".join(n for n in names(lib) if n in said)
+    c.execute("UPDATE own_folders SET label=NULL WHERE path=?", (path,))
+    if inside:
+        c.execute("UPDATE own_folders SET label=NULL WHERE substr(path,1,?)=? COLLATE NOCASE", (len(path) + 1, path + "/"))
     _tidy(c)
     if Places(lib).label(path) != name:  # otherwise the folder around it says the same
         _row(c, path, label=name)
@@ -139,7 +179,7 @@ def set_label(lib: Library, path: str, name: str) -> str:
 
 def forget_label(lib: Library, name: str) -> None:
     """Take a label off the list. Only one that no folder has: its photos would become family photos, and go into copies."""
-    n = sum(r["label"] == name and os.path.isdir(lib.abs_path(r["path"])) for r in Places(lib).rows.values())
+    n = sum(name in parts(r["label"] or "") and os.path.isdir(lib.abs_path(r["path"])) for r in Places(lib).rows.values())
     if n:
         raise CantMove(f"{'A folder has' if n == 1 else f'{n} folders have'} this label. Give {'it' if n == 1 else 'them'} another one first.")
     lib.meta_set(NAMES, json.dumps([x for x in json.loads(lib.meta_get(NAMES) or "[]") if x != name]))
@@ -152,8 +192,8 @@ def states(lib: Library, folders: list[str]) -> dict[str, dict]:
     for f in folders:
         low, mine = f.lower() + "/", pl.label(f)
         rec = pl.own(f)
-        out[f] = {"tag": mine, "own": rec is not None, "layout": rec["layout"] if rec and rec["path"].lower() == f.lower() else None,
-                  "tags_inside": sorted({r["label"] for p, r in pl.rows.items() if r["label"] and p.startswith(low)} - {mine})}
+        out[f] = {"tag": shown(mine), "tags": parts(mine), "own": rec is not None, "layout": rec["layout"] if rec and rec["path"].lower() == f.lower() else None,
+                  "tags_inside": sorted({x for p, r in pl.rows.items() if r["label"] and p.startswith(low) for x in parts(r["label"])} - set(parts(mine)))}
     return out
 
 
@@ -166,7 +206,7 @@ def where(lib: Library, name: str) -> tuple[str, list]:
     # Family is everything that isn't something else, so the few folders are listed and not the many
     folders = {f for (f,) in c.execute("SELECT DISTINCT folder FROM photos")} | set(pl.going.values())
     family = name == FAMILY
-    these = json.dumps([f for f in folders if (pl.label(f) != FAMILY if family else pl.label(f) == name)])
+    these = json.dumps([f for f in folders if (name in parts(pl.label(f))) != family])
     at = "COALESCE((SELECT t.folder FROM to_place t WHERE t.photo_id=p.id), p.folder)" if pl.going else "p.folder"
     return f"{at} {'NOT IN' if family else 'IN'} (SELECT value FROM json_each(?))", [these]
 
@@ -175,15 +215,15 @@ def counts(lib: Library) -> dict[str, int]:
     """Photos, videos and documents of each label."""
     c = lib.conn()
     pl = Places(lib)
-    out = {n: 0 for n in names(lib)}
+    out = collections.Counter({n: 0 for n in names(lib)})
     for folder, n in c.execute("SELECT folder, COUNT(*) FROM photos WHERE status NOT IN ('missing','archived') GROUP BY folder"):
-        out[pl.label(folder)] = out.get(pl.label(folder), 0) + n
+        out.update(dict.fromkeys(parts(pl.label(folder)), n))
     for pid, to in pl.going.items():
         r = c.execute("SELECT folder FROM photos WHERE id=? AND status NOT IN ('missing','archived')", (pid,)).fetchone()
         if r:
-            out[pl.label(r[0])] -= 1
-            out[pl.label(to)] = out.get(pl.label(to), 0) + 1
-    return out
+            out.subtract(parts(pl.label(r[0])))
+            out.update(parts(pl.label(to)))
+    return dict(out)
 
 
 def folder_counts(lib: Library) -> dict[str, int]:
@@ -213,13 +253,13 @@ def check_place(lib: Library, path: str) -> str:
         raise CantMove("That folder is kept for the computer or for Hand-Down Drive. Pick another one.")
     if not os.path.isdir(lib.abs_path(rel)):
         raise CantMove("That folder isn't on the drive any more.")
-    if os.path.commonpath([os.path.realpath(lib.drive_root), os.path.realpath(lib.abs_path(rel))]) != os.path.realpath(lib.drive_root):
+    if not all(safety.real_folder(lib.abs_path("/".join(parts[:i]))) for i in range(1, len(parts) + 1)):
         raise CantMove("That folder is a link to another place.")
     said = safety.breaks(rel) or ("another program" if safety.in_set(rel) else None)
     if said:
         raise CantMove(f"That folder belongs to {said}, so photos can't be put into it.")
     if labels.private_check(lib)(rel):
-        raise CantMove("That folder is private, so it isn't in your library. Pick another one, or change that under Folders first.")
+        raise CantMove("That folder is private. Pick another one, or change it in Manage › Folders › Your folders.")
     return rel
 
 
@@ -283,20 +323,26 @@ def place_folder(lib: Library, path: str, to: str) -> tuple[str, list[int]]:
         raise CantMove("It's in that folder already.")
     to = _open(lib, to)
     new = f"{to}/{path.rpartition('/')[2]}"
-    if os.path.lexists(lib.abs_path(new)):
+    if os.path.lexists(lib.abs_path(new)) and not _hollow(lib.abs_path(new)):  # (Undo leaves an empty one behind)
         raise CantMove(f"There is a folder called {path.rpartition('/')[2]} there already. Open it, and move the photos into it.")
     c = lib.conn()
     rows = c.execute("SELECT id, path, folder FROM photos WHERE lower(substr(path,1,?))=lower(?) AND kind IN ('photo','video')"
                      " AND status NOT IN ('missing','archived')", (len(path) + 1, path + "/")).fetchall()
     if not rows:
         raise CantMove("There are no photos of your library in that folder.")
-    os.mkdir(lib.abs_path(new))
+    os.makedirs(lib.abs_path(new), exist_ok=True)
+    lib.meta_set(FOLDER_MOVE, json.dumps([path, new]))
     for r in list(Places(lib).rows.values()):  # the old lines stay: Undo puts the photos back under them
         if (r["path"].lower() + "/").startswith(low):
             c.execute("INSERT OR REPLACE INTO own_folders(path, label, own, layout, levels, at) SELECT ?, label, own, layout, levels, ? FROM own_folders"
                       " WHERE path=?", (new + r["path"][len(path):], now(), r["path"]))
     _row(c, new, own=1)
     return new, _going(lib, rows, new, lambda r: new + r["folder"][len(path):])
+
+
+def _hollow(folder: str) -> bool:
+    """No file in it, however deep."""
+    return os.path.isdir(folder) and safety.real_folder(folder) and not any(names for _, _, names in os.walk(folder))
 
 
 def _main(lib: Library) -> str:
@@ -317,7 +363,7 @@ def _open(lib: Library, to: str) -> str:
     to = check_place(lib, to)
     if labels.outside(lib)(to + "/x"):
         if any(v == "work" and (to.lower() + "/").startswith(k.lower() + "/") for k, v in labels.read(lib).items()):
-            raise CantMove("That folder is left out of your library. Pick another one, or change that under Folders first.")
+            raise CantMove("That folder is left out of your library. Pick another one, or change it in Manage › Folders › Your folders.")
         labels.open_for_sorting(lib, [to])  # what's in it now stays out of the library
     return to
 
@@ -329,17 +375,20 @@ def _going(lib: Library, rows: list, to: str, folder_of) -> list[int]:
     pl, is_outside = Places(lib), labels.outside(lib)
     go = [r for r in rows if pl.going.get(r["id"], r["folder"]).lower() != folder_of(r).lower() and not is_outside(r["path"])]
     ids = [r["id"] for r in go]
-    if go and to.lower() != _main(lib) and pl.own(to) is None and not (to.lower().startswith(_main(lib) + "/") and _sorted(c, to, ids)):
-        _row(c, to, own=1)
+    if go and to.lower() != _main(lib) and pl.own(to) is None and not _in_use(c, to, ids):
+        _row(c, to, own=1)  # an empty folder that gets its first photos by hand is one's own
+    # in any other folder it's only these photos that stay where they were put, and the ones beside them are sorted like before
+    c.executemany("INSERT OR REPLACE INTO own_photos(photo_id, folder) VALUES (?,?)", [(r["id"], folder_of(r)) for r in go if folder_of(r).lower() != _main(lib)])
     c.executemany("INSERT OR REPLACE INTO to_place(photo_id, folder, at) VALUES (?,?,?)", [(r["id"], folder_of(r), now()) for r in go])
     c.commit()
     return ids
 
 
-def _sorted(c, to: str, ids: list[int]) -> bool:
-    """A folder that sorting made ("2009/July") stays one: a photo put into it by hand doesn't turn it into a folder of its own."""
-    return c.execute("SELECT 1 FROM photos WHERE folder=? COLLATE NOCASE AND status NOT IN ('missing','archived')"
-                     " AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1", (to, json.dumps(ids))).fetchone() is not None
+def _in_use(c, to: str, ids: list[int]) -> bool:
+    """There are other photos of the library in this folder, or further down in it. One photo put into "Pictures" must not stop everything
+    in there from being sorted."""
+    return c.execute("SELECT 1 FROM photos WHERE (folder=? COLLATE NOCASE OR substr(folder,1,?)=? COLLATE NOCASE) AND status NOT IN ('missing','archived')"
+                     " AND id NOT IN (SELECT value FROM json_each(?)) LIMIT 1", (to, len(to) + 1, to + "/", json.dumps(ids))).fetchone() is not None
 
 
 def waiting(lib: Library) -> dict[str, list[int]]:
@@ -359,11 +408,12 @@ def left_empty(lib: Library, path: str) -> None:
         reorganize._rmdirs(lib, os.path.relpath(d, lib.drive_root).replace(os.sep, "/"), {path.rpartition("/")[0].lower(), ""})
 
 
-def placed(lib: Library, ids) -> None:
-    """Their files are where they belong (or can't get there): nothing is on its way any more."""
+def placed(lib: Library, went: dict[int, str]) -> None:
+    """Their files are where they belong (or can't get there): nothing is on its way any more. {photo: folder}: one that was sent somewhere
+    else meanwhile is still on its way there."""
     c = lib.conn()
     if _has(c):
-        c.executemany("DELETE FROM to_place WHERE photo_id=?", [(int(i),) for i in ids])
+        c.executemany("DELETE FROM to_place WHERE photo_id=? AND folder=?", list(went.items()))
         c.commit()
 
 
@@ -373,17 +423,19 @@ def moved_outside(lib: Library, old: str, new: str) -> None:
     c = lib.conn()
     if not _has(c):
         return
-    a, b = old.split("/")[:-1], new.split("/")[:-1]
-    while a and b and a[-1].lower() == b[-1].lower():  # the folders inside it kept their names
-        a, b = a[:-1], b[:-1]
-    was, now_ = "/".join(a), "/".join(b)
-    if not was or not now_ or os.path.isdir(lib.abs_path(was)):
-        return
+    was, at = old.rpartition("/")[0], new.rpartition("/")[0]
     for r in c.execute("SELECT * FROM own_folders").fetchall():
-        low = r["path"].lower()
-        if low == was.lower() or low.startswith(was.lower() + "/"):
-            to = now_ + r["path"][len(was):]
-            if os.path.isdir(lib.abs_path(to)) and not c.execute("SELECT 1 FROM own_folders WHERE path=? AND label IS NOT NULL", (to,)).fetchone():
+        if not (was.lower() + "/").startswith(r["path"].lower() + "/") or os.path.isdir(lib.abs_path(r["path"])):
+            continue
+        rest = was[len(r["path"]):]  # the folders between it and the photo, which kept their names
+        if not at or (rest and not at.lower().endswith(rest.lower())):
+            continue
+        to = at[:len(at) - len(rest)] if rest else at
+        if to.rpartition("/")[2].lower() != r["path"].rpartition("/")[2].lower() and c.execute(
+                "SELECT 1 FROM photos WHERE folder=? COLLATE NOCASE AND path!=? AND status NOT IN ('missing','archived') LIMIT 1", (at, new)).fetchone():
+            continue  # another name, and there were photos already: the photos went there one by one, not their folder
+        if to and os.path.isdir(lib.abs_path(to)):
+            if not c.execute("SELECT 1 FROM own_folders WHERE path=? AND label IS NOT NULL", (to,)).fetchone():
                 c.execute("INSERT OR REPLACE INTO own_folders(path, label, own, layout, levels, at) VALUES (?,?,?,?,?,?)",
                           (to, r["label"], r["own"], r["layout"], r["levels"], now()))
 
@@ -391,14 +443,24 @@ def moved_outside(lib: Library, old: str, new: str) -> None:
 # ------------------------------------------------------------------ copies
 def for_copy(lib: Library, out, going: set[str]) -> None:
     """The catalog of a copy with only some labels: nothing in it says that there were others."""
+    out.execute("DELETE FROM meta WHERE key=?", (FOLDER_MOVE,))
     if not _has(out):
         return
     pl = Places(lib)
-    out.executemany("DELETE FROM own_folders WHERE path=?", [(r["path"],) for r in pl.rows.values() if pl.label(r["path"]) not in going])
+    for r in pl.rows.values():
+        if not goes(pl.label(r["path"]), going):
+            out.execute("DELETE FROM own_folders WHERE path=?", (r["path"],))
+        elif r["label"]:
+            out.execute("UPDATE own_folders SET label=? WHERE path=?", (_only(r["label"], going), r["path"]))
     out.execute("DELETE FROM to_place")
+    out.execute("DELETE FROM own_photos WHERE NOT EXISTS (SELECT 1 FROM photos p WHERE p.id=photo_id AND p.folder=own_photos.folder COLLATE NOCASE)")
     row = out.execute("SELECT value FROM meta WHERE key=?", (NAMES,)).fetchone()
     if row:
         out.execute("UPDATE meta SET value=? WHERE key=?", (json.dumps([x for x in json.loads(row[0]) if x in going]), NAMES))
+
+
+def _only(label: str, going) -> str:
+    return "\n".join(x for x in parts(label) if going is None or x in going)
 
 
 def stayed(lib: Library, copy_id: str, ids) -> None:
@@ -421,12 +483,12 @@ def stayed_from(lib: Library, copy_id: str | None) -> set[int]:
 def join(src: Library, dst: Library, folders, going=None) -> None:
     """New photos came onto a copy: their folders have the label and the layout there that they have here."""
     pl = Places(src)
-    rows = {p: pl.rows[p] for f in folders for p in _ups(f) if p in pl.rows and (going is None or pl.rows[p]["label"] in (None, *going))}
+    rows = {p: pl.rows[p] for f in folders for p in _ups(f) if p in pl.rows and (not pl.rows[p]["label"] or goes(pl.rows[p]["label"], going))}
     if not rows:
         return
     c = dst.conn()
     ensure_schema(c)
     for r in rows.values():
         c.execute("INSERT OR IGNORE INTO own_folders(path, label, own, layout, levels, at) VALUES (?,?,?,?,?,?)",
-                  (r["path"], r["label"], int(r["own"]), r["layout"], json.dumps(r["levels"]), now()))
+                  (r["path"], _only(r["label"], going) if r["label"] else None, int(r["own"]), r["layout"], json.dumps(r["levels"]), now()))
     c.commit()

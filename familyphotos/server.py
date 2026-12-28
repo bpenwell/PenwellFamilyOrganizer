@@ -1255,8 +1255,9 @@ def folders_page(params: dict) -> dict:
     rel = _inside_drive(params.get("path", [""])[0])
     n = _cached(lib, "folder-counts", "", lambda: {"folders": ownfolders.folder_counts(lib), "labels": ownfolders.counts(lib)})
     low = rel.lower() + "/" if rel else ""
+    kept = {ownfolders.FAMILY, *ownfolders.READY, *ownfolders.used(lib)}
     said = ownfolders.states(lib, [rel])[rel] if rel else {}
-    return {"labels": [{"name": x, "n": n["labels"].get(x, 0)} for x in ownfolders.names(lib)],
+    return {"labels": [{"name": x, "n": n["labels"].get(x, 0), "spare": x not in kept} for x in ownfolders.names(lib)],
             "counts": {k: v for k, v in n["folders"].items() if k.startswith(low) and "/" not in k[len(low):]},
             "here": {**said, **(labels.states(lib, [rel])[rel] if rel else {}), "photos": n["folders"].get(rel.lower(), 0) if rel else 0},
             "main": (reorganize.saved_options(lib) or {}).get("dest") or reorganize.DEFAULT_DEST, "cant": reorganize.can_apply(lib),
@@ -1267,7 +1268,7 @@ _PLACING: dict[str, dict] = {}  # moves by hand of this session: how far each on
 
 
 def folders_post(path: str, body: dict) -> dict:
-    from . import ownfolders, reorganize
+    from . import clone, ownfolders, reorganize
 
     lib = STATE.require_lib()
     try:
@@ -1276,7 +1277,10 @@ def folders_post(path: str, body: dict) -> dict:
             if labels.outside(lib)(rel + "/x"):
                 raise ApiError(409, "That folder isn't in your library. Add it first.")
             with jobs.user_action():
-                return {"tag": ownfolders.set_label(lib, rel, str(body.get("tag") or ""))}
+                tags = [str(x) for x in body["tags"]] if isinstance(body.get("tags"), list) else str(body.get("tag") or "")
+                said = ownfolders.set_label(lib, rel, tags, inside=body.get("inside") is True)
+            clone.forget_estimate()
+            return {"tag": ownfolders.shown(said)}
         if path == "/api/folders/forget-label":
             ownfolders.forget_label(lib, str(body.get("name") or ""))
             return {"ok": True}
@@ -1298,7 +1302,8 @@ def folders_post(path: str, body: dict) -> dict:
             if not ids:
                 return {"run": None, "to": to, "n": 0}
             run = reorganize.new_run()
-            _move_by_hand(lib, run, to, ids, old)
+            going = ownfolders.Places(lib).going
+            _move_by_hand(lib, run, to, {i: going[i] for i in ids if i in going}, old)
             return {"run": run, "to": to, "n": len(ids)}
     except ownfolders.CantMove as e:
         raise ApiError(409, str(e))
@@ -1317,12 +1322,13 @@ def _folder_again(path: str) -> None:
         pass  # it's read when it's opened
 
 
-def _move_by_hand(lib: Library, run: str, to: str, ids: list[int], folder: str | None = None) -> None:
+def _move_by_hand(lib: Library, run: str, to: str, went: dict[int, str], folder: str | None = None) -> None:
     """The files of photos somebody moved follow, as soon as nothing else moves files. The catalog knows where they go already
-    (`to_place`), so a move that was cut off is finished when the drive opens again."""
+    (`to_place`), so a move that was cut off is finished when the drive opens again. `went`: the folder each photo was sent to. One that is
+    sent somewhere else before its file has followed belongs to that move, not to this one."""
     from . import ownfolders, reorganize
 
-    at = _PLACING[run] = {"state": "waiting", "to": to, "total": len(ids), "done": 0, "moved": 0, "errors": [], "why": STATE.moving_files(importing=True)}
+    at = _PLACING[run] = {"state": "waiting", "to": to, "total": len(went), "done": 0, "moved": 0, "errors": [], "why": STATE.moving_files(importing=True)}
 
     def go():
         mine = Library(lib.drive_root, lib.lib_dir)
@@ -1337,9 +1343,9 @@ def _move_by_hand(lib: Library, run: str, to: str, ids: list[int], folder: str |
                         at["state"] = "stopped"
                         return
                     going = ownfolders.Places(mine).going
-                    p = reorganize.plan(mine, reorganize.saved_options(mine), ids={i for i in ids if i in going}, run=run, into=to)
+                    p = reorganize.plan(mine, reorganize.saved_options(mine), ids={i for i, f in went.items() if going.get(i) == f}, run=run, into=to)
+                    why = list(dict.fromkeys(s["why"] for s in p["skipped"]))
                     if not p["moves"]:
-                        at["errors"] = [s["why"] for s in p["skipped"]][:5]
                         break
                     with STATE.lock:
                         if STATE.moving_files(importing=True):
@@ -1350,13 +1356,16 @@ def _move_by_hand(lib: Library, run: str, to: str, ids: list[int], folder: str |
                         job.thread.join(0.3)
                         at.update(done=job.ctl.done, moved=job.result["moved"])
             if job is not None:
-                at.update(done=job.ctl.done, moved=job.result["moved"], errors=[e["error"] for e in job.result["errors"]][:5])
+                at.update(done=job.ctl.done, moved=job.result["moved"])
+                why = [e["error"] for e in job.result["errors"]] + why
+            at["errors"] = why[:5]
             if not _open_now(lib.lib_dir) or drive_gone(mine):
                 at["state"] = "stopped"  # the rest comes the next time this drive opens
                 return
-            ownfolders.placed(mine, ids)
+            ownfolders.placed(mine, went)
             if folder:
                 ownfolders.left_empty(mine, folder)
+                mine.meta_set(ownfolders.FOLDER_MOVE, "")
             for f in {to, folder or to}:
                 _folder_again(f.rpartition("/")[0])
                 _folder_again(f)
@@ -1364,8 +1373,11 @@ def _move_by_hand(lib: Library, run: str, to: str, ids: list[int], folder: str |
         except Exception as e:  # noqa: BLE001 - the photos are still where they were
             at.update(state="failed", errors=[diag.plain(e)], error_id=diag.record("Moving photos into a folder", e))
             if _open_now(lib.lib_dir) and not drive_gone(mine):
-                ownfolders.placed(mine, ids)
+                ownfolders.placed(mine, went)
         finally:
+            from . import clone
+
+            clone.forget_estimate()  # what goes on a copy changed
             mine.close()
 
     threading.Thread(target=go, name="move-by-hand", daemon=True).start()
@@ -1377,21 +1389,44 @@ def _finish_moves(lib: Library) -> None:
 
     if reorganize.can_apply(lib) or not licensing.unlocked_for(lib):
         return
-    for n, (to, ids) in enumerate(ownfolders.waiting(lib).items()):
+    try:
+        if not STATE.moving_files(importing=True, scan=False):
+            reorganize.finish_cut_off(lib)
+    except OSError as e:
+        diag.record("Finishing a move that was cut off", e)  # a scan finds the files where they are
+    going = ownfolders.Places(lib).going
+    old, new = json.loads(lib.meta_get(ownfolders.FOLDER_MOVE) or "[null, null]")
+    todo = {}
+    for i, to in going.items():  # a whole folder is one move again, with one Undo
+        whole = bool(new) and (to.lower() + "/").startswith(new.lower() + "/")
+        todo.setdefault((new, old) if whole else (to, None), {})[i] = to
+    for n, ((to, folder), went) in enumerate(todo.items()):
         time.sleep(0.002 * bool(n))  # each run has a name of its own
-        _move_by_hand(lib, reorganize.new_run(), to, ids)
+        _move_by_hand(lib, reorganize.new_run(), to, went, folder)
 
 
 def look_for_people(params: dict) -> dict:
     """"No people" in the filters: how many photos of this list nobody has looked at yet, and the job that does."""
     lib = STATE.require_lib()
-    left = search.find_photos(lib, {k: v for k, v in params.items() if k != "start"} | {"somebody": ["unknown"], "ids": ["1"]})["ids"]
     job = STATE.people_look
-    going = bool(job and job.thread.is_alive())
-    if left and not going and params.get("start") and bestshot.can_see_people():
-        job = STATE.people_look = bestshot.Look(lib, left).start()
-        going = True
-    return {"left": len(left), "going": going, "done": job.people["done"] if going else 0, "total": job.people["total"] if going else 0}
+    if job and job.thread.is_alive():  # asked every second or so: nothing is searched for it
+        p = job.people
+        return {"left": max(0, p["total"] - p["done"]), "going": True, "done": p["done"], "total": p["total"], "state": "working"}
+    out = {"left": 0, "going": False, "done": 0, "total": 0, "state": job.state if job else None}
+    out["left"] = len(search.find_photos(lib, {k: v for k, v in params.items() if k != "start"} | {"somebody": ["unknown"], "ids": ["1"]})["ids"])
+    return out
+
+
+def start_people_look(body: dict) -> dict:
+    """Look at the photos of this list (or of every photo) that nobody has looked at yet."""
+    lib = STATE.require_lib()
+    params = {str(k): [str(v)] for k, v in body.items() if k not in ("somebody", "ids", "start")}
+    left = search.find_photos(lib, params | {"somebody": ["unknown"], "ids": ["1"]})["ids"]
+    with STATE.lock:
+        going = STATE.people_look and STATE.people_look.thread.is_alive()
+        if left and not going and bestshot.can_see_people():
+            STATE.people_look = bestshot.Look(lib, left).start()
+    return look_for_people(params)
 
 
 def reorganize_post(path: str, body: dict) -> dict:
@@ -3415,6 +3450,13 @@ class Handler(BaseHTTPRequestHandler):
             if not data:
                 raise ApiError(404, "No preview.")
             return self._send(200, data, "image/jpeg", {"Cache-Control": "private, max-age=600"})
+        if path == "/api/reorganize/group":  # the photos of one folder in the preview
+            from . import reorganize
+
+            try:
+                return self._json({"ids": reorganize.in_group(STATE.require_lib(), params.get("run", [""])[0], params.get("top", [""])[0])})
+            except reorganize.CantReorganize as e:
+                raise ApiError(404, str(e))
         if path == "/api/reorganize/check":
             from . import reorganize
 
@@ -3943,6 +3985,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(dupes.keep_all(lib, keys, body.get("on", True) is not False))
         if path == "/api/original-folders/list":
             return self._json(folder_list())
+        if path == "/api/people-look":
+            return self._json(start_people_look(body))
         if path.startswith("/api/folders/"):
             return self._json(folders_post(path, body))
         if path.startswith("/api/reorganize/"):
@@ -4555,7 +4599,7 @@ class _bump_after:
 # the answers that take seconds on a big library (duplicates and blurry photos read every photo). While a
 # background job commits after every photo, every commit made them stale, so the Manage tab worked them out
 # again on each visit for hours. Then the last answer is kept a little while, unless the family changed something.
-SLOW_KINDS = {"progress": 5.0, "dupes": 30.0, "blurry": 30.0, "thumbs": 30.0}
+SLOW_KINDS = {"progress": 5.0, "dupes": 30.0, "blurry": 30.0, "thumbs": 30.0, "folder-counts": 5.0}
 _slow_last: dict = {}
 USER_CHANGES = [0]  # bumped after every POST: the family's own change always shows at once
 LAST_CHANGE = [-1e9]  # when the last one was: names given quickly are sent one after the other (`saveInTurn`), and an update

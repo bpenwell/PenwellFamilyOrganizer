@@ -55,12 +55,14 @@ class News:
         self.there: list[str] = []          # new, but on the copy already: an update that didn't finish put them there
         self.older = 0                      # older than the copy and not on it: left out or taken off on purpose
         self.labels: dict[int, str] = {}    # photo -> its label (ownfolders.py)
+        self.there_already: Counter = Counter()  # label -> how many of its photos the copy has: those stay on it
         self.offer: list[str] = []          # the labels there are, when there's more than Family
         self.going: list[str] = []          # ...and the ones this copy has: what the page starts with
 
     def summary(self) -> dict:
         return {**self._sum(self.add), "older": self.older, "going": self.going,
-                "labels": [{"name": x, **self._sum([r for r in self.add if self.labels.get(r["id"]) == x])} for x in self.offer]}
+                "labels": [{"name": x, "there": self.there_already[x], **self._sum([r for r in self.add if x in ownfolders.parts(self.labels[r["id"]])])} for x in self.offer],
+                "groups": [{"labels": ownfolders.parts(k), **self._sum([r for r in self.add if self.labels[r["id"]] == k])} for k in {self.labels[r["id"]] for r in self.add}]}
 
     @staticmethod
     def _sum(rows: list) -> dict:
@@ -123,9 +125,12 @@ def whats_new(lib: Library, target_root: str, going: set[str] | None = None) -> 
         if is_private(r["path"]):
             continue
         label = out.labels[r["id"]] = places.of_photo(r["id"], r["folder"])
-        if going is not None and label not in going:
-            continue
         keys = {x for x in (r["quick_hash"], r["content_key"]) if x}
+        if keys & have:
+            for x in ownfolders.parts(label):
+                out.there_already[x] += 1
+        if not places.goes(r["id"], r["folder"], None, going):
+            continue
         # one that stayed here for its label is new to the copy, however old it is, once its label goes
         new = _after(r["added_at"], when) or r["id"] in stayed
         if keys & have:
@@ -220,7 +225,7 @@ class Updater(clone.Cloner):
             info["labels"] = self.going
             pl = ownfolders.Places(self.lib)
             ownfolders.stayed(self.lib, info.get("id"), [r["id"] for r in self.lib.conn().execute(f"SELECT id, folder FROM photos WHERE {LIVE}")
-                                                         if pl.of_photo(r["id"], r["folder"]) not in self.going])
+                                                         if not pl.goes(r["id"], r["folder"], None, self.going)])
         paths.write_json(os.path.join(self.dest_lib, drives.MARKER), info)
 
     def finish_without(self) -> dict:
@@ -294,7 +299,7 @@ class _Carry:
         by_path, by_key = {}, {}
         is_private, places = labels.private_check(self.src), ownfolders.Places(self.src)
         for r in self.s.execute(f"SELECT id, path, folder, quick_hash, content_key FROM photos WHERE {LIVE} ORDER BY id"):
-            if is_private(r["path"]) or (self.going is not None and places.of_photo(r["id"], r["folder"]) not in self.going):
+            if is_private(r["path"]) or not places.goes(r["id"], r["folder"], None, self.going):
                 continue
             keys = [x for x in (r["quick_hash"], r["content_key"]) if x]
             by_path[r["path"]] = (r["id"], keys)
@@ -378,6 +383,7 @@ class _Carry:
 
     def _faces(self) -> None:
         """Faces found before the copy was made have the same number on both: their names follow, too."""
+        self.names_there = {r[0].lower() for r in self.d.execute("SELECT name FROM tags WHERE grp='People'")}
         here = {r["id"]: r for r in self.s.execute(
             "SELECT id, photo_id, x, y, person, person_source, match, status, unknown, familiar FROM faces")}
         for f in self.d.execute("SELECT id, photo_id, x, y, person, person_source, status, unknown, familiar, updated_at"
@@ -386,6 +392,8 @@ class _Carry:
             if not r or self.pairs.get(f["photo_id"]) != r["photo_id"] or (f["x"], f["y"]) != (r["x"], r["y"]) \
                     or self.theirs(f["updated_at"]):
                 continue
+            if self.going is not None and r["person"] and r["person"].lower() not in self.names_there:
+                continue  # somebody who is only in what stays here
             if (f["person"], f["person_source"], f["status"], f["unknown"], f["familiar"]) != (
                     r["person"], r["person_source"], r["status"], r["unknown"], r["familiar"]):
                 self.d.execute("UPDATE faces SET person=?, person_source=?, match=?, status=?, unknown=?, familiar=?,"
@@ -438,6 +446,7 @@ class _Carry:
 
     def _photos(self) -> None:
         """What else the new photos have here: the heart, where they came from, and what's said in the videos."""
+        places = ownfolders.Places(self.src)
         for pid in self.fresh:
             sid = self.pairs.get(pid)
             if sid is None:
@@ -450,6 +459,9 @@ class _Carry:
                     continue
                 for row in self.s.execute(f"SELECT * FROM {table} WHERE photo_id=?", (sid,)):
                     vals = {**dict(row), "photo_id": pid}
+                    if table == "origins" and self.going is not None and not ownfolders.goes(places.label(row["orig_folder"] or ""), self.going):
+                        at = self.d.execute("SELECT path, filename, folder FROM photos WHERE id=?", (pid,)).fetchone()
+                        vals.update(orig_path=at["path"], orig_filename=at["filename"], orig_folder=at["folder"])  # it was in a folder that stays here
                     self.d.execute(f"INSERT INTO {table} ({', '.join(vals)}) VALUES ({', '.join('?' * len(vals))})",
                                    list(vals.values()))
 
