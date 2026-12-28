@@ -341,7 +341,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * `website/` the Hand-Down Drive marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
   `familyphotos`, and prices live only in `website/backend/tiers.json`.
-  `kinshelf_web/cloud_tags.py` + `bedrock.py` are the AI tags service (Claude Haiku on Amazon Bedrock, nothing kept; limits and off switch in infra/README.md, "AI tags").
+  `kinshelf_web/cloud_tags.py` + `anthropic_api.py` (Anthropic, once its key is saved) + `bedrock.py` (Amazon Bedrock, else) are the AI tags service (Claude Haiku; the privacy page says which one is used; limits and off switch in infra/README.md, "AI tags").
 
 ## Rules
 

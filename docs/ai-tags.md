@@ -9,7 +9,7 @@ the model and a pasted API key.
 
 | Way | Who runs the AI | Who pays | Setting |
 | --- | --- | --- | --- |
-| **Hand-Down Drive cloud** (recommended) | the Hand-Down Drive website, on Amazon Bedrock | included with a product key, up to a number of photos | `cloud` |
+| **Hand-Down Drive cloud** (recommended) | the Hand-Down Drive website, which asks Anthropic | included with a product key, up to a number of photos | `cloud` |
 | **Your own API key** | this computer, straight to Anthropic's Messages API | the family's Anthropic account | `own_key` |
 | **Your own AI agent** | an agent on this computer, such as Claude Code or Codex, given the prompt the page copies | the family's plan with that company | `files` |
 
@@ -55,8 +55,8 @@ Only after somebody presses Try or Tag the rest, and agreed once on this compute
 Never: full-size photos or videos, hidden photos (they aren't in the catalog), archived or missing photos, face
 data, or anything else on the computer. The AI is told not to guess who someone is from a face.
 
-With the cloud, the website passes the request to Claude on Amazon Bedrock in the US and returns the answer. Neither keeps previews, names or
-answers; the website counts photos and cost per plan. With an own key it goes straight to Anthropic.
+With the cloud, the website passes the request to Claude at Anthropic and returns the answer. The website keeps no previews, names or
+answers and counts photos and cost per plan; Anthropic may keep them for up to 30 days. With an own key it goes straight to Anthropic.
 
 ## Your own AI agent (`files`)
 
