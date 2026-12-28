@@ -117,8 +117,7 @@ def test_home_page_goes_through_every_row(page):  # noqa: F811
     pg.wait_for_selector(".home-tile")
     pg.wait_for_selector(".lk-dayrow .home-tile")
     ids = pg.evaluate("[...new Set([...document.querySelectorAll('.home-tile')].map((t) => t._photo.id))]")
-    day = pg.evaluate("document.querySelectorAll('.lk-dayrow .home-tile').length")
-    assert len(ids) > day  # more than the one row
+    assert len(ids) > 1
     pg.locator(".home-tile").first.click()
     seen = [pg.evaluate(CUR)]
     for _ in ids[1:]:

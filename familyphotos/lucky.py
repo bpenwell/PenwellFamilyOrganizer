@@ -1,4 +1,4 @@
-"""Surprise me (first called "I'm feeling lucky"): one photo from anywhere in the library, picked at random, with a few words about it.
+"""Random photos: a handful for the search page, and one after the other for the Slideshow (once "Surprise me"), with a few words about it.
 
 Also "A day from the past" (one random day with its photos) for the search home page. Read-only: nothing here
 changes the catalog. Only live photos with a preview are picked (never archived, missing, documents or videos),
@@ -10,6 +10,7 @@ import datetime as _dt
 import random
 import re
 
+from .blur import blurry_sql
 from .catalog import Library
 from .metadata import UNCERTAIN_SOURCES
 from .search import full_date
@@ -46,7 +47,7 @@ def around_today(c, today: _dt.date) -> tuple[int, int]:
 
 
 def _filters(c, params: dict, today: _dt.date) -> tuple[list[str], list]:
-    """WHERE parts for the choices on the Surprise me page: the theme, who is in it and which decade."""
+    """WHERE parts for the choices on the Slideshow: the theme, who is in it and which decade."""
     where, args = [LIVE], []
     theme = params.get("theme")
     if theme == "day":
@@ -76,7 +77,8 @@ def _random_row(c, where: list[str], args: list, skip: list[int], again: bool = 
     """A random row: a random id in the range, then the next match from there (wrapping round). One index
     lookup on any size of library instead of ORDER BY RANDOM(), which reads every row. `again`: one from `skip` is better than none."""
     w = " AND ".join(where)
-    lo, hi = c.execute(f"SELECT MIN(p.id), MAX(p.id) FROM photos p WHERE {w}", args).fetchone()
+    # two questions, because each then stops at the first match it meets; asked together, every row is read
+    lo, hi = (c.execute(f"SELECT {end}(p.id) FROM photos p WHERE {w}", args).fetchone()[0] for end in ("MIN", "MAX"))
     if lo is None:
         return None
     for avoid in (skip, []) if again else (skip,):
@@ -137,7 +139,7 @@ def _years_ago(taken_at: str | None, today: _dt.date) -> int | None:
 
 
 def about(lib: Library, row, today: _dt.date | None = None) -> dict:
-    """The words under a surprise photo: when, how long ago, who (with ages), where, which event, and how many
+    """The words about a random photo: when, how long ago, who (with ages), where, which event, and how many
     more photos there are from that day."""
     today = today or _dt.date.today()
     c = lib.conn()
@@ -177,7 +179,7 @@ def about(lib: Library, row, today: _dt.date | None = None) -> dict:
 
 
 def pick(lib: Library, params: dict, today: _dt.date | None = None) -> dict:
-    """One random photo for the Surprise me page. params: theme ("day" on this day, "fav" favorites, "event" one event after the other),
+    """One random photo for the Slideshow. params: theme ("day" on this day, "fav" favorites, "event" one event after the other),
     event (only this one), stay (the event on screen: another photo of it, while there is one not shown yet), who (a person's name),
     decade ("1990"), skip (ids shown lately, so the same photo doesn't come straight back)."""
     today = today or _dt.date.today()
@@ -200,8 +202,35 @@ def pick(lib: Library, params: dict, today: _dt.date | None = None) -> dict:
     return {"photo": None}
 
 
+# the photos on the search page: no screenshots and none out of focus, as long as there are others
+GOOD = f"COALESCE(p.priority, 0) >= 0 AND COALESCE(p.shot, 0)=0 AND {blurry_sql()} IS NOT TRUE"
+SOME = 14
+AGAIN_AFTER = 7  # so many others come before a photo that was shown comes back
+
+
+def some(lib: Library, params: dict, today: _dt.date | None = None) -> dict:
+    """A handful of different random photos for the search page (web/carousel.js), each with its words. params: n, and skip (ids shown
+    lately). Fewer than n: that is every photo there is to show."""
+    today = today or _dt.date.today()
+    c = lib.conn()
+    asked = str(params.get("n") or "")
+    n = max(1, min(30, int(asked))) if asked.isdigit() else SOME
+    skip = [int(x) for x in str(params.get("skip") or "").split(",") if x.strip().isdigit()][-MAX_SKIP:]
+    rows: dict = {}
+    for where in ([LIVE, GOOD], [LIVE]):
+        for avoid in (skip, skip[-AGAIN_AFTER:], []):
+            while len(rows) < n:
+                row = _random_row(c, where, [], [*avoid, *rows], again=False)
+                if row is None:
+                    break
+                rows[row["id"]] = row
+        if rows:
+            break
+    return {"items": [about(lib, r, today) for r in rows.values()]}
+
+
 def options(lib: Library, today: _dt.date | None = None) -> dict:
-    """What the Surprise me page can narrow to: photos from this day, favorites, events with a name, people with a few photos,
+    """What the Slideshow can narrow to: photos from this day, favorites, events with a name, people with a few photos,
     decades with sure dates."""
     c = lib.conn()
     people = [dict(r) for r in c.execute(
@@ -222,7 +251,7 @@ def day(lib: Library, params: dict, today: _dt.date | None = None) -> dict:
     today = today or _dt.date.today()
     c = lib.conn()
     asked = str(params.get("date") or "")
-    if asked:  # one given day, all of it (the Surprise me page's "The whole day")
+    if asked:  # one given day, all of it (the Slideshow's "The whole day")
         if not re.fullmatch(r"\d{4}-\d\d-\d\d", asked):
             raise ValueError("date must look like YYYY-MM-DD")
         nxt = (_dt.date.fromisoformat(asked) + _dt.timedelta(days=1)).isoformat()

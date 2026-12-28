@@ -264,8 +264,11 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)
   * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
-  * `lucky.py` Surprise me (was I'm feeling lucky; the code keeps the name `lucky`): random live photo (by theme: on this day, favorites, one event at a time; by person and decade; skips recent, low priority last) with
-    when/ages/place, the Surprise me page's options, and A day from the past; read-only apart from the page's favorite star
+  * `web/carousel.js` the random photos across the top of the search page, the place for them (the family asked for this: no Surprise me button anywhere, no Recent and no Latest photos there),
+    with the library's name over their bottom edge. `lucky.some` picks them: no screenshots, blurry or low-priority ones while there are others. Shuffle or L deals new ones; it stops moving while somebody points at it and
+    after 4 quiet minutes, so the drive can rest. A photo that goes leaves it at once (`drop`, called by `viewerGone`)
+  * `lucky.py` random photos (was Surprise me, and I'm feeling lucky; the code keeps the name `lucky`): for the carousel, and one after the other for the Slideshow opened from it: a random live photo (by theme: on this day, favorites, one event at a time; by person and decade; skips recent, low priority last) with
+    when/ages/place, the Slideshow's options, and A day from the past; read-only apart from the page's favorite star
   * `growing.py` Growing up: one person's pictures with a sure date, a row for every age (from the birth date) and then-and-now
     pairs, best shots first; read-only; `web/growing.js` the page (`openGrowing`), its row on the search home (`growingHome`)
   * `bestshot.py` a job over the duplicate sets and blurry photos: first whether there is somebody in each (docs/people-in-photos.md: `people_hint` keeps the numbers, `level_sql`
@@ -310,7 +313,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     One bar at a time (the family asked for this): while the import page shows an import, the bottom bar leaves it and every other task out. A bar that doesn't know how far it is
     glows where it stands (`breathe` in style.css, in steps); nothing slides along it. The way back at the top of a page is `backButton`
   * an empty search box shows one thing to try at a time, rolling (`searchHint` in app.js; ideas from the library itself on the search page), never a line or rows of buttons, and recent searches only
-    in the list under the box (`suggest.js`). The tabs are in the middle on the search page and slide over for the search box elsewhere (`placeTabs`; the family asked for all of this)
+    in the list under the box (`suggest.js`). The tabs are in the middle of the window on the search page, at every width, and slide over for the search box elsewhere (`placeTabs`; the family asked for all of this)
   * `web/arriving.js` "Start looking around" on the scan page once 200 photos are in, and `followScan` for everything read in a library that has photos (a folder that joins, Refresh, going on after a restart):
     in the background, with only the bar at the bottom, never the page that waits or a line at the top (the family asked for this). New photos show only when asked for ("Show 12 new ones" in that bar).
     The scan reads the folders with the latest dates in their names first (`scanner.newest_first`)
@@ -322,7 +325,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage tools `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
-    `suggest.js` search suggestions, `organize.js` Sort photos page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` Surprise me (full-screen random photo, themes, slideshow) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
+    `suggest.js` search suggestions, `organize.js` Sort photos page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` the Slideshow (full-screen random photos, themes) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
 * `.github/workflows/build.yml` tests, builds and releases for Windows and Linux; `mac.yml` does the same for Macs beside it and adds the .dmg files to the release
   when they pass, because GitHub's Macs can keep a job waiting. `tools/build_app.py` makes the Mac and Linux downloads; `tests/smoke_app.py` and
   `tests/smoke_update.py` open and update the finished download. Something new that depends on the system gets a check there.

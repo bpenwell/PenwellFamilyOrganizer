@@ -19,12 +19,16 @@
       [['g', 'a'], 'Go to Archive'],
       [['1'], '…', '4', 'Go to a tab, in the order of the top bar'],
       [['t'], 'Switch light / dark look'],
-      [['l'], 'Surprise me: open a random photo'],
+      [['l'], 'Other random photos on the search page'],
     ]],
-    ['Surprise me', [
+    ['Search page', [
+      [['←'], 'The random photo before (while the search box is empty)'],
+      [['→'], 'The next one'],
+    ]],
+    ['Slideshow', [
       [['Space'], 'Another random photo'],
       [['←'], 'The one before'],
-      [['p'], 'Slideshow: a new photo every few seconds'],
+      [['p'], 'Pause, or go on'],
       [['f'], 'Make it a favorite (or not)'],
       [['d'], 'Every photo from that day'],
       [['i'], 'Open the photo\'s own page'],

@@ -1540,7 +1540,6 @@ function showLibrary() {
           label, k === 'manage' ? h('span', { id: 'review-count', class: 'tab-badge', title: 'AI suggestions to check', hidden: !reviewCount }, reviewCount ? reviewCount.toLocaleString() : '') : null))),
       h('span', { class: 'spacer' }),
       h('div', { class: 'top-right' }, typeof window.freeBadge === 'function' ? window.freeBadge() : null,
-      typeof window.luckyButton === 'function' ? window.luckyButton() : null,
       h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, icon('import'), 'Import'),
       themeSwitch())),
     h('div', { id: 'view' }));
@@ -1680,7 +1679,10 @@ async function searchHome(v) {
   const go = (q) => { rememberSearch(q); runSearch(q); };
   const hint = searchHint(SEARCH_HINTS.photos.slice(0, 1));
   const strip = h('div', { class: 'hero-strip' });
-  put(v, h('main', { class: 'hero' },
+  // the page drawn again keeps the photos that are on it
+  const car = $('.car', v) || ((s.photos || 0) ? window.photoCarousel() : null);
+  box.addEventListener('keydown', (e) => { if (car && !box.value && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); car.go(e.key === 'ArrowRight' ? 1 : -1); } });
+  put(v, h('main', { class: 'hero' }, car,
     h('h1', { class: 'hero-title' }, S.lib.name || 'Family Photos'),
     h('div', { class: 'hero-sub muted' }, (s.photos || 0) + (s.videos || 0)
       ? `${s.photos === 1 && !s.videos ? '1 photo' : s.videos === 1 && !s.photos ? '1 video' : `${((s.photos || 0) + (s.videos || 0)).toLocaleString()} ${s.videos && !s.photos ? 'videos' : 'photos'}`}${!s.first_year ? '' : s.first_year === s.last_year ? `, ${s.first_year}` : `, ${s.first_year} to ${s.last_year}`}`
@@ -1690,8 +1692,7 @@ async function searchHome(v) {
     h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, icon('search')), box, hint, searchTip()),
     h('div', { class: 'hero-actions' },
       h('button', { class: 'primary', onclick: () => { const q = box.value.trim() || hint.idea(); if (q) go(q); } }, 'Search'),
-      h('button', { onclick: () => { S.mode = 'gallery'; renderView(); } }, 'See every photo'),
-      typeof window.openLucky === 'function' ? h('button', { class: 'hero-lucky', title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, withIcon('dice', 'Surprise me')) : null),
+      h('button', { onclick: () => { S.mode = 'gallery'; renderView(); } }, 'See every photo')),
     strip));
   if (typeof attachSuggest === 'function') attachSuggest(box, go, hint.idea);
   box.focus();
@@ -2346,6 +2347,7 @@ function viewerDrop(id) {
 // The page behind follows, and nobody waits for the drive. `ids`: the copies that go with it too.
 async function viewerGone(it, ids = [it.id]) {
   if (!$('.viewer')) return;
+  if ($('.car')) $('.car').drop(ids);
   if (viewerList) {
     if (!viewerOnClose) viewerOnClose = () => { if (S.view === 'photos') refreshPhotos(); else keepScroll(renderView); };
     for (const x of ids) if (x !== it.id) { const i = viewerList.findIndex((y) => y.id === x); if (i >= 0) viewerList.splice(i, 1); }
@@ -3506,9 +3508,7 @@ function reviewDone(r, showAll) {
       h('button', { class: 'primary', onclick: showAll }, `Check the other ${plural(r.total, 'tag')} ›`));
   }
   const next = h('span', {});
-  add(box, h('h3', {}, withIcon('check', 'All caught up')),
-    h('div', { class: 'rv-done-go' }, next,
-      typeof window.openLucky === 'function' ? h('button', { title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, withIcon('dice', 'Surprise me')) : null));
+  add(box, h('h3', {}, withIcon('check', 'All caught up')), h('div', { class: 'rv-done-go' }, next));
   loadManageSummary(4000).then((m) => {
     const st = stepAfter(stepOf('review'), m);
     put(next, st ? h('button', { class: 'primary', title: stepLine(st, m), onclick: () => goStep(st) }, `Next: ${st.title} ›`)

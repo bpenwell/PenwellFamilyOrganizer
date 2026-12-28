@@ -1,4 +1,4 @@
-/* lucky.js: "Surprise me" (full screen, photo first) and "A day from the past" on the search home.
+/* lucky.js: the Slideshow (full screen, photo first) and "A day from the past" on the search home.
    Loaded after look.css so its own buttons keep their dark look. */
 .lucky { position: fixed; inset: 0; z-index: 48; background: #0c0a08; color: #f6efe3; outline: none; overflow: hidden;
 }
@@ -59,17 +59,13 @@
 @keyframes lk-pop { 30% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -60%) scale(1); } }
 .lk-empty .lk-date { opacity: .9; }
 
-/* the dice in the top bar, and the button on the search home */
-header.top .lucky-btn { white-space: nowrap; }
 .lucky-die { display: inline-block; transition: transform .35s ease; }
-.lucky-btn:hover .lucky-die { transform: rotate(-18deg); }
-.hero-lucky { font-weight: 600; }
 
 /* A day from the past */
 .lk-dayhome { margin-top: 22px; }
 
 @media (max-width: 720px) {
-  .lk-lbl, .lucky-word { display: none; }
+  .lk-lbl { display: none; }
   .lk-top { flex-wrap: wrap; }
   .lk-title .lk-words { display: none; }
   .lk-cap { flex-basis: 100%; }

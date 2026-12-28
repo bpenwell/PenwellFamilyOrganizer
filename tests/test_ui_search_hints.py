@@ -88,10 +88,15 @@ def test_the_tabs_are_in_the_middle_and_move_over_for_the_search_box(page):  # n
     page.wait_for_function(still)
     left2, _, tall2 = page.evaluate(where)
     assert left2 > left and tall2 == tall
-    for width in (1000, 860, 700):  # a small window: nothing on top of something else
+    page.evaluate("document.querySelector('.free-badge').hidden = false")
+    for width in (1920, 1200, 1000, 930, 860, 800, 700):  # in the middle at every width, and nothing on top of something else
         page.set_viewport_size({"width": width, "height": 800})
         page.evaluate("goHomeForTest()")
         page.wait_for_function(still)
+        left, right, _ = page.evaluate(where)
+        assert abs((left + right) / 2 - page.evaluate("document.documentElement.clientWidth") / 2) < 2, width
+        if width < 760:  # on a row of their own
+            continue
         assert page.evaluate("""() => { const b = [...document.querySelectorAll('.top-left > *, #tabs, .top-right > *')].map((e) => e.getBoundingClientRect())
           .filter((r) => r.width); return b.every((r, i) => !i || r.left >= b[i - 1].right - 7) && b[b.length - 1].right <= innerWidth; }""")
     page.set_viewport_size({"width": 390, "height": 800})  # as narrow as a phone: it wraps
