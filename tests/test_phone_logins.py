@@ -155,7 +155,7 @@ def test_photos_from_a_named_phone_can_be_found_by_it(rx, tmp_path):
     job = ScanJob(rx.lib, rx.folders())
     job.before_events = filing.before_events
     job.start()
-    _until(lambda: not job.running(), 30)
+    _until(lambda: not job.running())
     got = rx.lib.conn().execute("SELECT p.filename, t.grp, t.name FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
                                 " WHERE pt.note='phone'").fetchall()
     assert [tuple(r) for r in got] == [("IMG_8100.JPG", "Keywords", "Mom's phone")]

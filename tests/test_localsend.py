@@ -14,6 +14,7 @@ from familyphotos import localsend, phones
 from .sample_drive import _img
 from .test_app import env  # noqa: F401
 from .test_phones import setup, wifi  # noqa: F401
+from .waiting import wait_for
 
 API = "/api/localsend/v2/"
 INFO = {"alias": "Nice Orange", "version": "2.2", "deviceModel": "iPhone", "deviceType": "mobile", "fingerprint": "ab" * 32,
@@ -56,14 +57,8 @@ def _photos(tmp_path, n, first=8100):
     return out
 
 
-def _until(what, secs=10):
-    end = time.time() + secs
-    while time.time() < end:
-        got = what()
-        if got:
-            return got
-        time.sleep(0.05)
-    raise AssertionError("waited too long")
+def _until(what):
+    return wait_for(what, "LocalSend")
 
 
 def _say(rx, yes=True):

@@ -12,6 +12,7 @@ from familyphotos.catalog import Library
 
 from .test_app import call, env, lib, scan  # noqa: F401
 from .test_manage import base  # noqa: F401
+from .waiting import wait_for
 
 
 def _two_drives(env, tmp_path, monkeypatch):  # noqa: F811
@@ -138,11 +139,8 @@ def test_page_api_and_free_viewer(base, env, tmp_path, monkeypatch):  # noqa: F8
     assert st == 400  # confirm first
     st, raw, _ = call(base, "/api/clone/start", {"volume_id": info["targets"][0]["volume_id"], "confirm": True})
     assert st == 200, raw
-    for _ in range(400):
-        j = json.loads(call(base, "/api/clone")[1])["job"]
-        if j["state"] not in clone.ACTIVE:
-            break
-        time.sleep(0.05)
+    wait_for(lambda: json.loads(call(base, "/api/clone")[1])["job"]["state"] not in clone.ACTIVE, "the copy")
+    j = json.loads(call(base, "/api/clone")[1])["job"]
     assert j["state"] == "done", j
     assert os.path.exists(os.path.join(gift, drives.LIB_DIR, "library.json"))
     sqlite3.connect(os.path.join(gift, drives.LIB_DIR, "catalog.sqlite")).execute("PRAGMA integrity_check").fetchone()
@@ -251,12 +249,10 @@ def _copied(gift):
 
 
 def _measured(lib):  # noqa: F811
-    for _ in range(400):
+    def over():
         est = clone.estimate(lib)
-        if not est["measuring"]:
-            return est
-        time.sleep(0.02)
-    raise AssertionError("still measuring")
+        return est if not est["measuring"] else None
+    return wait_for(over, "the measuring")
 
 
 def test_only_the_family_library_goes_unless_more_is_picked(lib, env, tmp_path, monkeypatch):  # noqa: F811

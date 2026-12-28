@@ -13,6 +13,7 @@ from familyphotos import drives, vault
 
 from .test_app import call, env  # noqa: F401
 from .test_manage import base  # noqa: F401
+from .waiting import wait_for
 
 PASS = "blue canoe summer"
 
@@ -23,12 +24,10 @@ def _ids(base):  # noqa: F811
 
 
 def _wait(base):  # noqa: F811
-    for _ in range(400):
+    def over():
         st = json.loads(call(base, "/api/vault/job")[1])
-        if st["state"] not in ("working", "paused", "waiting", "stopping"):
-            return st
-        time.sleep(0.05)
-    raise AssertionError("vault job did not finish")
+        return st if st["state"] not in ("working", "paused", "waiting", "stopping") else None
+    return wait_for(over, "the hiding")
 
 
 def _post(base, path, body):  # noqa: F811

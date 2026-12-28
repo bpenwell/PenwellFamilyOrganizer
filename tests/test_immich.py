@@ -446,12 +446,12 @@ def test_it_listens_anew_when_it_does_not_answer_any_more(wifi, home, monkeypatc
     p.sign_in()
     dead = rx.immich.servers[0]
     dead.shutdown()  # takes calls and never answers, like a listener that broke
-    _until(lambda: rx.immich.servers and rx.immich.servers[0] is not dead and rx.immich.missed == 0, 15)
+    _until(lambda: rx.immich.servers and rx.immich.servers[0] is not dead and rx.immich.missed == 0)
     assert rx.immich.port == home and not rx.status()["immich"]["deaf"] and p.send(_photos(tmp_path, 1)[0])[0] == 201
     monkeypatch.setattr(immich.Immich, "_answers", lambda self: False)
-    _until(lambda: rx.status()["immich"]["deaf"], 15)  # it can't be helped from here: the page says so
+    _until(lambda: rx.status()["immich"]["deaf"])  # it can't be helped from here: the page says so
     monkeypatch.setattr(rx, "net_state", lambda ips=None: "none")
-    _until(lambda: not rx.immich.deaf(), 15)  # no network at all has its own words
+    _until(lambda: not rx.immich.deaf())  # no network at all has its own words
 
 
 def test_a_phone_that_knows_an_old_address_has_to_sign_in_again(phone):
@@ -489,7 +489,7 @@ def test_one_bad_look_does_not_end_the_import(wifi, monkeypatch):  # noqa: F811
             raise RuntimeError("something odd")
 
     monkeypatch.setattr(phones.WifiReceiver, "_look", look)
-    _until(lambda: len(looks) >= 2, 15)
+    _until(lambda: len(looks) >= 2)
     assert rx.on
 
 
@@ -503,10 +503,10 @@ def test_the_computer_stays_awake_while_photos_come_in_but_not_while_it_waits(ph
     time.sleep(2.5)  # it looks every two seconds
     assert not said
     assert phone.send(_photos(tmp_path, 1)[0])[0] == 201
-    _until(lambda: said == ["awake"], 10)
+    _until(lambda: said == ["awake"])
     rx.last_upload -= rx.AWAKE + 1
-    _until(lambda: said == ["awake", "may sleep"], 10)
+    _until(lambda: said == ["awake", "may sleep"])
     rx.last_upload = time.time()
-    _until(lambda: said[2:] == ["awake"], 10)
+    _until(lambda: said[2:] == ["awake"])
     rx.stop("closed", wait=False)
-    _until(lambda: said[3:] == ["may sleep"], 10)
+    _until(lambda: said[3:] == ["may sleep"])

@@ -11,6 +11,7 @@ from familyphotos import drives
 from familyphotos.catalog import Library
 
 from .test_app import _textured, call, env, scan  # noqa: F401  (fixture and helpers)
+from .waiting import wait_for
 
 
 def _start(srv_mod):
@@ -107,14 +108,10 @@ def test_manage_follows_changes(base):
 
 
 def _wait_delete(base):
-    import time
-
-    for _ in range(100):
+    def over():
         st = json.loads(call(base, "/api/delete")[1])
-        if st["state"] not in ("working", "paused", "waiting", "stopping"):
-            return st
-        time.sleep(0.05)
-    raise AssertionError("delete did not finish")
+        return st if st["state"] not in ("working", "paused", "waiting", "stopping") else None
+    return wait_for(over, "the delete")
 
 
 def test_delete_runs_as_a_job_with_progress(base, env):  # noqa: F811
