@@ -2,6 +2,12 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.76.1 — 2026-12-28
+
+Fixed: the "Is this them?" question after Find face could be partly hidden behind the progress bar at the bottom.
+
+- The words of "Look for faces in your photos?" are back inside its box, too.
+
 ## 2.76.0 — 2026-12-28
 
 You can now copy your drive into a folder on the other drive, and start right away instead of waiting for "Checking this drive first".
