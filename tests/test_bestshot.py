@@ -1,6 +1,7 @@
 """2.3: stricter look-alike sets, bursts, the best-shot keeper and fewer false "blurry" photos."""
 import io
 import random
+import sqlite3
 
 from PIL import Image, ImageDraw
 
@@ -98,3 +99,23 @@ def test_plain_sky_is_not_blurry_and_a_dim_crisp_picture_beats_a_blurred_one():
 
     crisp, soft = blur.sharpness(_jpeg(dusk)), blur.sharpness(_jpeg(dusk.filter(ImageFilter.GaussianBlur(3))))
     assert crisp > blur.BLURRY_BELOW * 0.5 and soft is not None and soft < crisp / 4 and blur.is_blurry(soft)
+
+
+def test_two_at_once_can_add_the_missing_columns():
+    """A page and a task open an old library together: the other one adds the columns after this one looked."""
+    c = sqlite3.connect(":memory:")
+    c.execute("CREATE TABLE people_hint (photo_id INTEGER PRIMARY KEY, faces INTEGER, checked_at TEXT)")
+
+    class Late:
+        commit = c.commit
+
+        def execute(self, sql, *a):
+            r = c.execute(sql, *a)
+            if not sql.startswith("PRAGMA"):
+                return r
+            seen = r.fetchall()
+            bestshot.ensure_schema(c)  # the other one
+            return seen
+
+    bestshot.ensure_schema(Late())
+    assert {r[1] for r in c.execute("PRAGMA table_info(people_hint)")} >= {"body", "face", "v"}
