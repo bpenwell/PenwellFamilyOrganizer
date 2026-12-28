@@ -51,6 +51,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`);
     starts by itself after a scan or import, the first time too, but last: `server.AfterPhotos` compares for duplicates and look-alikes first, then blurry (the family asked for this order)
     never before somebody said yes (`agreed`, meta `faces_answer`): asked once on the home page (`faceQuestion` in people.js) and by "Look for faces"; a library with faces already isn't asked.
+    an unsure face (below `SURE_FACE`) gets a second look (`Engine.clearness`, `faces.clear`; docs/not-a-face.md): below `NOT_A_FACE` it is left out, below `CLEAR` it is only
+    ever a question and teaches nothing. Ones from older versions get it by themselves (`_look_again`), never one named by hand. "Not a face" is `ignore`, Undo `not_ignored`
     `delete_all` ("Delete all face data", People › Options, free without a key) wipes the face codes, small pictures, spare and damaged catalogs; names given by hand stay as tags
     people only in the background (`background_flags`: size beside the biggest face, edge, unclear; `faces.background`, reworked when `BG_RULE` changes) get no
     group and no guess unless `set_show_background`; a "no" also rules out look-alikes of that face (`_ruled_out`) and ends the guessing on it
@@ -98,6 +100,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     sidecars and the app; other folders are measured (`Survey`) and go only when ticked, system folders never (this drive only read,
     nothing overwritten, hidden photos never go, resumable: `clone-files.txt` lists what the copy wrote and each file's fingerprint), then `_check_copy` reads every file
     back whole and compares; `left` names what stays behind (unticked, closed and never-scanned folders); `finish_without` accepts files that can't be read;
+    The copy goes to the top of the drive or into a folder there (`into`; `in_folder` in library.json): `drives.folder_libraries` lists such a folder like a drive of its own, and a scan of the drive around it leaves it out.
+    The page never waits for the `Survey`: what it finds comes in when it's ready (the family asked for this)
     `library.json` `name`/`note` greet whoever opens it (`homeNotes` in home.js); `web/clone.js`
   * `clone_update.py` the same page, for a copy made earlier: what's new since goes onto it (`whats_new`, `Updater`, a `clone.Cloner`), and what they did there
     stays (`carry` compares here, there and the day of the copy). Only adds files; folders private here or left out there stay out; a folder that joined here since

@@ -547,8 +547,8 @@ def _resume_faces(lib: Library) -> None:
     where somebody said yes and it never ran."""
     try:
         wanted = lib.meta_get("faces_state", "") or ("running" if _faces_first_time(lib) else "")
-        if wanted == "done" and FACES_BY_ITSELF and faces.agreed(lib) and faces.turned_due(lib):
-            wanted = "running"  # done by a version that missed the faces in photos lying on their side: those are looked at once more
+        if wanted == "done" and FACES_BY_ITSELF and faces.agreed(lib) and (faces.turned_due(lib) or faces.doubts_due(lib)):
+            wanted = "running"  # done by a version that missed the faces in photos lying on their side: those are looked at once more. Or one that didn't look twice: hands and tires among the faces go
     except Exception:
         return
     if wanted not in ("running", "paused") or not faces.support().get("models_ready"):
@@ -1462,6 +1462,11 @@ def clone_post(path: str, body: dict) -> dict:
             raise ApiError(404, "That drive isn't connected any more. Plug it in and try again.")
         if t["cant"]:
             raise ApiError(409, t["cant"])
+        if body.get("folder"):  # into a folder on that drive
+            try:
+                t = clone.into(t, str(body["folder"]))
+            except clone.CantClone as e:
+                raise ApiError(409, str(e))
         with STATE.lock:
             busy = STATE.moving_files(scan=False)
             if busy:
@@ -2635,7 +2640,7 @@ def faces_action(path: str, body: dict) -> dict:
         elif path == "/api/faces/confirm":
             out = faces.confirm(lib, ids, match=False)
         elif path == "/api/faces/ignore":
-            out = faces.ignore(lib, ids)
+            out = faces.not_ignored(lib, ids) if body.get("undo") else faces.ignore(lib, ids)
         elif path == "/api/faces/add":
             out = faces.add_face(lib, int(body.get("photo_id") or 0), str(body.get("name") or ""), body.get("box"))
         elif path == "/api/faces/remove":

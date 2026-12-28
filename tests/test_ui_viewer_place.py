@@ -72,7 +72,7 @@ def test_the_list_stays_put_while_names_are_confirmed_and_changed(page):  # noqa
     _face(page, mine).locator("input").press("Enter")
     page.wait_for_selector(f'.vface[data-face="{mine}"]:has-text("Grandma Rose")')
     page.wait_for_selector(".viewer .info .tag:has-text('Grandma Rose')")
-    _face(page, mine).locator("button:has-text('Not ')").click()
+    _face(page, mine).locator("button:has-text('Not '):not(.vface-notface)").click()
     page.wait_for_selector(".viewer .info .tag:has-text('Grandma Rose')", state="detached")
 
     seen = _done(page)

@@ -100,7 +100,9 @@ def targets(lib: Library) -> list[dict]:
     out = []
     mine = drives.disk_number(lib.drive_root)
     sample = None
-    for d in drives.list_drives():
+    there = drives.list_drives()
+    copies = {clone._norm(d["root"]) for d in there if d.get("in_folder")}
+    for d in there:
         if clone._norm(d["root"]) == clone._norm(lib.drive_root):
             continue
         why, theirs = None, drives.disk_number(d["root"])
@@ -112,6 +114,8 @@ def targets(lib: Library) -> list[dict]:
         if not why:
             sample = _sample(lib) if sample is None else sample
             guess = _guess(d["root"], sample)
+            if guess and clone._norm(os.path.join(d["root"], guess)) in copies:
+                guess = None  # listed by itself
         out.append({"volume_id": d["volume_id"], "root": d["root"], "letter": d["letter"], "label": d.get("label") or "", "total": d.get("total"),
                     "free": d.get("free"), "read_only": bool(d.get("read_only")), "cant": why, "guess": guess,
                     "same_disk_unknown": mine is None or theirs is None})

@@ -1,11 +1,11 @@
 'use strict';
 /* Manage › Copy drive (clone.py): the last step of Manage. The library on another drive, for a family
    member: every photo, video, name, tag and story, plus the app. Anything else on this drive (tax papers, an old
-   backup) is listed unticked with its size and only goes when it's picked. This drive is only read, nothing on
+   backup) is listed unticked with its size, folded, and only goes when it's picked. It can go into a folder on the other drive. This drive is only read, nothing on
    the other drive is overwritten, hidden photos never go, and a stopped copy picks up where it left off.
    A copy made earlier can be brought up to date: only what's new goes onto it (clone_update.py). */
 
-const CLONE = { info: null, pick: null, archive: false, extras: new Set(), resumed: null, news: {} };
+const CLONE = { info: null, pick: null, archive: false, extras: new Set(), resumed: null, news: {}, into: {}, others: false };
 const CLONE_ACTIVE = ['working', 'paused', 'waiting', 'stopping'];
 
 window.cloneCardStatus = () => {
@@ -29,7 +29,8 @@ function cloneFits(t, bytes) {
   return t.free == null || t.free > bytes + 256e6;
 }
 const cloneFolder = (o) => (o.name === '.' ? 'Files at the top of the drive, in no folder' : o.in_library ? `Other files in ${o.name}` : o.name);
-const cloneWhere = (t) => `${t.label || 'the drive'} (${t.letter})`;
+const cloneWhere = (t) => (!t.label || t.label === t.letter ? t.letter || 'the drive' : `${t.label} (${t.letter})`);
+const cloneTo = (t) => { const f = cloneFolderName(t); return f ? `the folder “${f}” on ${cloneWhere(t)}` : cloneWhere(t); };
 
 // again: measure the drive afresh
 window.clonePanel = async function clonePanel(box, { again } = {}) {
@@ -41,17 +42,17 @@ window.clonePanel = async function clonePanel(box, { again } = {}) {
   CLONE.news = {};
   const reload = (o) => window.clonePanel(box, o);
   const job = info.job;
-  if (job && CLONE_ACTIVE.includes(job.state)) { put(box, cloneIntro(), cloneProgress(job, () => reload())); return; }
+  if (job && CLONE_ACTIVE.includes(job.state)) { put(box, h('h2', {}, 'Copy drive'), cloneProgress(job, () => reload())); return; }
   if (!info.estimate) { setTimeout(() => { if (box.isConnected && CLONE.token === token) reload(); }, 500); return; } // the copy is just ending
   const draw = () => cloneDraw(box, CLONE.info, draw, reload);
   draw();
-  // the drive is measured in the background: the sizes and the other folders come in when they're ready
+  // the drive is measured in the background: exact sizes and the other folders come in when they're ready, and nothing waits for them
   const poll = async () => {
     if (CLONE.token !== token || !box.isConnected || S.tool !== 'clone' || !CLONE.info.estimate.measuring) return;
     const r = await api('/api/clone').catch(() => null);
     if (CLONE.token !== token || !box.isConnected) return;
     if (r && r.estimate && !r.estimate.measuring && !document.querySelector('.modal')) { CLONE.info = r; draw(); return; }
-    setTimeout(poll, 1000);
+    setTimeout(poll, 2000);
   };
   if (info.estimate.measuring) setTimeout(poll, 500);
 };
@@ -88,51 +89,97 @@ function cloneDraw(box, info, draw, reload) {
       h('input', { type: 'radio', name: 'clone-drive', value: t.volume_id, disabled: off, checked: !off && CLONE.pick === t.volume_id,
         onchange: () => { CLONE.pick = t.volume_id; draw(); } }),
       h('span', { class: 'clone-drive-text' },
-        h('b', {}, `${t.label || 'Drive'} (${t.letter})`),
+        h('b', {}, cloneWhere(t)),
         h('span', { class: 'small muted' }, t.free != null ? `${fmtBytes(t.free)} free of ${fmtBytes(t.total)}` : t.type),
         t.cant ? h('span', { class: 'small warn' }, t.cant)
           : !fits ? h('span', { class: 'small warn' }, `Not enough room: the copy needs about ${fmtBytes(sum.bytes)}.`)
             : t.resume ? h('span', { class: 'small ok' }, 'A copy here isn\'t finished. It picks up where it left off.')
-              : t.update ? h('span', { class: 'small ok' }, `A copy of this library, ${cloneAge(t.update)}. You can bring it up to date.`) : null,
-        !t.cant && (t.holds || []).length ? h('span', { class: 'small warn clone-holds' }, `Not empty: it has ${cloneNames(t.holds)} on it. An empty drive is better.`) : null,
+              : t.update ? h('span', { class: 'small ok' }, `A copy of this library, ${cloneAge(t.update)}. You can bring it up to date.`)
+                : (t.holds || []).length ? h('span', { class: 'small muted clone-holds' }, `On it now: ${cloneNames(t.holds)}`) : null,
         !off && !t.update && t.small_files && sum.big ? h('span', { class: 'small warn clone-fat' }, cloneFat(sum.big)) : null));
   });
   const lastJob = job && ['done', 'stopped', 'failed'].includes(job.state) ? cloneResult(job, info, reload) : null;
-  const shop = info.shop_url ? h('a', { href: info.shop_url, target: '_blank', rel: 'noopener' }, 'Get a drive set up and shipped') : null;
+  const shop = info.shop_url ? h('a', { class: 'clone-drive clone-shop', href: info.shop_url, target: '_blank', rel: 'noopener' },
+    h('span', { class: 'clone-drive-text' }, h('b', {}, 'Need another drive?'),
+      h('span', { class: 'small muted' }, 'We\'ll mail you a new one with Hand-Down Drive already on it. US only.'),
+      h('span', { class: 'clone-shop-go' }, 'Order a drive'))) : null;
 
-  put(box, cloneIntro(), lastJob,
-    upd ? cloneNewsPanel(upd) : h('div', { class: 'panel clone-what' },
-      h('div', { class: 'clone-size' },
-        h('b', {}, `About ${fmtBytes(sum.bytes)}`),
-        h('span', { class: 'muted' }, ` · ${plural(est.files, 'photo')}${est.documents ? ` and ${plural(est.documents, 'document')}` : ''}`)),
-      est.gone ? h('p', { class: 'small warn' }, `${plural(est.gone, 'file')} in your library ${est.gone === 1 ? 'isn\'t' : 'aren\'t'} on this drive any more, so the copy won't have ${est.gone === 1 ? 'it' : 'them'}. If you moved ${est.gone === 1 ? 'it' : 'them'}, look for new photos first.`) : null,
-      est.archived ? tick('clone-archive', CLONE.archive, (v) => { CLONE.archive = v; },
-        `Include archived photos (${plural(est.archived, 'photo')}, ${fmtBytes(est.archived_bytes)})`) : null,
-      est.measuring ? h('p', { class: 'small muted clone-measuring' }, 'Checking what else is on this drive…') : null,
-      est.failed ? h('p', { class: 'small warn' }, 'The rest of the drive couldn\'t be checked, so only your library goes. Look again to try once more.') : null,
-      est.others.length ? h('div', { class: 'clone-others', role: 'group', 'aria-label': 'Also on this drive' },
-        h('b', {}, 'Also on this drive'),
-        h('p', { class: 'small muted' }, 'These aren\'t in your library, so they stay here unless you tick them.'),
-        est.others.length > 1 ? tick('clone-all', est.others.every((o) => o.work || CLONE.extras.has(o.name)), (v) => { CLONE.extras = new Set(v ? est.others.filter((o) => !o.work).map((o) => o.name) : []); },
-          h('b', {}, est.others.some((o) => o.work) ? 'All but the work folders' : 'All of it'), h('span', { class: 'small muted' }, ` · ${fmtBytes(est.others.reduce((n, o) => n + (o.work ? 0 : o.bytes), 0))}`)) : null,
-        est.others.map((o, i) => tick(`clone-x${i}`, CLONE.extras.has(o.name), (v) => { if (v) CLONE.extras.add(o.name); else CLONE.extras.delete(o.name); },
-          cloneFolder(o), h('span', { class: 'small muted' }, `${o.work ? ' · work' : ''} · ${plural(o.files, 'file')}, ${fmtBytes(o.bytes)}`),
-          o.media ? h('span', { class: 'small warn' }, ` · ${plural(o.media, 'photo')} not in your library yet`) : null))) : null,
-      (est.private || []).length ? h('p', { class: 'small muted clone-private' }, `🔒 Marked private or work, so ${est.private.length === 1 ? 'this folder stays' : 'these folders stay'} on this drive: ${cloneNames(est.private.map((p) => p.replace(/\//g, ' › ')))}.`) : null,
-      cloneCantGo(est),
-      h('p', { class: 'small muted' }, 'Hidden photos never go into a copy. Backups and the computer\'s own files stay on this drive too.')),
-    h('h3', {}, 'Copy to', infoTip('An empty drive is best. Nothing on it is ever overwritten. A drive with another Hand-Down Drive library can\'t be picked.')),
-    info.targets.length ? h('div', { class: 'clone-drives' }, driveCards)
-      : h('div', { class: 'empty clone-none' },
-        h('p', {}, 'No other drive is plugged in.'),
-        h('p', { class: 'small muted' }, 'Plug in the drive for your family member (USB is fine), then look again.'),
-        shop ? h('p', { class: 'small' }, 'No spare drive? ', shop, ', ready to plug in.') : null),
+  put(box, cloneIntro(est), lastJob,
+    h('h3', {}, 'Copy from'),
+    h('div', { class: 'panel clone-what' + (upd ? ' clone-news' : '') }, cloneFrom(),
+      upd ? cloneNewsLines(upd) : [
+        h('div', { class: 'clone-size' },
+          h('b', {}, `About ${fmtBytes(sum.bytes)}`),
+          h('span', { class: 'muted' }, ` · ${plural(est.files, 'photo')}${est.documents ? ` and ${plural(est.documents, 'document')}` : ''}`)),
+        est.gone ? h('p', { class: 'small warn' }, `${plural(est.gone, 'file')} in your library ${est.gone === 1 ? 'isn\'t' : 'aren\'t'} on this drive any more, so the copy won't have ${est.gone === 1 ? 'it' : 'them'}. If you moved ${est.gone === 1 ? 'it' : 'them'}, look for new photos first.`) : null,
+        est.archived ? tick('clone-archive', CLONE.archive, (v) => { CLONE.archive = v; },
+          'Include archive', h('span', { class: 'small muted' }, ` · ${plural(est.archived, 'photo')}, ${fmtBytes(est.archived_bytes)}`)) : null,
+        est.failed ? h('p', { class: 'small warn' }, 'The rest of the drive couldn\'t be checked, so only your library goes. Look again to try once more.') : null,
+        cloneOthers(est, tick),
+        cloneCantGo(est)]),
+    h('h3', {}, 'Copy to'),
+    info.targets.length ? null : h('p', { class: 'clone-none' }, 'Plug in another drive, then press Look again.'),
+    info.targets.length || shop ? h('div', { class: 'clone-drives' }, driveCards, shop) : null,
+    on && on.can_folder ? cloneFolderPick(on, draw) : null,
     h('div', { class: 'row clone-actions' },
-      h('button', { class: 'primary', disabled: !CLONE.pick || (upd ? !(CLONE.news[upd.volume_id] || {}).data : est.measuring), onclick: () => (upd ? cloneConfirmUpdate(upd, reload) : cloneConfirm(info, reload)) },
-        upd ? 'Update the copy…' : est.measuring ? 'Checking this drive first…' : 'Make the copy…'),
-      h('button', { onclick: () => reload({ again: true }) }, 'Look again'),
-      info.targets.length && shop ? h('span', { class: 'small muted' }, 'Need another drive? ', shop) : null),
+      h('button', { class: 'primary', disabled: !CLONE.pick || !!(upd && (CLONE.news[upd.volume_id] || {}).error), onclick: () => (upd ? cloneConfirmUpdate(upd, reload) : cloneConfirm(CLONE.info, reload)) },
+        upd ? 'Update the copy…' : 'Make the copy…'),
+      h('button', { onclick: () => reload({ again: true }) }, 'Look again')),
     info.busy ? h('p', { class: 'small warn' }, info.busy) : null);
+}
+
+// the drive that's open, said out loud: it's the one that is copied
+function cloneFrom() {
+  return h('div', { class: 'clone-from' }, h('b', {}, S.drive ? cloneWhere(S.drive) : S.lib.name), h('span', { class: 'badge ok' }, 'The drive you\'re on'));
+}
+
+// folders that aren't in the library: folded, with what they come to in the line that opens them
+function cloneOthers(est, tick) {
+  const all = est.others;
+  if (!all.length) return null;
+  const picked = all.filter((o) => CLONE.extras.has(o.name));
+  const media = all.reduce((n, o) => n + (o.media || 0), 0);
+  const size = (list) => fmtBytes(list.reduce((n, o) => n + o.bytes, 0));
+  return h('details', { class: 'clone-others', open: CLONE.others, ontoggle: (e) => { CLONE.others = e.currentTarget.open; } },
+    h('summary', {}, 'Add folders that aren\'t in your library',
+      h('span', { class: 'small muted' }, picked.length ? ` · ${picked.length} of ${all.length} picked, ${size(picked)}` : ` · ${all.length}, ${size(all)}`),
+      media ? h('span', { class: 'small warn' }, ` · ${plural(media, 'photo')} in them`) : null),
+    all.length > 1 ? tick('clone-all', all.every((o) => o.work || CLONE.extras.has(o.name)), (v) => { CLONE.extras = new Set(v ? all.filter((o) => !o.work).map((o) => o.name) : []); },
+      h('b', {}, all.some((o) => o.work) ? 'All but the work folders' : 'All of it'), h('span', { class: 'small muted' }, ` · ${size(all.filter((o) => !o.work))}`)) : null,
+    all.map((o, i) => tick(`clone-x${i}`, CLONE.extras.has(o.name), (v) => { if (v) CLONE.extras.add(o.name); else CLONE.extras.delete(o.name); },
+      cloneFolder(o), h('span', { class: 'small muted' }, `${o.work ? ' · work' : ''} · ${plural(o.files, 'file')}, ${fmtBytes(o.bytes)}`),
+      o.media ? h('span', { class: 'small warn' }, ` · ${plural(o.media, 'photo')} not in your library yet`) : null)));
+}
+
+// where on that drive: a folder of its own when there is something on it already, else straight on the drive
+const cloneSame = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function cloneInto(t) {
+  if (!t.can_folder) return { how: 'top' };
+  const was = CLONE.into[t.volume_id];
+  if (was && (was.how !== 'old' || t.folders.includes(was.name))) return was;
+  const plain = (S.lib.name || '').replace(/[<>:"/\\|?*]/g, ' ').replace(/\s+/g, ' ').replace(/^[\s.$]+|[\s.]+$/g, '').slice(0, 60) || 'Family Photos';
+  let name = plain;
+  for (let i = 2; (t.holds || []).some((f) => cloneSame(f, name)); i++) name = `${plain} ${i}`;
+  return CLONE.into[t.volume_id] = { how: (t.holds || []).length ? 'new' : 'top', name };
+}
+const cloneFolderName = (t) => { const at = cloneInto(t); return at.how === 'top' ? '' : (at.how === 'old' ? at.name : at.name.trim()); };
+function cloneFolderPick(t, draw) {
+  const at = cloneInto(t);
+  const go = document.activeElement && document.activeElement.id;
+  const pick = h('select', { id: 'clone-into', onchange: () => {
+    const [how, name] = [pick.value.slice(0, 3), pick.value.slice(4)];
+    if (how === 'new') delete CLONE.into[t.volume_id];
+    CLONE.into[t.volume_id] = how === 'new' ? { how, name: cloneInto(t).name } : { how, name };
+    draw();
+    const again = document.getElementById('clone-into');
+    if (again) again.focus();
+  } },
+  h('option', { value: 'new', selected: at.how === 'new' }, 'A new folder'),
+  h('option', { value: 'top', selected: at.how === 'top' }, 'No folder'),
+  t.folders.length ? h('optgroup', { label: 'Folders on this drive' }, t.folders.map((f) => h('option', { value: `old:${f}`, selected: at.how === 'old' && at.name === f }, f))) : null);
+  const name = at.how === 'new' ? h('input', { type: 'text', id: 'clone-folder', maxlength: 80, value: at.name, 'aria-label': 'Name of the new folder', oninput: () => { at.name = name.value; } }) : null;
+  if (name && go === 'clone-folder') setTimeout(() => name.isConnected && name.focus());
+  return h('div', { class: 'clone-into' }, h('label', { for: 'clone-into' }, `Folder on ${cloneWhere(t)}`), h('div', { class: 'row' }, pick, name));
 }
 
 const cloneNames = (list) => (list.length > 3 ? `${list.slice(0, 3).join(', ')} and ${list.length - 3} more` : list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0]);
@@ -159,25 +206,26 @@ function cloneNews(t, draw) {
 const cloneNewsCount = (d) => [d.files || !d.documents ? plural(d.files, 'new photo') : null,
   d.documents ? plural(d.documents, 'new document') : null].filter(Boolean).join(' and ');
 
-function cloneNewsPanel(t) {
+function cloneNewsLines(t) {
   const { data: d, error } = CLONE.news[t.volume_id] || {};
-  if (error) return h('div', { class: 'panel clone-what clone-news' }, h('p', { class: 'small warn' }, error));
-  if (!d) return h('div', { class: 'panel clone-what clone-news' }, h('p', { class: 'small muted' }, 'Looking for what\'s new since this copy…'));
+  if (error) return h('p', { class: 'small warn' }, error);
+  if (!d) return h('p', { class: 'small muted' }, 'Looking for what\'s new since this copy…');
   const some = d.files + d.documents;
-  return h('div', { class: 'panel clone-what clone-news' },
+  return [
     h('div', { class: 'clone-size' }, h('b', {}, some ? cloneNewsCount(d) : 'No new photos'),
       h('span', { class: 'muted' }, some ? ` · ${fmtBytes(d.bytes)}, since the copy was ${cloneAge(t.update)}` : ` since the copy was ${cloneAge(t.update)}`)),
     h('p', { class: 'small' }, 'Names, tags, dates and stories you added or changed here since then go along too.'),
     h('p', { class: 'small muted' }, 'What they changed on the copy stays. Photos you\'ve since hidden, deleted or cropped here are still on it as they were.'),
     d.older ? h('p', { class: 'small muted' }, `${plural(d.older, 'older photo')} here ${d.older === 1 ? 'isn\'t' : 'aren\'t'} on the copy, because ${d.older === 1 ? 'it was' : 'they were'} left out or taken off. ${d.older === 1 ? 'It stays' : 'They stay'} off.`) : null,
     t.small_files && d.big ? h('p', { class: 'small warn clone-fat' }, cloneFat(d.big)) : null,
-    t.free != null && some && !cloneFits(t, d.bytes) ? h('p', { class: 'small warn' }, 'There isn\'t enough room on that drive for all of them. Make some room on it first.') : null);
+    t.free != null && some && !cloneFits(t, d.bytes) ? h('p', { class: 'small warn' }, 'There isn\'t enough room on that drive for all of them. Make some room on it first.') : null];
 }
 
 function cloneConfirmUpdate(t, reload) {
-  const d = CLONE.news[t.volume_id].data;
+  const d = (CLONE.news[t.volume_id] || {}).data;  // still being looked for: the update finds it by itself
   modal('Update the copy?', h('div', {},
-    h('p', {}, d.files + d.documents ? `Add ${cloneNewsCount(d)} (${fmtBytes(d.bytes)}) to ${cloneWhere(t)}, with the names, tags, dates and stories you've changed here.`
+    h('p', {}, !d ? `Add what's new here to ${cloneWhere(t)}: photos, names, tags, dates and stories.`
+      : d.files + d.documents ? `Add ${cloneNewsCount(d)} (${fmtBytes(d.bytes)}) to ${cloneWhere(t)}, with the names, tags, dates and stories you've changed here.`
       : `Bring the names, tags, dates and stories on ${cloneWhere(t)} up to date.`),
     h('p', { class: 'small muted' }, 'Nothing on this drive changes, and no file on the copy is changed or removed. If the copy is open in Hand-Down Drive, close it first.')),
   (close) => [h('button', { onclick: close }, 'Cancel'),
@@ -195,10 +243,14 @@ const CLONE_ONLY_ON = {  // the drive's format decides (platforms.only_on)
 };
 const cloneFat = (n) => `This drive can't hold files over 4 GB, so ${plural(n, 'big file')} would be left out. Use another drive, or have this one formatted as exFAT first (that erases it).`;
 
-function cloneIntro() {
+function cloneIntro(est) {
+  const stay = est.private || [];
   return h('div', { class: 'clone-intro' },
-    h('h2', {}, 'Copy drive', infoTip('Everything goes: files, names, tags, stories and the app. Plug the copy in here again to finish it, or to add what\'s new later.')),
-    h('p', { class: 'muted' }, 'Put your library on another drive, for family or as your second copy. They don\'t need a key to look, search and play.'));
+    h('h2', {}, 'Copy drive'),
+    h('ul', { class: 'clone-how muted' },
+      h('li', {}, 'Copies your photos, names, tags and stories, and the app'),
+      h('li', {}, 'Hidden photos never go'),
+      stay.length ? h('li', { class: 'clone-private' }, `Private and work folders stay here: ${cloneNames(stay.map((p) => p.replace(/\//g, ' › ')))}`) : null));
 }
 
 function cloneConfirm(info, reload) {
@@ -207,13 +259,15 @@ function cloneConfirm(info, reload) {
   const sum = clonePicked(info.estimate);
   const with_ = [CLONE.archive && info.estimate.archived ? 'archived photos' : null, ...sum.others.map(cloneFolder)].filter(Boolean);
   const stay = info.estimate.others.filter((o) => !CLONE.extras.has(o.name));
+  const folder = cloneFolderName(t);
+  if (cloneInto(t).how === 'new' && !folder) { toast('Give the new folder a name first.'); return; }
   const name = h('input', { type: 'text', id: 'clone-name', maxlength: 80, value: CLONE.name != null ? CLONE.name : S.lib.name || '', oninput: () => { CLONE.name = name.value; } });
   const note = h('textarea', { id: 'clone-note', rows: 2, maxlength: 600, placeholder: 'Merry Christmas, Dad. It\'s all here.', oninput: () => { CLONE.note = note.value; } }, CLONE.note || '');
   modal(t.resume ? 'Finish the copy?' : 'Make the copy?', h('div', {},
-    h('p', {}, `Copy about ${fmtBytes(sum.bytes)} to ${cloneWhere(t)}: your library${with_.length ? ', and also:' : '.'}`),
+    h('p', {}, `Copy about ${fmtBytes(sum.bytes)} to ${cloneTo(t)}: your library${with_.length ? ', and also:' : '.'}`),
     with_.length ? h('ul', { class: 'clone-with' }, with_.map((x) => h('li', {}, x))) : null,
+    info.estimate.measuring ? h('p', { class: 'small muted clone-stay' }, 'Folders on this drive that aren\'t in your library stay here.') : null,
     stay.length ? h('p', { class: 'small warn clone-stay' }, `Staying here, not on the copy: ${cloneNames(stay.map(cloneFolder))}.`) : null,
-    (t.holds || []).length ? h('p', { class: 'small warn' }, `That drive isn't empty. Your folders will sit next to ${cloneNames(t.holds)}, and the photos already there won't show in the app until you open that drive and look for photos on it.`) : null,
     t.small_files && sum.big ? h('p', { class: 'small warn' }, cloneFat(sum.big)) : null,
     t.only_on ? h('p', { class: 'small muted' }, CLONE_ONLY_ON[t.only_on]) : null,
     h('label', { class: 'clone-field' }, h('span', {}, 'What the copy is called'), name),
@@ -223,7 +277,7 @@ function cloneConfirm(info, reload) {
     h('p', { class: 'small muted' }, `Time to copy and check: ${cloneHours(sum.bytes)}. Keep the app open and the computer plugged in.`)),
   (close) => [h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async (e) => {
-      if (!await cloneStart(e.currentTarget, t.volume_id, CLONE.archive, [...CLONE.extras], { name: name.value, note: note.value })) return;
+      if (!await cloneStart(e.currentTarget, t.volume_id, CLONE.archive, [...CLONE.extras], { name: name.value, note: note.value, folder })) return;
       close();
       reload();
     } }, t.resume ? 'Pick up the copy' : 'Start copying')]);
@@ -239,6 +293,7 @@ function cloneHours(bytes) {
 
 async function cloneStart(btn, volume_id, include_archive, extras, more = {}) {
   const st = await busy(btn, 'Starting…', () => guard(() => api('/api/clone/start', { volume_id, include_archive, extras, ...more, confirm: true })));
+  if (st) { CLONE.pick = st.volume_id; CLONE.into = {}; }  // a folder it went into is on the list by itself from now on
   if (st && typeof watchJobs === 'function') watchJobs();
   return st;
 }
@@ -305,6 +360,7 @@ function cloneResult(j, info, reload) {
       j.missing ? h('p', { class: 'small warn' }, `Finished without ${plural(j.missing, 'file')}: ${cloneNames(errs.map((e) => e.path))}.`) : null,
       h('p', { class: 'small muted' }, 'Eject the drive before unplugging it.'));
   }
+  const place = j.in_folder ? `in the folder “${j.in_folder}”` : 'at the top of the drive';
   if (j.state === 'done') {
     return h('div', { class: 'panel clone-done' },
       h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, '✓'),
@@ -316,7 +372,7 @@ function cloneResult(j, info, reload) {
       j.missing ? h('p', { class: 'small warn' }, `Finished without ${plural(j.missing, 'file')}: ${cloneNames(errs.map((e) => e.path))}.`) : null,
       stayed, cloneCantGo(left),
       j.gone ? h('p', { class: 'small warn' }, `${plural(j.gone, 'file')} in your library ${j.gone === 1 ? 'wasn\'t' : 'weren\'t'} on this drive any more, so the copy doesn't have ${j.gone === 1 ? 'it' : 'them'}.`) : null,
-      h('p', { class: 'small muted' }, `Eject the drive before unplugging it. ${j.app ? `Tell them to double-click ${j.app} at the top of the drive, or to open START HERE there.` : 'Tell them to open START HERE at the top of the drive.'}`),
+      h('p', { class: 'small muted' }, `Eject the drive before unplugging it. ${j.app ? `Tell them to double-click ${j.app} ${place}, or to open START HERE there.` : `Tell them to open START HERE ${place}.`}`),
       h('div', { class: 'row' }, h('button', { class: 'primary clone-open', onclick: async (e) => {
         const d = info.targets.find((t) => t.volume_id === j.volume_id);
         if (d) openDrive(d, e.currentTarget); else toast('That drive isn\'t plugged in any more.');

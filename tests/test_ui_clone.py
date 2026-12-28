@@ -16,6 +16,8 @@ def test_share_box_makes_a_copy(page, env, tmp_path, monkeypatch):  # noqa: F811
     page.wait_for_selector(".clone-drive")
     assert "Copy drive" in page.inner_text(".clone-intro h2")
     assert page.is_checked(".clone-drive input")
+    assert "The drive you're on" in page.inner_text(".clone-from")
+    assert os.path.basename(env) in page.inner_text(".clone-from") and os.path.basename(env) in page.inner_text(".drive-chip")
     page.screenshot(path=os.environ.get("CLONE_SHOT_DIR", str(tmp_path)) + "/clone.png", full_page=True)
     page.click("text=Make the copy…")
     page.click(".modal button.primary")
@@ -64,7 +66,7 @@ def test_other_folders_are_offered_unticked_and_try_again_works(page, env, tmp_p
     fs = {"fs": "FAT32"}
     monkeypatch.setattr(drives, "list_drives", lambda: [{**d, **(fs if d["root"] == str(gift) else {})} for d in real()])
     page.evaluate("openClone()")
-    page.wait_for_selector(".clone-others", timeout=20000)
+    page.click(".clone-others summary", timeout=20000)
     texts = page.locator(".clone-others .clone-opt").all_inner_texts()
     assert texts.pop(0).startswith("All of it")
     assert [t.split(" ·")[0].strip() for t in texts] == [
@@ -170,7 +172,7 @@ def test_a_copy_made_earlier_is_brought_up_to_date(page, env, tmp_path, monkeypa
     _photo(env, "Pictures/2024 Picnic/IMG_2.jpg", "red")
     scan(lib)
     page.evaluate("openClone()")
-    page.wait_for_selector(".clone-news b")
+    page.wait_for_selector(".clone-news .clone-size b")
     assert "2 new photos" in page.inner_text(".clone-news")
     assert "January 1, 2020" in page.inner_text(".clone-drive")
     for scheme, width in (("light", 1280), ("dark", 390)):
@@ -187,4 +189,52 @@ def test_a_copy_made_earlier_is_brought_up_to_date(page, env, tmp_path, monkeypa
     page.wait_for_selector(".clone-news:has-text('No new photos')")
     page.screenshot(path=f"{shots}/update-done.png", full_page=True)
     assert (gift / "Pictures" / "2024 Picnic" / "IMG_1.jpg").exists()
+    assert not page.errors
+
+
+def test_the_button_never_waits_and_the_copy_goes_into_a_folder(page, env, tmp_path, monkeypatch):  # noqa: F811
+    """A big, busy drive takes many minutes to measure: the copy can be started all the same."""
+    from familyphotos import clone, drives, licensing
+
+    gift = tmp_path / "Backup Plus"
+    (gift / "119APPLE").mkdir(parents=True)
+    (gift / "Taxes").mkdir()
+    shots = os.environ.get("CLONE_SHOT_DIR", str(tmp_path))
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, str(gift)]))
+    monkeypatch.setattr(licensing, "shop_link", lambda anchor="": "https://example.com/#drives")
+    monkeypatch.setattr(clone.Survey, "_run", lambda self: None)  # never done
+    real, said = drives._posix_drives, {str(gift): {"letter": "F:", "label": "Backup Plus"}}  # as Windows calls them
+    monkeypatch.setattr(drives, "_posix_drives", lambda: [{**d, **said.get(d["root"], {})} for d in real()])
+    page.evaluate("Object.assign(S.drive, {letter: 'G:', label: 'Family Drive'}); showLibrary()")
+    assert page.inner_text(".drive-chip") == "G:"
+    page.evaluate("openClone()")
+    page.wait_for_selector(".clone-drive")
+    assert "Family Drive (G:)" in page.inner_text(".clone-from")
+    assert page.evaluate("CLONE.info.estimate.measuring")
+    assert "119APPLE" in page.inner_text(".clone-holds")
+    assert page.is_disabled("text=Make the copy…")  # no drive with files of its own is picked for them
+    page.check(".clone-drive input")
+    assert page.is_enabled("text=Make the copy…")
+    assert page.input_value("#clone-into") == "new"
+    page.select_option("#clone-into", "old:Taxes")
+    assert not page.query_selector("#clone-folder")
+    page.select_option("#clone-into", "new")
+    page.fill("#clone-folder", "From Mom")
+    for scheme, width in (("light", 1280), ("dark", 1280), ("dark", 390)):
+        page.emulate_media(color_scheme=scheme)
+        page.set_viewport_size({"width": width, "height": 844})
+        page.wait_for_timeout(300)
+        page.screenshot(path=f"{shots}/folder-{scheme}-{width}.png", full_page=True)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.click("text=Make the copy…")
+    assert "From Mom" in page.inner_text(".modal")
+    page.screenshot(path=f"{shots}/folder-confirm.png")
+    page.click(".modal button.primary")
+    page.wait_for_selector(".clone-done", timeout=30000)
+    assert "From Mom" in page.inner_text(".clone-done")
+    assert (gift / "From Mom" / "_PhotoLibrary" / "library.json").exists()
+    page.screenshot(path=f"{shots}/folder-done.png", full_page=True)
+    assert "From Mom" in page.inner_text(".clone-drive:has(input:checked)")  # that copy, not the drive around it
+    page.click(".clone-open")
+    page.wait_for_function("S.drive && S.drive.in_folder === 'From Mom'")
     assert not page.errors

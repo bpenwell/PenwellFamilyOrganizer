@@ -1430,6 +1430,13 @@ function runSearch(text) {
   renderView();
   if (fromHero && top && S.q) { top.focus(); top.setSelectionRange(top.value.length, top.value.length); }
 }
+// which drive is open, beside the library's name: only the letter where there is one ("G:"), else its short name
+function driveChip() {
+  const d = S.drive;
+  if (!d || !(d.letter || d.label)) return null;
+  const letter = /^[A-Z]:$/i.test(d.letter || '');
+  return h('span', { class: 'drive-chip', title: `You're on ${letter && d.label ? `${d.label} (${d.letter})` : d.label || d.letter}` }, letter ? d.letter : d.label);
+}
 function showLibrary() {
   const search = h('input', { type: 'search', placeholder: SEARCH_HINT, value: S.q, 'aria-label': 'Search photos' });
   search.addEventListener('input', debounce(() => runSearch(search.value), 350));
@@ -1440,6 +1447,7 @@ function showLibrary() {
       h('button', { class: 'logo-btn', title: 'Search home', 'aria-label': 'Search home', onclick: goHome },
         h('img', { class: 'logo', src: '/favicon.svg', alt: '', width: 24, height: 24 })),
       h('button', { class: 'title', title: 'Search home', onclick: goHome }, S.lib.name || 'Family Photos'),
+      driveChip(),
       h('div', { class: 'search' }, search, searchTip()),
       h('nav', { class: 'tabs', id: 'tabs' }, shownTabs().map(([k, label]) =>
         h('button', { class: (tabOf(S.view) === k ? 'on' : '') + (k === 'manage' && updateReady() ? ' shine' : ''), 'data-tab': k, onclick: () => openTab(k) },
