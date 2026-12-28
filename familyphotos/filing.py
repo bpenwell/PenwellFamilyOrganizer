@@ -74,21 +74,28 @@ def folders_of(paths: list[str]) -> list[str]:
 def fix_dates(lib: Library) -> int:
     """Imported photos without a date of their own: the import folder's name only says the month, which the scan reads as
     its first day. The phone's date is on the file (`Placer.place`). It counts as sure when it is clearly older than the
-    import (`phone`); a date from the day of the import may just be when it was sent, so that stays approximate."""
+    import (`phone`); a date from the day of the import may just be when it was sent, so that stays approximate. A date inside the
+    file that may be the day it was edited or scanned is still better than a later one from the phone: nobody named that folder."""
     c = lib.conn()
     ensure_schema(c, lib.db_path)
-    rows = c.execute("SELECT p.id, p.path, p.event_id, MIN(i.at) at FROM to_sort q JOIN photos p ON p.path=q.path"
+    rows = c.execute("SELECT p.id, p.path, p.event_id, p.date_source, MIN(i.at) at FROM to_sort q JOIN photos p ON p.path=q.path"
                      " JOIN phone_imports i ON i.path=q.path AND i.outcome='added'"
-                     " WHERE p.date_source IN ('folder','file') AND i.device NOT LIKE 'drive:%' GROUP BY p.id").fetchall()
+                     " WHERE p.date_source IN ('folder','file','suspect') AND i.device NOT LIKE 'drive:%' GROUP BY p.id").fetchall()
     n, events = 0, set()
     for r in rows:
         try:
-            taken = datetime.fromtimestamp(os.path.getmtime(lib.abs_path(r["path"])))
-            sure = taken < datetime.fromisoformat(r["at"]) - FRESH and taken.year >= 1990
+            taken, scanned = datetime.fromtimestamp(os.path.getmtime(lib.abs_path(r["path"]))), False
+            fresh = datetime.fromisoformat(r["at"]) - FRESH
+            sure = taken < fresh and taken.year >= 1990
+            inside, _, doubt = metadata.read_metadata(lib.abs_path(r["path"]), r["path"])["embedded"] or (None, None, "clock")
+            if doubt != "clock" and (inside := datetime.fromisoformat(inside)) < min(taken, fresh):
+                taken, sure, scanned = inside, doubt != "scan", doubt == "scan"
+            elif r["date_source"] == "suspect" and not sure:
+                continue
         except (OSError, ValueError, OverflowError, TypeError):
             continue
-        c.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=? AND date_source IN ('folder','file')",
-                  (taken.isoformat(timespec="seconds"), "phone" if sure else "file", r["id"]))
+        c.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=? AND date_source IN ('folder','file','suspect')",
+                  (taken.isoformat(timespec="seconds"), "phone" if sure else "suspect" if scanned else "file", r["id"]))
         n += 1
         if r["event_id"]:
             events.add(r["event_id"])

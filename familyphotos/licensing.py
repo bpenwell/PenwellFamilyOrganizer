@@ -62,6 +62,7 @@ FREE_POSTS = {
     "/api/people-look",  # only looks which photos have somebody in them, for the filter
     "/api/pets/scan", "/api/pets/cancel", "/api/view-turn",
     "/api/printed/scan", "/api/printed/cancel", "/api/printed/read",  # only reads the photos; saving a date is locked
+    "/api/file-dates/scan",  # the same: it only reads
     "/api/vault/unlock", "/api/vault/lock",
     "/api/clone/finish",
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer

@@ -75,6 +75,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     without a sure date, off until asked for (`meta.printed_state`), then new photos by themselves, waiting for every other job; `web/printed.js`
   * `tooearly.py` photos dated before a confirmed person in them was born: the first list on Manage › Dates (`web/tooearly.js`), each with a better date where there is one (printed on it, a copy,
     the photos beside it, its first folder). `who` is asked wherever a date is offered (Fix the date, printed dates, AI tags), so none is from before somebody's birth
+  * `filedates.py` "Dates inside your photos and videos", the first panel on Manage › Dates (`web/filedates.js`): `Check` reads every file whose date isn't from its own file (`metadata.read_metadata`'s
+    `embedded`: date, source, doubt) and offers what it says; `use` and `undo` keep the old date in `file_dates`. The date in the file goes before folder names (the family asked for this); one that may be the day of
+    a scan or an edit is only offered unticked, unless the photo came from a phone. Never over a date set by hand. Raise `VERSION` when metadata.py learns to read more
   * `tapedates.py` printed dates in home videos: ffmpeg gives a still for every other second, `days` turns the reads into the days on the tape and where each starts (`printed_dates.spans`,
     listed on the video's page). Part of `PrintedJob`, after the photos; `ask` puts the video somebody has open first
     `Engine` reads a blank line of the widest size first: with a narrow one first, OpenCV 5.1 ends the whole app on Windows at the next wide one
@@ -213,7 +216,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `airdrop.py` Import › AirDrop, on a Mac only: no app can be in the iPhone's AirDrop list and a Windows or Linux computer can't be either, but a Mac is. Photos macOS marked as
     AirDropped (`com.apple.quarantine` by `sharingd`, the last day) are shown from Downloads and imported like a card's (`FolderSource`) once somebody presses Import; Downloads is only read
   * `filing.py` what happens right after an import, by itself (the family asked for no button and no optional step): the photos
-    wait in the table `to_sort`, `server._settle` scans their folders (`fix_dates` gives undated pictures the phone's date,
+    wait in the table `to_sort`, `server._settle` scans their folders (`fix_dates` gives undated pictures the phone's date, or an unsure one from inside the file if that is earlier,
     `date_source='phone'`), sorts them with the options of the last sort in Folders (`sort_plan`, a `Reorganizer` run that can be
     undone) and starts the checks (`server.AfterPhotos`); an interrupted import finishes when the drive opens (`_finish_imports`). A date fixed by hand moves the
     file the same way (`follow_dates`, `server._dates_changed`, only in sorted folders); `names_again` rereads dates in names once
