@@ -38,6 +38,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     speed; the stop code is in Report problem. `note_faults`: where every thread was when a fault in a bundled part (OpenCV, PDFium) ended the app
   * `metadata.py` EXIF / XMP / MP4 dates, GPS, existing keywords
   * `search.py` plain-English query → chips → SQL; "quoted words" are an exact phrase (`catalog.has_phrase`, whole words)
+    a word that is a tag is still looked for everywhere (`_said`, `catalog.says`): never narrow it to the tag it matched (the family asked for this); names and short words
+    count elsewhere only as whole words. What it was is told afterwards (`_found`, "Found in" under the box). The People page's links use the filter `person`, so their counts stay exact
   * `tagkinds.py` the kinds of tag (`KINDS`): Events is what was going on, Activities what people are doing. Occasions became Events: `kind()` renames it on every way in
     (`Library.tag_id`), `fold_old_kinds` joins old ones each time a catalog is opened (an older app on the same drive can add them again). Never write a kind that isn't in `KINDS`
   * `claude_tags.py` work list out, tag files in, known places, review queue (live photos only; `tag_undo` lets a removal be put back; `rename_suggestion` renames a suggestion for many photos, undone with `rename_undo`)
