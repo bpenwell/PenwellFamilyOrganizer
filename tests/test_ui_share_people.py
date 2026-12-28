@@ -1,6 +1,7 @@
 """Browser test for People › Share people: make the locked file, then open one a relative sent."""
 import os
 import shutil
+from urllib.parse import unquote
 
 from familyphotos import drives, faces, licensing, sharefile
 from familyphotos.catalog import Library
@@ -38,16 +39,26 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
     code = page.inner_text(".share-code")
     page.fill(".share-to", "dad@example.com")
     page.screenshot(path=shots + "/s2-made.png")
-    mail = page.get_attribute(".share-mail", "href")
-    assert mail.startswith("mailto:dad@example.com?") and code not in mail and "Grandma" not in mail
+    where = {"gmail": "https://mail.google.com/mail/?view=cm&fs=1&to=dad%40example.com&su=", "outlook": "https://outlook.live.com/mail/0/deeplink/compose?to=dad%40example.com&subject=",
+             "yahoo": "https://compose.mail.yahoo.com/?to=dad%40example.com&subject=", "program": "mailto:dad@example.com?subject="}
+    for via, start in where.items():
+        mail = page.get_attribute(f".share-via-{via}", "href")
+        words = unquote(mail)
+        assert mail.startswith(start) and code not in words and "Grandma" not in words and len(mail) < 2000  # (Windows opens no longer ones)
+        assert "Manage, People and tags, People" in words and "Shared people.hdpeople" in words
+        assert "https://handdowndrive.com/download" in words and "needs a product key" in words
+    assert page.locator(".share-too-big").count() == 0
+    assert "product key" in page.inner_text(".share-needs")
     asked = []
     monkeypatch.setattr(sharefile, "_key", lambda: "KEY")
     monkeypatch.setattr(licensing, "_site_post", lambda path, body: asked.append((path, body)) or {"ok": True})
-    page.evaluate("document.querySelector('.share-mail').addEventListener('click', (e) => e.preventDefault())")  # no email program here
-    page.click(".share-mail")
+    page.evaluate("document.querySelectorAll('.share-via a').forEach((a) => a.addEventListener('click', (e) => e.preventDefault()))")  # no email program here
+    page.click(".share-via-gmail")
     page.wait_for_selector(".share-told:has-text('Their app will also say')")
     assert asked == [("/api/shares", {"key": "KEY", "to": "dad@example.com", "people": 1, "from": "Theo"})]  # who is in it stays here
     page.screenshot(path=shots + "/s2-made.png")
+    page.press(".share-to", "Enter")  # the one used last, and never Done: the code is shown once
+    assert page.is_visible(".share-code") and page.locator(".share-via a:not(.other)").inner_text() == "Gmail" and len(asked) == 1
     page.click(".share-show")
     page.wait_for_function("true")
     made = sharefile.found()[0]["file"]
@@ -71,11 +82,13 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
     # the website said so: accepted with their own email, then the file is opened
     monkeypatch.setattr(sharefile, "_told", {})
 
+    answered = []
+    monkeypatch.setattr(licensing, "read_key", lambda key, *a: {"email": "dad@example.com"})
+
     def site(path, body):
         if path == "/api/shares/waiting":
             return {"shares": [{"id": "s1", "from": "Mia", "email": "mia@example.com", "people": 2}]}
-        if body["email"] != "dad@example.com":
-            raise ValueError("That isn't the email your key was sent to. Type that one.")
+        answered.append(body)
         return {"ok": True}
     monkeypatch.setattr(licensing, "_site_post", site)
     page.click(".logo-btn")
@@ -89,7 +102,11 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
     page.fill(".share-email", "dad@example.com")
     page.click(".share-accept-go")
     page.wait_for_selector("input[name=share-file]")
-    assert page.locator(".share-note").count() == 0
+    page.click(".modal button:has-text('Cancel')")  # no code yet: the note waits, and doesn't ask for the email again
+    page.wait_for_selector(".modal", state="detached")
+    assert page.is_visible(".share-note") and not answered
+    page.click(".share-accept")
+    page.wait_for_selector("input[name=share-file]")
     page.fill(".share-code-in", "AAAA-BBBB-CCCC")
     page.click(".share-go")
     page.wait_for_selector(".share-open .bad:has-text('code')")
@@ -97,6 +114,7 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
     page.fill(".share-code-in", sent["code"].lower())
     page.click(".share-go")
     page.wait_for_selector(".merge-go", timeout=20000)
+    assert answered == [{"key": "KEY", "id": "s1", "yes": True, "email": "dad@example.com"}]
     page.screenshot(path=shots + "/s4-who.png", full_page=True)
     assert "you both have" in page.inner_text(".merge-both")
     for b in page.query_selector_all(".merge-ask:visible button[data-as=new]"):
@@ -111,4 +129,27 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
     page.click(".modal button.primary")
     page.wait_for_selector("text=Your library is as it was before", timeout=30000)
     assert not tagged(lib, "Sam") and tagged(lib, "Grandma Jo") == ["old print.png"]
+    assert not page.errors
+
+
+def test_a_file_too_big_for_email_says_so(page, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    monkeypatch.setenv("FAMILYPHOTOS_DOWNLOADS", str(tmp_path / "Downloads"))
+    lib = Library(srv_mod.STATE.lib.drive_root, srv_mod.STATE.lib.lib_dir)
+    run_faces(lib, FakeEngine())
+    name(lib, "old print.png", 0, "Grandma Jo")
+    real = sharefile.make
+    monkeypatch.setattr(sharefile, "make", lambda *a, **k: {**real(*a, **k), "size": 31_000_000})
+    open_tool(page, "people")
+    page.click(".share-people-btn")
+    page.wait_for_selector(".share-who label")
+    page.check(".share-agreed")
+    page.click(".share-make")
+    page.wait_for_selector(".share-too-big:has-text('too big for most email')")
+    page.screenshot(path=os.environ.get("MERGE_SHOT_DIR", str(tmp_path)) + "/s8-big.png")
+    page.fill(".share-to", "dad@example.com")
+    page.evaluate("document.querySelectorAll('.share-via a').forEach((a) => a.addEventListener('click', (e) => e.preventDefault()))")
+    page.press(".share-to", "Enter")  # nothing used before: the computer's own email program
+    assert page.is_visible(".share-code") and page.locator(".share-via a:not(.other)").inner_text() == "Email program"
     assert not page.errors

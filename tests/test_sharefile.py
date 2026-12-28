@@ -260,3 +260,16 @@ def test_the_website_only_hears_that_something_was_shared(monkeypatch):
     assert sharefile.waiting(post) == []
     answers["/api/shares"] = ValueError(licensing._NO_SITE)
     assert "only your email" in sharefile.tell("dad@example.com", 3, "Mia", post)["why"]
+
+
+def test_the_email_is_checked_here_before_anything_is_accepted(monkeypatch):
+    from familyphotos import licensing
+
+    monkeypatch.setattr(sharefile, "_key", lambda: "KEY")
+    monkeypatch.setattr(licensing, "_site_post", lambda *a: pytest.fail("the website isn't asked"))
+    monkeypatch.setattr(licensing, "read_key", lambda key, *a: {"email": "Dad@example.com"})
+    sharefile.check_email(" dad@Example.com ")
+    monkeypatch.setattr(licensing, "read_key", lambda key, *a: None)
+    for email in ("dad@example.com", "", None):
+        with pytest.raises(sharefile.CantShare, match="isn't the email"):
+            sharefile.check_email(email)
