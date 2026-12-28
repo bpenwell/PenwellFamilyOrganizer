@@ -54,6 +54,7 @@ class Print:
 def _engine(upright=0.95):
     e = object.__new__(faces.Engine)
     e.det, e.rec = RedDetector(upright), Print()
+    e.clearness = lambda *a: 2.0  # tests/test_not_a_face.py has the second look
     return e
 
 

@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.75.0 — 2026-12-28
+
+Hands, tires and other things are much less often taken for a face.
+
+- Each unsure face gets a second look, and a poor one is only ever a question, never named by itself.
+- Faces found earlier are checked again by themselves. Names you gave stay.
+- Press "Not a face" beside a photo to remove one yourself, with Undo.
+
 ## 2.74.0 — 2026-12-28
 
 You can now mark a face as a stranger, and the app won't ask who it is again.

@@ -62,6 +62,7 @@
 .vface-back summary { cursor: pointer; padding: 4px 6px; }
 .vface-who { flex: 1; min-width: 0; }
 .vface-who .row { gap: 4px; margin-top: 3px; flex-wrap: nowrap; }
+.vface-who .vface-acts { flex-wrap: wrap; }
 .vface-acts button:not(.link) { padding: 2px 12px; font-size: 12px; }
 .vface-who input { flex: 1; min-width: 0; padding: 3px 6px; font-size: 12px; }
 .vface-who .link { color: #8fd3bd; padding: 0 2px; white-space: nowrap; }
