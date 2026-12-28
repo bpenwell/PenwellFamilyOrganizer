@@ -1033,6 +1033,7 @@ const JOB_TIPS = {
   tones: 'Looks for pictures that are almost one color, such as a black frame. They show up in Manage › Clean up › Thumbnails.',
   bestshot: 'Works out which of several photos that look alike came out best.',
   faces: 'So you can put names to them. It happens on this computer.',
+  filedates: 'Finds photos that are in the wrong year. You see the new dates before anything changes, in Manage › Clean up › Dates.',
   pets: 'Looks for dogs and cats, so you can name them. It happens on this computer.',
   transcribe: 'Writes down what people say, so you can search for it. It happens on this computer.',
 };
@@ -3465,7 +3466,7 @@ const TOOLS = [
   ['act', 'thumbs', '▫', 'Thumbnails', 'Small pictures that other programs left behind.',
     (m) => m.thumbs == null ? '' : m.thumbs ? `${plural(m.thumbs, 'thumbnail')} to check` : 'None found', (el) => window.viewThumbs(el), null, 'warn', true],
   ['act', 'dates', '◷', 'Dates', 'Fix wrong dates, and read the ones printed on photos.',
-    (m) => m.early ? `${plural(m.early, 'date')} can't be right` : m.printed ? `${plural(m.printed, 'printed date')} to check` : m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
+    (m) => m.file_dates ? `${plural(m.file_dates, 'photo')} with another date in the file` : m.early ? `${plural(m.early, 'date')} can't be right` : m.printed ? `${plural(m.printed, 'printed date')} to check` : m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
   ['act', 'organize', '▦', 'Folders', 'Sort by year, event, person or place. You see every move first.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
     () => typeof window.organizePanel === 'function', 'warn'],
@@ -4375,7 +4376,7 @@ async function viewArchive(v, again) {
 // (the photo gets its old date back) before anything is written. Writing asks once more, showing the photos.
 function dateFixPanel() {
   const waiting = datesToSave();
-  return h('div', {}, earlyPanel(() => waiting.reload()), printedPanel(() => waiting.reload()), waiting.box);
+  return h('div', {}, fileDatesPanel(() => waiting.reload()), earlyPanel(() => waiting.reload()), printedPanel(() => waiting.reload()), waiting.box);
 }
 function datesToSave() {
   const box = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Checking…'));

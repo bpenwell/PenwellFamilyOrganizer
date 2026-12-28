@@ -114,6 +114,12 @@ def _iso(value) -> str | None:
         return None
 
 
+def first_date(*values) -> str | None:
+    """The earliest of the dates a phone gives for a file. When photos were put on a new phone, one of them can be that day."""
+    good = [(d, v) for v in values if (d := _iso(v)) and d >= "1990"]
+    return min(good)[1] if good else None
+
+
 def _month(iso: str | None) -> str | None:
     if iso and re.match(r"^(19[7-9]\d|20\d\d)-(0[1-9]|1[0-2])", iso):
         return iso[:7]
@@ -824,6 +830,9 @@ class Placer:
                 md = metadata.read_metadata(staged, name)
                 if md.get("taken_at") and md.get("date_source") in GOOD_DATES:
                     return md["taken_at"]
+                when, _, doubt = md.get("embedded") or (None, None, "clock")
+                if doubt != "clock" and (not fallback or when < fallback):  # not sure, but it was there before the phone's date
+                    return when
             except Exception:  # noqa: BLE001 - a picture the reader can't open still gets copied
                 pass
         return fallback
