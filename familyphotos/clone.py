@@ -38,6 +38,9 @@ Safety:
   that hold photos (`LOUD`) are named before the copy and again when it's done (`left`).
 * a drive with files of its own is never picked by itself, and a copy somebody has used since is never picked up again.
 
+The copy goes to the top of the drive or into a folder there (`into`), which is then a library of its own that opens like a
+drive (`drives.folder_libraries`, `in_folder` in library.json).
+
 A finished copy of this library can be brought up to date later: see clone_update.py.
 """
 from __future__ import annotations
@@ -130,7 +133,7 @@ def _empty_library(d: dict) -> bool:
     return _signature(os.path.join(lib_dir, "catalog.sqlite")) == [0, 0, 0]
 
 
-def _their_folders(root: str) -> list[str]:
+def _their_folders(root: str, only_folders: bool = False) -> list[str]:
     """What a drive holds at the top already, apart from Windows' own things and this app."""
     out = []
     try:
@@ -141,19 +144,48 @@ def _their_folders(root: str) -> list[str]:
             if _is_dir(e):
                 if low not in SYSTEM_TOP:
                     out.append(e.name)
-            elif low not in SYSTEM_FILES and low not in APP_FILES and not is_start_here(e.path):
+            elif not only_folders and low not in SYSTEM_FILES and low not in APP_FILES and not is_start_here(e.path):
                 out.append(e.name)
     except OSError:
         pass
     return out
 
 
+_RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", re.I)
+
+
+def into(t: dict, folder: str) -> dict:
+    """The target `t`, with the copy in a folder at the top of that drive (a new one, or one that's there)."""
+    name = folder.strip()
+    if not t.get("can_folder"):
+        raise CantClone("The copy can't go into a folder on this drive. Look again and pick where it goes.")
+    if not name or len(name) > 80 or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.startswith((".", "$")) or name.endswith(".") or _RESERVED.fullmatch(name):
+        raise CantClone('That name can\'t be used for a folder. Leave out signs such as / : ? * and don\'t start or end with a dot.')
+    if name.lower() in SYSTEM_TOP or name.lower() in ("users", drives.LIB_DIR.lower()):
+        raise CantClone("That folder belongs to the computer. Pick another one.")
+    at = os.path.join(t["root"], name)
+    if os.path.lexists(at):
+        try:
+            with os.scandir(t["root"]) as it:  # spelled as it is there
+                found = next(e for e in it if e.name == name or os.path.normcase(e.name) == os.path.normcase(name))
+                name, fine = found.name, _is_dir(found)
+        except (OSError, StopIteration):
+            fine = False
+        if not fine:
+            raise CantClone("That name is taken by something else on the drive. Pick another one.")
+        if os.path.exists(os.path.join(at, drives.LIB_DIR)):
+            raise CantClone("That folder has a Hand-Down Drive library in it already. Pick another folder.")
+    d = drives.in_folder({**t, "library": None}, name)
+    return {**d, "resume": False, "update": None, "cant": None, "can_folder": False}
+
+
 def targets(lib: Library) -> list[dict]:
     """Drives the copy could go to, with room and whether each one can be used (and why not)."""
     out = []
     src = _norm(lib.drive_root)
-    for d in drives.list_drives():
-        if _norm(d["root"]) == src:
+    there = drives.list_drives()
+    for d in there + [f for x in there if not x.get("in_folder") for f in drives.folder_libraries(x, unfinished=True)]:
+        if _norm(d["root"]) == src or (d.get("in_folder") and _inside(d["root"], lib.drive_root)):
             continue
         mark = _marker(d["root"])
         resume = _resumable(d, lib, mark)
@@ -175,7 +207,13 @@ def targets(lib: Library) -> list[dict]:
                 update = {"made": info["cloned_at"], "updated": info.get("updated_at")}
             else:
                 why = "It already has a Hand-Down Drive library. Pick an empty drive."
+        if d.get("in_folder") and not resume and not update:
+            continue  # somebody else's copy in a folder: the drive itself is on the list
+        free_choice = not (resume or why or update or empty)
         out.append({"volume_id": d["volume_id"], "root": d["root"], "letter": d["letter"], "label": d.get("label") or "",
+                    "in_folder": d.get("in_folder"), "can_folder": free_choice,
+                    "folders": [n for n in _their_folders(d["root"], True) if n.lower() != "users"
+                                and not os.path.exists(os.path.join(d["root"], n, drives.LIB_DIR))] if free_choice else [],
                     "type": d.get("type") or "", "fs": d.get("fs") or "", "total": d.get("total"), "free": d.get("free"),
                     "small_files": _small_files(d), "only_on": platforms.only_on(d.get("fs")), "resume": resume, "cant": why, "empty_library": empty, "update": update,
                     "holds": [] if resume or why or update else _their_folders(d["root"]),
@@ -646,7 +684,7 @@ class Cloner:
         self.wrote: dict[str, float] = {}  # files an earlier or this run put on the copy: path -> file time
         self.digests: dict[str, str] = {}  # ...and what was read here when each was copied (_digest)
         self.result = {"target": target.get("letter") or self.root, "label": target.get("label") or "",
-                       "volume_id": target.get("volume_id"), "include_archive": self.include_archive, "extras": self.extras,
+                       "volume_id": target.get("volume_id"), "in_folder": target.get("in_folder"), "include_archive": self.include_archive, "extras": self.extras,
                        "copied": 0, "already": 0, "skipped": [], "errors": [], "app_copied": False, "finished": False,
                        "phase": "copy", "checked": 0, "recopied": 0, "bad": [], "bad_count": 0,
                        "missing": 0, "gone": 0, "app": None, "left": None, "photos": 0, "people": 0}
@@ -717,14 +755,14 @@ class Cloner:
             self._read_wrote()
         total = sum(i[2] for i in items)
         need = os.path.getsize(self.lib.db_path) + sum(s for src, rel, s, g in items if not self._already(src, rel, s))
-        free = shutil.disk_usage(self.root).free
+        free = shutil.disk_usage(os.path.dirname(self.root) if self.target.get("in_folder") else self.root).free
         if need + HEADROOM > free:
             raise CantClone(f"The drive needs {_gb(need + HEADROOM)} free and has {_gb(free)}. Pick a bigger drive, "
                             "or leave out archived photos or other folders.")
         os.makedirs(self.dest_lib, exist_ok=True)
         paths.write_json(os.path.join(self.dest_lib, IN_PROGRESS),
                          {"source": self.lib.info.get("id"), "started": now(), "include_archive": self.include_archive,
-                          "extras": self.extras})
+                          "extras": self.extras, "in_folder": bool(self.target.get("in_folder"))})
         for rel, msg in plan.errors:
             self._miss("errors", rel, msg)
         self.result["gone"] = len(plan.gone)
@@ -1116,6 +1154,9 @@ class Cloner:
         info = dict(self.lib.info)
         info.update({"id": str(uuid.uuid4()), "stored_on": "drive", "volume_id": self.target.get("volume_id"),
                      "cloned_from": self.lib.info.get("id"), "cloned_at": at})
+        info.pop("in_folder", None)
+        if self.target.get("in_folder"):
+            info["in_folder"] = True
         info.pop("updated_at", None)  # when this library is a copy itself
         info.pop("note", None)  # one that came with this library was for its owner
         if self.name:

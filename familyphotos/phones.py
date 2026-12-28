@@ -617,6 +617,8 @@ def folder_sources(lib: Library | None) -> list[FolderSource]:
     lib_root = os.path.normcase(os.path.abspath(lib.drive_root)) if lib else None
     for d in drives.list_drives():
         root = d["root"]
+        if d.get("in_folder"):
+            continue  # a copy of a photo drive, not a camera's card
         if lib_root and os.path.normcase(os.path.abspath(root)) == lib_root:
             continue  # the library's own drive: its DCIM folders are already in the library
         if os.path.isdir(os.path.join(root, "DCIM")):
