@@ -1,0 +1,46 @@
+name: Are the app's downloads still there
+
+# The app downloads a few tools the first time they are used (speech to text, pets, printed dates, sharpening) from the projects that make
+# them. Every week: are they still there, the same, and do they work on Windows, a Mac and Linux? Red means a family can't set one up;
+# GitHub emails whoever last changed the schedule below. Also run when a pull request changes one of them.
+
+on:
+  schedule:
+    - cron: "43 9 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/downloads.yml
+      - tools/check_downloads.py
+      - tools/build_app.py
+      - familyphotos/downloads.py
+      - familyphotos/transcribe.py
+      - familyphotos/sharpen.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: downloads-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pyinstaller
+      - run: python tools/get_face_models.py
+      - run: python tools/build_app.py --whisper
+      - run: python -u tools/check_downloads.py

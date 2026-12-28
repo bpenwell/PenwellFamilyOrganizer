@@ -1,7 +1,7 @@
 """Build the Mac and Linux downloads: `HandDownDrive-mac-apple.dmg`, `HandDownDrive-mac-intel.dmg`, `HandDownDrive-linux.AppImage`.
 
     python tools/build_app.py            on a Mac or on Linux: makes dist/<the download for this computer>
-    python tools/build_app.py --whisper  only the speech program (build/whisper/whisper-cli)
+    python tools/build_app.py --whisper  only the speech program (build/whisper), on Windows too
 
 The Windows exe is built in .github/workflows/build.yml. Everything here is what that build does, for the two other systems:
 PyInstaller collects the app, tools/third_party_notices.py lists the open-source parts and checks that none is missing.
@@ -84,6 +84,19 @@ def whisper() -> str:
     with open(mark, "w") as f:
         f.write(transcribe.WHISPER_BUILT)
     return exe
+
+
+def whisper_windows() -> str:
+    """The speech program for Windows as whisper.cpp made it (one library for each kind of processor, old ones too), with Microsoft's
+    runtime beside it: a computer that never had another program bring that along can't start it otherwise."""
+    os.makedirs(WHISPER, exist_ok=True)
+    z = os.path.join(BUILD, "whisper.zip")
+    if transcribe._download(transcribe.WHISPER_ZIP, z, lambda p: None)[1] != transcribe.WHISPER_SHA256:
+        raise SystemExit("The speech program isn't the file it was.")
+    transcribe.unpack_whisper(z, WHISPER)
+    for name in ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll"):
+        shutil.copy2(os.path.join(os.environ["SystemRoot"], "System32", name), WHISPER)
+    return os.path.join(WHISPER, "whisper-cli.exe")
 
 
 def collect(speech: str) -> None:
@@ -196,6 +209,10 @@ def linux() -> str:
 
 
 def main(argv: list[str]) -> int:
+    if sys.platform == "win32" and "--whisper" in argv:
+        os.makedirs(BUILD, exist_ok=True)
+        print(whisper_windows())
+        return 0
     if sys.platform == "win32":
         raise SystemExit("The Windows exe is built by .github/workflows/build.yml.")
     os.makedirs(BUILD, exist_ok=True)
