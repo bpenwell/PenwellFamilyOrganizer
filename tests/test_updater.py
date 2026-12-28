@@ -219,22 +219,22 @@ def test_release_workflow_signs_before_testing_and_only_on_main():
 
 def test_macs_never_hold_back_a_release_and_get_only_what_was_tested():
     here = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows")
-    build, mac = (open(os.path.join(here, f), encoding="utf-8").read() for f in ("build.yml", "mac.yml"))
+    build, mac, again = (open(os.path.join(here, f), encoding="utf-8").read() for f in ("build.yml", "mac.yml", "mac-again.yml"))
     assert "runs-on: macos" not in build and "gh workflow run mac.yml" in _jobs(build)["version"]
     jobs = _jobs(mac)
     assert "needs: [mac_tests, mac_app]" in jobs["mac_publish"] and "secrets." not in jobs["mac_tests"] + jobs["mac_publish"]
     assert "github.event_name != 'pull_request' && vars.MAC_SIGNING == 'on'" in jobs["mac_app"]
     assert {j for j, t in jobs.items() if "contents: write" in t} == {"mac_publish"}
     assert 'part: ["1/2", "2/2"]' in jobs["mac_tests"]
-    assert "grep -qv '^cancelled after 0 steps: '" in jobs["mac_again"]  # a test that failed isn't tried until it passes
-    # GitHub counts a job it found no Mac for as cancelled, so !cancelled() would leave out the very runs this is for. Its note on the
-    # job tells them from a run replaced by a newer one, which doesn't start one more
-    assert "if: ${{ always() && " in jobs["mac_again"] and "!cancelled() &&" not in jobs["mac_again"]
-    assert "not acquired by Runner" in jobs["mac_again"] and "checks: read" in jobs["mac_again"]
+    assert "grep -qv '^cancelled after 0 steps: '" in again  # a test that failed isn't tried until it passes
+    # GitHub's note on a job it found no Mac for tells it from a run that a newer one replaced, which isn't tried again
+    assert "not acquired by Runner" in again and "checks: read" in again
+    # only what is missing is done again, and never without an end; mac-again.yml knows the releases by the name mac.yml gives them
+    assert "rerun-failed-jobs" in again and '"$TRY" -ge 6' in again and "gh workflow run" not in again
+    assert "'Mac downloads for'" in mac and "'Mac downloads for'" in again and "workflows: [Mac]" in again and mac.startswith("name: Mac\n")
     # one release at a time, the newest of those that wait, and the one at work finishes: else a release every half hour means no Mac file ever
     top = mac[:mac.index("\njobs:\n")]
-    assert "inputs.publish && 'release'" in top and "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in top
-    assert jobs["mac_again"].index('"$newer" -gt 0') < jobs["mac_again"].index("gh workflow run")   # a retry never takes a newer version's place
+    assert "inputs.publish && github.run_attempt == 1 && 'release'" in top and "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in top
     # a pull request asks for a Mac only when it changes something that is different there, and never for the scarce Apple ones
     assert "paths-ignore" not in top and "'[\"intel\"]'" in jobs["mac_app"]
     for path in re.findall(r"^      - (\S+)$", top, re.M):
