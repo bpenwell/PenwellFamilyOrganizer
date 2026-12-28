@@ -210,12 +210,10 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 /* details panel hidden (the I key): the photo gets the whole screen */
 .viewer.info-off { grid-template-columns: 1fr; }
 .viewer.info-off .info { display: none; }
-.viewer.info-off .close.m-only { display: block; width: 38px; height: 38px; padding: 0; border-radius: 50%; background: rgba(246,233,210,.1);
+.viewer.info-off .close.m-only { display: block; }
+.viewer .close.m-only { width: 38px; height: 38px; padding: 0; border-radius: 50%; background: rgba(246,233,210,.1);
   border: 1px solid rgba(246,233,210,.2); color: #f6e9d2; }
-.viewer.info-off .close.m-only:hover { background: var(--accent); border-color: var(--accent); }
-.viewer .nav { width: 46px; height: 46px; border-radius: 50%; font-size: 26px; line-height: 1; background: rgba(28,18,10,.55); border: 1px solid rgba(246,233,210,.35);
-  color: #f6e9d2; opacity: .85; }  /* dark, so the arrows show on a white page or a bright photo too */
-.viewer .nav:hover { opacity: 1; background: var(--accent); border-color: var(--accent); color: #fff7ea; }
+.viewer .close.m-only:hover { background: var(--accent); border-color: var(--accent); }
 .viewer .info { background: linear-gradient(180deg, #24180f, #1a110b); border-left: 3px solid var(--accent); color: #f2e5cd; }
 .viewer .info h2 { font-family: var(--serif); font-size: 21px; }
 .viewer .info .muted, .viewer .info dt { color: #b39c80; }
@@ -227,6 +225,22 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 .viewer input, .viewer select { background: #2e2016; border-color: #5a4330; color: #f2e5cd; box-shadow: none; }
 .viewer .vclose { background: #2e2016; border-color: #5a4330; color: #f2e5cd; }
 .viewer .vclose:hover { background: #c4552a; border-color: #c4552a; }
+/* the arrows on a big photo (its own page and quick look), and the tools at its top left: dark walnut, so they show on a white page or a bright photo too */
+.viewer .nav, .ql-nav { top: 0; bottom: 0; margin: auto 0; z-index: 2; width: 52px; height: 52px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: rgba(28,18,10,.78); border: 1px solid rgba(246,233,210,.4); color: #f6e9d2; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.viewer .nav .svg-icon, .ql-nav .svg-icon { width: 26px; height: 26px; }
+.viewer .prev .svg-icon, .ql-nav.prev .svg-icon { transform: translateX(-1px); } .viewer .next .svg-icon, .ql-nav.next .svg-icon { transform: translateX(1px); }
+.viewer .nav::before, .ql-nav::before { content: ''; position: absolute; inset: -14px -12px; border-radius: 30px; }  /* a near miss still counts */
+.viewer .nav:hover, .ql-nav:hover { background: #c4552a; border-color: #e47b44; color: #fff7ea; }
+.viewer .photo-tools { display: inline-flex; align-items: center; padding: 3px; gap: 2px; border-radius: 99px; background: rgba(28,18,10,.78); border: 1px solid rgba(246,233,210,.4); }
+.viewer .photo-tools button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 40px; height: 36px; padding: 0 9px; border: none; border-radius: 99px; background: none; color: #f6e9d2; }
+.viewer .photo-tools button:hover { background: #c4552a; color: #fff7ea; }
+.viewer .photo-tools .svg-icon { width: 20px; height: 20px; }
+.viewer .photo-tools .tool-crop { padding: 0 14px 0 11px; }
+.viewer .rotate-tools > button.primary { border-radius: 99px; padding: 0 14px; height: 32px; align-self: center; }
+.viewer .nav:focus-visible, .ql-nav:focus-visible, .viewer .photo-tools button:focus-visible { outline: 3px solid #ffb27d; outline-offset: 2px; }
+@media (max-width: 800px) { .viewer .prev { left: 20px; } .viewer .next { right: 20px; } .viewer .nav { width: 46px; height: 46px; } }
+@media (max-width: 560px) { .viewer .tool-crop > span:last-child { display: none; } .viewer .photo-tools .tool-crop { padding: 0 9px; } }
 
 /* ---------------------------------------------------------------- dialogs and messages */
 /* the page behind a dialog is darkened, never blurred: a blur is worked out again for the whole window each time anything on it moves */

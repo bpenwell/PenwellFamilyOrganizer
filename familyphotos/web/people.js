@@ -842,105 +842,154 @@ async function personDetailsDialog(name, after) {
 }
 
 // ---------------------------------------------------------------- People map
-// Everyone with a relationship, and (if wanted) who is often photographed together. A simple spring layout,
-// worked out once; drag a person to move them, click to see their details, double-click for their photos.
-const LINK_COLOR = { parent: 'var(--accent)', child: 'var(--accent)', grandparent: 'var(--accent)', grandchild: 'var(--accent)', sibling: '#5b8c5a',
-  partner: '#b5527a', cousin: '#7a6bb0', 'aunt/uncle': '#7a6bb0', 'niece/nephew': '#7a6bb0', 'in-law': '#7a6bb0', friend: '#3f7fb0',
-  coworker: '#8a7a50', classmate: '#8a7a50', other: '#888' };
+// Everybody in the group they belong to (circles.py): homes of a family stand like a family tree, each generation in a
+// row with lines from parents to their children, and circles of friends have a card of their own. Point at somebody and
+// the ones who belong with them stay bright, each with what they are to that person. A click opens their details.
+const joinNames = (names) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+function coupleName(names) {  // "Sam and Alex Sample" when they share a last name
+  const parts = names.map((n) => n.trim().split(/\s+/));
+  const last = parts[0] && parts[0][parts[0].length - 1];
+  return names.length > 1 && parts.every((p) => p.length > 1 && p[p.length - 1] === last) ? `${joinNames(parts.map((p) => p.slice(0, -1).join(' ')))} ${last}` : joinNames(names);
+}
+const titleNames = (names) => names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} others` : joinNames(names);
+const LINK_BACK = { parent: 'child', child: 'parent', grandparent: 'grandchild', grandchild: 'grandparent', 'aunt/uncle': 'niece/nephew', 'niece/nephew': 'aunt/uncle' };
+
 async function viewPeopleMap(v, sub) {
+  const find = h('input', { type: 'search', placeholder: 'Find someone', 'aria-label': 'Find someone on the map' });
+  const holder = h('div', { class: 'people-map' });
   const r = await guard(() => api('/api/people/graph'));
   if (!r) return;
-  const together = h('input', { type: 'checkbox', checked: localStorage.getItem('fp.mapTogether') !== '0' });
-  const holder = h('div', { class: 'people-map' });
+  let lit = () => {};
   const draw = () => {
-    const withT = together.checked;
-    localStorage.setItem('fp.mapTogether', withT ? '1' : '0');
-    const key = (n) => n.toLowerCase();
-    const linked = new Set();
-    r.links.forEach((l) => { linked.add(key(l.a)); linked.add(key(l.b)); });
-    const pairs = withT ? r.together.slice(0, 160) : [];
-    pairs.forEach((l) => { linked.add(key(l.a)); linked.add(key(l.b)); });
-    const byPhotos = r.nodes.slice().sort((a, b) => b.photos - a.photos);
-    const nodes = byPhotos.filter((n) => linked.has(key(n.name))).slice(0, 150);
-    if (!nodes.length) {
-      put(holder, h('div', { class: 'empty' }, 'Nobody is linked yet. Open someone\'s Details on the People page and add their family and friends' + (withT ? '.' : ', or tick "Show who is photographed together".')));
+    const key = (n) => n.trim().toLowerCase();
+    const node = new Map(r.nodes.map((n) => [key(n.name), n]));
+    if (!r.groups.length) {
+      put(holder, h('div', { class: 'empty' }, 'Nobody has a name yet. Name a face on the People page, and they show up here.'));
       return;
     }
-    const idx = new Map(nodes.map((n, i) => [key(n.name), i]));
-    const edges = [...r.links.map((l) => ({ a: idx.get(key(l.a)), b: idx.get(key(l.b)), kind: l.kind })),
-      ...pairs.map((l) => ({ a: idx.get(key(l.a)), b: idx.get(key(l.b)), together: l.photos }))].filter((e) => e.a != null && e.b != null);
-    const W = 1100, H = 720;
-    const maxT = Math.max(1, ...pairs.map((p) => p.photos));
-    const P = nodes.map((n, i) => ({ x: W / 2 + Math.cos(i * 2.4) * (40 + i * 3), y: H / 2 + Math.sin(i * 2.4) * (40 + i * 3), vx: 0, vy: 0 }));
-    for (let it = 0; it < 400; it++) {
-      const t = 1 - it / 400;
-      for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
-        let dx = P[i].x - P[j].x, dy = P[i].y - P[j].y; const d2 = dx * dx + dy * dy + 0.01; const f = 2600 / d2;
-        const d = Math.sqrt(d2); dx /= d; dy /= d;
-        P[i].vx += dx * f; P[i].vy += dy * f; P[j].vx -= dx * f; P[j].vy -= dy * f;
-      }
-      for (const e of edges) {
-        const a = P[e.a], b = P[e.b];
-        const want = e.kind ? 110 : 170 - 60 * (e.together / maxT);
-        const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
-        const f = (d - want) * (e.kind ? 0.05 : 0.02);
-        a.vx += dx / d * f; a.vy += dy / d * f; b.vx -= dx / d * f; b.vy -= dy / d * f;
-      }
-      for (const p of P) {
-        p.vx += (W / 2 - p.x) * 0.002; p.vy += (H / 2 - p.y) * 0.002;
-        p.x = Math.min(W - 40, Math.max(40, p.x + Math.max(-30, Math.min(30, p.vx)) * t));
-        p.y = Math.min(H - 40, Math.max(40, p.y + Math.max(-30, Math.min(30, p.vy)) * t));
-        p.vx *= 0.5; p.vy *= 0.5;
-      }
-    }
-    const NS = 'http://www.w3.org/2000/svg';
-    const el = (tag, attrs, ...kids) => { const x = document.createElementNS(NS, tag); for (const [k, val] of Object.entries(attrs)) if (val != null) x.setAttribute(k, val); kids.forEach((c) => c && x.append(c)); return x; };
-    const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, class: 'map-svg', role: 'img', 'aria-label': 'People map' });
-    const lines = edges.map((e) => {
-      const ln = el('line', { stroke: e.kind ? (LINK_COLOR[e.kind] || '#888') : 'var(--muted)', 'stroke-width': e.kind ? 2.5 : 1 + 4 * (e.together / maxT),
-        'stroke-dasharray': e.kind ? null : '4 4', opacity: e.kind ? 0.9 : 0.45 },
-      el('title', {}, document.createTextNode(e.kind ? `${nodes[e.a].name} is ${nodes[e.b].name}'s ${KIND_WORDS[e.kind] || e.kind}` : `${nodes[e.a].name} and ${nodes[e.b].name}: ${plural(e.together, 'photo')} together`)));
-      svg.append(ln);
-      return ln;
-    });
-    const R = (n) => 16 + Math.min(14, Math.sqrt(n.photos || 0));
-    const groups = nodes.map((n, i) => {
-      const r0 = R(n);
-      const g = el('g', { class: 'map-node', tabindex: 0 });
-      const clip = el('clipPath', { id: `mc${i}` }, el('circle', { r: r0 }));
-      g.append(clip, el('circle', { r: r0 + 2, class: 'ring' }));
-      if (n.face_id) g.append(el('image', { href: `/face/${n.face_id}`, x: -r0, y: -r0, width: r0 * 2, height: r0 * 2, 'clip-path': `url(#mc${i})`, preserveAspectRatio: 'xMidYMid slice' }));
-      else g.append(el('text', { 'text-anchor': 'middle', dy: '0.35em', class: 'initial' }, document.createTextNode(n.name.slice(0, 1).toUpperCase())));
-      g.append(el('text', { 'text-anchor': 'middle', y: r0 + 14, class: 'label' }, document.createTextNode(n.name)),
-        el('title', {}, document.createTextNode([n.name, n.relation, n.location, n.work_school, plural(n.photos || 0, 'photo')].filter(Boolean).join('\n'))));
-      svg.append(g);
-      return g;
-    });
-    const place = () => {
-      edges.forEach((e, k) => { lines[k].setAttribute('x1', P[e.a].x); lines[k].setAttribute('y1', P[e.a].y); lines[k].setAttribute('x2', P[e.b].x); lines[k].setAttribute('y2', P[e.b].y); });
-      groups.forEach((g, i) => g.setAttribute('transform', `translate(${P[i].x},${P[i].y})`));
+    // what everybody is to one person: the relationship somebody entered, else the photos they share
+    const ties = new Map();
+    const tie = (a, b, text, kind) => { if (!ties.has(a)) ties.set(a, new Map()); if (kind || !ties.get(a).has(b)) ties.get(a).set(b, { text, kind }); };
+    r.together.forEach((t) => { const a = key(t.a), b = key(t.b), s = `${t.photos.toLocaleString()} together`; tie(a, b, s); tie(b, a, s); });
+    r.links.forEach((l) => { const a = key(l.a), b = key(l.b), k = LINK_BACK[l.kind] || l.kind; tie(b, a, KIND_WORDS[l.kind] || l.kind, l.kind); tie(a, b, KIND_WORDS[k] || k, k); });
+
+    // more photos, a bigger picture; by the square root, so somebody in 50 photos can still be seen beside one in 5,000
+    const most = r.nodes.reduce((m, n) => Math.max(m, n.photos || 0), 1);
+    const faceSize = (n) => Math.round(46 + 66 * Math.sqrt((n.photos || 0) / most));
+    const people = new Map();
+    const person = (name) => {
+      const n = node.get(key(name)) || { name, photos: 0 };
+      const count = n.photos ? h('button', { class: 'link', title: `Show ${n.name}'s photos`, onclick: () => { resetFilterOnly(); S.q = ''; S.f.person = n.name; S.view = 'photos'; S.sub = null; showLibrary(); } }, plural(n.photos, 'photo')) : h('span', {}, 'No photos yet');
+      const said = h('span', { class: 'kin-said' });
+      const size = { width: `${faceSize(n)}px`, height: `${faceSize(n)}px` };
+      const el = h('div', { class: 'kin', 'data-who': n.name, style: { width: `${Math.max(94, faceSize(n) + 8)}px` } },
+        h('button', { class: 'kin-open', title: [n.relation, n.location, n.work_school].filter(Boolean).join('\n') || null, onclick: () => personDetailsDialog(n.name, () => keepScroll(renderView)) },
+          n.face_id ? h('img', { src: `/face/${n.face_id}`, alt: '', loading: 'lazy', style: size }) : h('span', { class: 'kin-none', style: size, 'aria-hidden': 'true' }, n.name.slice(0, 1).toUpperCase()),
+          h('span', { class: 'kin-name' }, n.name)),
+        h('div', { class: 'kin-line' }, count, said));
+      people.set(key(name), { el, said, name: n.name });
+      return el;
     };
-    place();
-    let drag = null, moved = false;
-    groups.forEach((g, i) => {
-      g.addEventListener('pointerdown', (e) => { drag = i; moved = false; g.setPointerCapture(e.pointerId); });
-      g.addEventListener('pointermove', (e) => {
-        if (drag !== i) return;
-        const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
-        const q = pt.matrixTransform(svg.getScreenCTM().inverse());
-        P[i].x = q.x; P[i].y = q.y; moved = true; place();
-      });
-      g.addEventListener('pointerup', () => { drag = null; });
-      g.addEventListener('click', () => { if (!moved) personDetailsDialog(nodes[i].name, () => keepScroll(renderView)); });
-      g.addEventListener('dblclick', () => { resetFilterOnly(); S.q = ''; S.f.person = nodes[i].name; S.view = 'photos'; S.sub = null; showLibrary(); });
-      g.addEventListener('keydown', (e) => { if (e.key === 'Enter') personDetailsDialog(nodes[i].name, () => keepScroll(renderView)); });
+    const cards = [];
+    const card = (g) => {
+      const heads = new Set(g.heads), kids = g.people.filter((p) => !heads.has(p));
+      const from = g.people.map((p) => (node.get(key(p)) || {}).known_from).map((x) => (x || '').trim());
+      const known = from[0] && from.every((x) => key(x) === key(from[0])) ? from[0][0].toUpperCase() + from[0].slice(1) : '';
+      const title = g.kind === 'family' ? coupleName(g.heads.length ? g.heads : g.people)
+        : g.kind === 'relatives' ? (g.near ? `More of ${g.near}'s family` : 'More family')
+          : g.kind === 'around' ? (g.near ? `Often with ${g.near}` : 'More people') : known || titleNames(g.people);
+      const note = !g.tie || ['parent', 'child', 'sibling'].includes(g.tie.kind) ? ''  // the lines say it
+        : g.tie.kind ? `${g.tie.a} is ${g.tie.b}'s ${KIND_WORDS[g.tie.kind] || g.tie.kind}` : `Often with ${g.tie.b}`;
+      const el = h('section', { class: `kin-card ${g.kind}${g.people.length > 15 ? ' many' : ''}`, 'aria-label': title },
+        h('h3', {}, title), note ? h('p', { class: 'small muted' }, note) : null,
+        g.heads.length ? h('div', { class: 'kin-heads' + (g.heads.length > 1 ? ' couple' : '') }, g.heads.map(person)) : null,
+        kids.length ? h('div', { class: 'kin-kids' + (g.heads.length ? ' under' : '') }, kids.map(person)) : null);
+      cards.push({ g, el });
+      return el;
+    };
+
+    const trees = [];
+    const family = new Map();
+    r.groups.filter((g) => g.tree != null).forEach((g) => { if (!family.has(g.tree)) family.set(g.tree, []); family.get(g.tree).push(g); });
+    for (const gs of family.values()) {
+      const rows = new Map();
+      gs.forEach((g) => { const k = g.kind === 'family' ? g.up : 'more'; if (!rows.has(k)) rows.set(k, []); rows.get(k).push(g); });
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'kin-lines'); svg.setAttribute('aria-hidden', 'true');
+      const el = h('div', { class: 'kin-tree' }, svg, [...rows.values()].map((row) => h('div', { class: 'kin-row' }, row.map(card))));
+      trees.push({ el, svg });
+    }
+    const rest = r.groups.filter((g) => g.tree == null);
+    put(holder, trees.length ? h('h3', { class: 'kin-part' }, 'Family') : null, trees.map((t) => t.el),
+      rest.length ? h('h3', { class: 'kin-part' }, trees.length ? 'Friends and others' : 'Often in the same photos') : null,
+      rest.length ? h('div', { class: 'kin-rest' }, rest.map(card)) : null);
+
+    // the lines of the tree, from the parents' card to each child who has a home of their own
+    const home = new Map();
+    cards.forEach((c) => c.g.people.forEach((p) => home.set(key(p), c)));
+    const drop = new Map();
+    r.links.forEach((l) => {
+      const up = l.kind === 'parent' ? l.a : l.kind === 'child' ? l.b : null;
+      if (!up) return;
+      const child = key(up === l.a ? l.b : l.a), a = home.get(key(up)), b = home.get(child);
+      if (a && b && a !== b && a.g.kind === 'family' && b.g.kind === 'family') drop.set(`${cards.indexOf(a)} ${child}`, { a, b, child });
     });
-    put(holder, svg);
+    const hasParents = new Set([...drop.values()].map((d) => d.child));
+    const beside = r.links.filter((l) => l.kind === 'sibling').map((l) => ({ x: key(l.a), y: key(l.b) }))
+      .filter(({ x, y }) => { const a = home.get(x), b = home.get(y); return a && b && a !== b && a.g.kind === 'family' && b.g.kind === 'family' && !(hasParents.has(x) && hasParents.has(y)); });
+    const lines = () => trees.forEach(({ el, svg }) => {
+      const o = el.getBoundingClientRect();
+      if (!o.width) return;
+      const at = (x) => { const q = x.getBoundingClientRect(); return { x: q.left + q.width / 2 - o.left, top: q.top - o.top, bottom: q.bottom - o.top }; };
+      const paths = [];
+      const path = (d, who) => { const p = document.createElementNS(svg.namespaceURI, 'path'); p.setAttribute('d', d); p._who = who; paths.push(p); };
+      const lanes = new Map();
+      for (const { a, b, child } of drop.values()) {
+        if (!el.contains(a.el)) continue;
+        if (!lanes.has(a)) lanes.set(a, lanes.size % 4);
+        const p = at(a.el), c = at(b.el), x = at(people.get(child).el).x, turn = c.top - 12 - lanes.get(a) * 6;
+        path(`M${p.x} ${p.bottom}V${turn}H${x}V${c.top}`, [child, ...a.g.heads.map(key)]);
+      }
+      for (const { x, y } of beside) {
+        const a = home.get(x), b = home.get(y);
+        if (!el.contains(a.el)) continue;
+        const p = at(a.el), q = at(b.el), turn = Math.min(p.top, q.top) - 14;
+        path(`M${at(people.get(x).el).x} ${p.top}V${turn}H${at(people.get(y).el).x}V${q.top}`, [x, y]);
+      }
+      svg.replaceChildren(...paths);
+    });
+    lines();
+    const watch = new ResizeObserver(() => { if (holder.isConnected) lines(); else watch.disconnect(); });
+    trees.forEach((t) => watch.observe(t.el));
+
+    lit = (who, found) => {  // `who` in the middle, or everybody the search found
+      const near = who ? ties.get(who) || new Map() : null;
+      holder.classList.toggle('looking', !!(who || found));
+      for (const [k, p] of people) {
+        const t = near && near.get(k);
+        p.el.classList.toggle('on', found ? found.has(k) : k === who || !!t);
+        p.said.textContent = t ? (t.kind === 'partner' ? 'partner' : t.text) : '';
+      }
+      trees.forEach((t) => t.svg.querySelectorAll('path').forEach((p) => p.classList.toggle('on', !!who && p._who.includes(who))));
+    };
+    for (const [k, p] of people) {
+      p.el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') lit(k); });
+      p.el.addEventListener('pointerleave', () => search());
+      p.el.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) lit(k); });
+      p.el.addEventListener('focusout', () => search());
+    }
+    const search = () => {
+      const q = key(find.value);
+      const found = q ? new Set([...people.keys()].filter((k) => k.split(/\s+/).some((w) => w.startsWith(q)) || k.startsWith(q))) : null;
+      lit(null, found);
+      return found && found.size ? people.get([...found][0]).el : null;
+    };
+    find.oninput = () => { const el = search(); if (el) el.scrollIntoView({ block: 'center' }); };
+    search();
   };
-  together.addEventListener('change', draw);
   put(v, h('main', { class: 'content' }, sub,
-    h('h2', {}, 'People map ', infoTip('A solid line is family or friends, added in someone\'s Details. A dotted line is people who are often in the same photos. Click someone for their details, double-click for their photos, or drag to move them.')),
-    h('label', { class: 'row small' }, together, 'Show who is photographed together'),
+    h('h2', {}, 'People map ', infoTip('Partners, parents and children you add in someone\'s Details always stay close together. Everyone else is grouped by the photos they share. A bigger picture means more photos.')),
+    h('div', { class: 'row kin-bar' }, find),
     holder));
   draw();
 }
