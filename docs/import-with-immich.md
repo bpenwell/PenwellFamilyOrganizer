@@ -28,11 +28,18 @@ run Immich's own photo server at home. Hand-Down Drive answers the phone app its
 The app makes a fingerprint (SHA-1) of each whole file on the phone, gets our list when it opens or comes back, and sends what isn't on it. "Remainder" in Immich is that difference.
 
 * **What we control: the list** (`familyphotos/knownsums.py`). Until 2.80 it held only what Immich had sent to this one computer, so another computer, or photos that
-  came by cable, LocalSend or an old backup, meant sending everything again. Now it is made from the drive. New photos get their fingerprint in the scan. For a library from
-  before, the app reads the photos and videos that may be from a phone once ("Finding photos your phone can skip", about 100 MB a second), and keeps the answer on the drive.
+  came by cable, LocalSend or an old backup, meant sending everything again. Now it is made from the drive. New photos get their fingerprint in the scan.
+* **Photos from before that** have no fingerprint yet, and making one takes the whole file. Up to 2.84 the app read every photo and video that may be from a phone first ("Finding photos
+  your phone can skip"): hours on a big drive, more than sending everything would take, and the phone didn't wait for it. Now nothing is read until a phone sends a photo that is here.
+  Then the app reads the next older ones on the drive, 1 GB, and twice as much each time the phone turns out to have those too (`Listing.ahead`). Nobody has to wait for it, and a phone with only
+  new photos costs nothing. What was read is kept on the drive.
+* **Why that works**, from the source of the app 4.0.1: it sends the newest photo first, and right before each one it looks once more whether the photo is on our list. So what we find while it
+  sends still counts, as long as we are ahead of it.
+  Tried in December 2026 with the app's own code for the list, the choice of photos and the sending (4.0.1, run on a computer, with a stand-in for the phone's photo library, about 0.2 s for each
+  photo): of 300 photos, 280 of them on the drive without a fingerprint, it sent 73 in 6 seconds. Without reading ahead it sent all 300 in 22. Not tried on a real phone with a big drive yet.
 * A photo is on the list only while its file is on the drive. One that was changed here (a date saved in it, a crop) counts under the file it was before, which is what the phone has.
-* **What Immich decides**: while Immich is open on the phone, the app has it ask for the list again when the list grew (`Immich._tell_apps`), also in the middle of sending.
-  When it is closed, the import page says to close Immich and open it again. It makes the fingerprints
+* **What Immich decides**: while Immich is open on the phone, the app has it ask for the list again when the list grew (`Immich._tell_apps`, every 5 seconds), also in the middle of sending.
+  When it is closed, it asks by itself the next time it opens. It makes the fingerprints
   on the phone, and for a photo that is only in iCloud it has to download it for that. A photo whose file differs (edited on the phone, turned into a JPG by a cable) is sent once and known from then on.
 * A photo that was deleted from the drive is never on the list, and is refused when it is sent.
 

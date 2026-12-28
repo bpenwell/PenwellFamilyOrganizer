@@ -4,6 +4,7 @@ import hashlib
 import os
 import socket
 import struct
+import threading
 
 import pytest
 
@@ -39,9 +40,9 @@ def computer(wifi, tmp_path, monkeypatch):  # noqa: F811
 
 
 def _listed(lib):
-    job = knownsums.Listing(lib).start()
-    job.thread.join(30)
-    assert job.ctl.state == "done"
+    job = knownsums.Listing(lib).look()
+    job.join(30)
+    assert job.folded.is_set()
     return job
 
 
@@ -158,24 +159,112 @@ def test_an_unplugged_drive_empties_nothing(wifi, computer, monkeypatch):  # noq
     assert len(im.seen.after(im.lib_id, 0)) == had
 
 
-def test_older_libraries_are_read_once_and_only_what_a_phone_may_have(wifi):  # noqa: F811
+@pytest.fixture()
+def older(wifi, monkeypatch):  # noqa: F811
+    """A library from before fingerprints: ten photos a phone may have, one for each day, the newest last. None is more than 1,000 bytes."""
     lib, _ = wifi
     c = lib.conn()
     knownsums.ensure_schema(c, lib.db_path)
     assert c.execute("SELECT COUNT(*) FROM photos WHERE kind='photo' AND status='ok' AND sha1 IS NULL").fetchone()[0] == 0, "the scan does it by the way"
-    c.execute("UPDATE photos SET sha1=NULL, taken_at='2015-01-01T00:00:00', camera_make=NULL")
-    ids = [r[0] for r in c.execute("SELECT id FROM photos WHERE kind='photo' AND status='ok' ORDER BY id")][:4]
-    c.execute("UPDATE photos SET camera_make='Canon' WHERE id=?", (ids[0],))
-    c.execute("UPDATE photos SET taken_at='1985-01-01T00:00:00' WHERE id=?", (ids[1],))
-    c.execute("UPDATE photos SET camera_make='Apple' WHERE id=?", (ids[2],))
+    os.makedirs(lib.abs_path("Phone"))
+    c.execute("UPDATE photos SET taken_at='1999-01-01T00:00:00'")
+    rows = []
+    for i in range(10):
+        rel, data = f"Phone/{i}.jpg", b"%d" % i * (900 + i)
+        with open(lib.abs_path(rel), "wb") as f:
+            f.write(data)
+        c.execute("INSERT INTO photos (path, folder, filename, ext, kind, size, quick_hash, status, taken_at, added_at, camera_make)"
+                  " VALUES (?, 'Phone', ?, '.jpg', 'photo', ?, ?, 'ok', ?, '2026-01-01', 'Apple')", (rel, f"{i}.jpg", len(data), f"q{i}", f"2015-01-{i + 1:02d}T12:00:00"))
+        rows.append((rel, len(data)))
     c.commit()
-    n, size = knownsums.left(lib)
-    assert n and size
-    _listed(lib)
-    done = {r[0] for r in c.execute("SELECT id FROM photos WHERE sha1 IS NOT NULL")}
-    assert ids[2] in done and ids[3] in done and not {ids[0], ids[1]} & done and knownsums.left(lib) == (0, 0)
-    r = c.execute("SELECT path, sha1 FROM photos WHERE id=?", (ids[2],)).fetchone()
-    assert hashlib.sha1(open(_abs(lib, r["path"]), "rb").read()).hexdigest() == r["sha1"]
+    monkeypatch.setattr(knownsums, "FIRST", 1500)
+    monkeypatch.setattr(knownsums, "FURTHEST", 6000)
+    job = _listed(lib)
+    yield lib, rows, job
+    job.ctl.halt()
+    job.join(10)
+
+
+def _known(lib):
+    return sorted(int(r[0][6:-4]) for r in lib.conn().execute("SELECT path FROM photos WHERE path LIKE 'Phone/%' AND sha1 IS NOT NULL"))
+
+
+def test_nothing_is_read_until_a_phone_sends_what_is_here(older):
+    lib, rows, job = older
+    assert _known(lib) == [] and not job.skipping() and "phonesums" not in {j["key"] for j in jobs.all_status() if j["state"] == "working"}
+
+
+def test_it_reads_ahead_of_the_phone_and_further_each_time(older):
+    lib, rows, job = older
+    job.ahead("mom", *rows[9])
+    job.join(10)
+    assert _known(lib) == [7, 8, 9] or _known(lib) == [8, 9], "only the next ones, however many there are"
+    assert job.skipping()
+    first = _known(lib)
+    job.ahead("mom", *rows[9])  # one that was on its way already says nothing new
+    job.join(10)
+    assert _known(lib) == first
+    job.ahead("mom", *rows[first[0] - 1])
+    job.join(10)
+    assert len(_known(lib)) >= len(first) + 3, "twice as far"
+    path = lib.abs_path(rows[8][0])
+    assert lib.conn().execute("SELECT sha1 FROM photos WHERE path=?", (rows[8][0],)).fetchone()[0] == hashlib.sha1(open(path, "rb").read()).hexdigest()
+
+
+def test_it_only_reads_what_a_phone_may_have(older):
+    lib, rows, job = older
+    c = lib.conn()
+    c.execute("UPDATE photos SET camera_make='Canon' WHERE path='Phone/8.jpg'")
+    c.execute("UPDATE photos SET taken_at='1985-01-01T00:00:00' WHERE path='Phone/7.jpg'")
+    c.execute("INSERT INTO phone_sums SELECT id, ?, '2026-01-02' FROM photos WHERE path='Phone/6.jpg'", ("ab" * 20,))  # a phone sent that one already
+    c.commit()
+    job.ahead("mom", *rows[9])
+    job.join(10)
+    assert 5 in _known(lib) and not {6, 7, 8} & set(_known(lib))
+
+
+def test_a_photo_that_is_another_file_says_nothing_about_the_ones_beside_it(older):
+    lib, rows, job = older
+    job.ahead("mom", rows[9][0], rows[9][1] + 1)  # an iPhone photo a cable had turned into a JPG
+    job.ahead("mom", "Phone/nowhere.jpg", 5)
+    job.join(10)
+    assert _known(lib) == []
+
+
+def test_it_goes_where_the_phone_is(older, monkeypatch):
+    """The phone was quicker: what it has passed isn't read any more."""
+    lib, rows, job = older
+    gate, began, real = threading.Event(), threading.Event(), knownsums.of_file
+    monkeypatch.setattr(knownsums, "of_file", lambda path, going=lambda: True: (began.set(), gate.wait(10), real(path, going))[2])
+    monkeypatch.setattr(knownsums, "FIRST", 10 ** 6)
+    monkeypatch.setattr(knownsums.drives, "spins", lambda root: True)
+    job.ahead("mom", *rows[9])
+    assert began.wait(10)
+    job.been["mom"] = rows[9][0], "2015-01-08T00:00:00", 1500  # (as if only that far had been asked for)
+    job.ahead("mom", *rows[3])
+    gate.set()
+    job.join(10)
+    assert {0, 1, 2, 3} <= set(_known(lib)) and not {5, 6} & set(_known(lib))
+
+
+def test_a_phone_is_told_while_it_sends_and_skips_the_rest(wifi, computer, monkeypatch):  # noqa: F811
+    """The whole way: it sends its newest photo, which is here, and hears of the next ones before it gets to them."""
+    lib, _ = wifi
+    c = lib.conn()
+    paths = [r[0] for r in c.execute("SELECT path FROM photos WHERE kind='photo' AND status='ok' AND ext='.jpg' GROUP BY quick_hash ORDER BY path LIMIT 5")]
+    c.execute("UPDATE photos SET sha1=NULL, taken_at='1999-01-01T00:00:00'")
+    c.executemany("UPDATE photos SET taken_at=?, camera_make='Apple' WHERE path=?", [(f"2015-01-{20 - i}T00:00:00", p) for i, p in enumerate(paths)])
+    c.commit()
+    rx = computer("a")
+    phone = Phone(rx)
+    phone.sign_in()
+    phone.sync()
+    assert not phone.here and not rx.immich.status()["skipping"]
+    assert phone.send(_abs(lib, paths[0]))[1]["status"] == "duplicate"
+    rx.listing.join(10)
+    assert rx.immich.status()["skipping"]
+    phone.sync()
+    assert {_sum(_abs(lib, p)) for p in paths} <= set(phone.here)
 
 
 def test_a_photo_the_app_changed_is_still_the_one_on_the_phone(wifi, computer):  # noqa: F811
@@ -211,33 +300,14 @@ def test_a_different_file_of_a_photo_here_is_sent_once_only(wifi, computer, monk
     assert _sum(f) in phone.here
 
 
-def test_stop_means_stop_until_the_next_import(wifi):  # noqa: F811
-    lib, _ = wifi
-    lib.meta_set(knownsums.WANTED, "1")
-    job = knownsums.Listing(lib, busy=lambda: True)
-    job.start()
+def test_stop_means_stop_until_the_next_import(older):
+    lib, rows, job = older
+    job.busy = lambda: True
+    job.ahead("mom", *rows[9])
     jobs.get("phonesums").cancel()
-    job.thread.join(10)
-    assert not job.thread.is_alive() and not knownsums.wanted(lib)
-    lib.meta_set(knownsums.WANTED, "1")
-    job = knownsums.Listing(lib)
-    job.ctl.halt()  # the drive was closed: it goes on the next time
-    job.ctl.cancel()
-    assert knownsums.wanted(lib)
-
-
-def test_the_page_hears_when_immich_has_to_ask_again(wifi, computer):  # noqa: F811
-    lib, _ = wifi
-    rx = computer("a", listing=False)
-    phone = Phone(rx)
-    phone.sign_in()
-    assert not rx.immich.status()["known"]["untold"]
-    phone.sync()
-    assert not rx.immich.status()["known"]["untold"]
-    rx.listing = _listed(lib)
-    assert rx.immich.status()["known"]["untold"] and rx.immich.status()["known"]["state"] == "done"
-    phone.sync()
-    assert not rx.immich.status()["known"]["untold"]
+    job.join(10)
+    job.ahead("mom", *rows[5])
+    assert not job.reader.is_alive() and job.state == "stopped" and _known(lib) == [] and not job.skipping()
 
 
 def test_the_name_is_the_drives_own_and_lets_the_phone_in(wifi, computer):  # noqa: F811
@@ -288,8 +358,6 @@ def test_a_copy_for_family_has_nobody_signed_in(wifi, computer):  # noqa: F811
 
 
 def _at_once(fn, n=8):
-    import threading
-
     gate, wrong = threading.Barrier(n), []
 
     def go():
