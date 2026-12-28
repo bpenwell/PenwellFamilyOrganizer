@@ -5271,7 +5271,8 @@ function updatesPanel() {
       return;
     }
     const when = u.checked_at ? ` Last checked at ${new Date(u.checked_at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
-    put(out, u.check_error || `You're up to date.${when}`);
+    put(out, u.check_error || (u.not_yet ? `Version ${u.not_yet} is out, but not for this kind of computer yet. When there's a newer one for yours, you'll see it here.${when}`
+      : `You're up to date.${when}`));
   };
   const check = async () => { checking = true; show(UPD.status); const u = await checkUpdate(true); checking = false; show(u || UPD.status); };
   UPD.listeners.add(show);
