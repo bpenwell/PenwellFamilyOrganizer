@@ -1283,13 +1283,26 @@ function viewerFaces(it, d, info, media, typing = null) {
       el.remove();
     };
     const strangerBtn = () => h('button', { class: 'link vface-stranger', title: STRANGER_TIP, onclick: (e) => spinning(e.currentTarget, () => saveInTurn('Setting a stranger aside', aside(false), redraw)) }, 'Stranger');
+    // no face at all: it leaves the list and takes a name it gave the photo along
+    const notFace = () => h('button', { class: 'link vface-notface', title: 'The app took something else for a face, such as a hand or a pattern. It goes from this list, and its name goes from the photo.', onclick: (e) => spinning(e.currentTarget, () => saveInTurn('Removing what isn\'t a face', async () => {
+      await saveFaces('/api/faces/ignore', { face_ids: [f.id] });
+      faceDrafts.delete(f.id);
+      input.disabled = true;
+      showBox(f, false);
+      el.remove();
+      toastAction('Removed. That wasn\'t a face.', 'Undo', () => saveInTurn('Bringing back a face', async () => {
+        await saveFaces('/api/faces/ignore', { face_ids: [f.id], undo: true });
+        if (f.person_source === 'user') await saveFaces('/api/faces/name', { face_ids: [f.id], name: f.person });
+        toast('The face is back.');
+      }, redraw));
+    }, redraw)) }, 'Not a face');
     const el = h('div', { class: 'vface' + (it.face_id === f.id ? ' focus' : ''), 'data-face': f.id },
       h('img', { src: `/face/${f.id}`, alt: '' }),
       h('div', { class: 'vface-who' },
         h('div', {}, guess ? ['Is this ', h('b', {}, f.person), '?'] : named ? h('b', { title: f.person_source === 'user' ? 'Named by you' : 'Recognized by the app' }, f.person)
           : h('span', { class: 'muted' }, f.stranger ? 'Stranger' : f.unknown ? 'Don\'t know yet' : 'Not named'),
         f.stranger ? [h('span', { class: 'small muted' }, f.match != null ? ' · set aside by the app ' : ' '), org ? h('button', { class: 'link vface-known', title: 'Puts this face back with the faces without a name', onclick: (e) => spinning(e.currentTarget, () => saveInTurn('Bringing back a face', aside(true), redraw)) }, 'Not a stranger') : null]
-          : org && !f.person ? [' ', strangerBtn()] : null,
+          : org && !f.person ? [' ', strangerBtn(), ' ', notFace()] : null,
         f.person_source === 'user' ? h('span', { class: 'small muted' }, ' · named by you') : null),
         org && f.person ? h('div', { class: 'row vface-acts' },
           guess ? h('button', { title: `Yes, this is ${f.person}`, onclick: (e) => spinning(e.currentTarget, () => saveInTurn(`Confirming ${f.person}`, async () => {
@@ -1298,7 +1311,7 @@ function viewerFaces(it, d, info, media, typing = null) {
           }, redraw)) }, 'Yes') : null,
           not(guess ? 'No' : `Not ${f.person.split(' ')[0]}`),
           asks ? null : h('button', { class: 'link', title: 'Type who this is instead', onclick: rename }, 'Someone else…'),
-          guess ? strangerBtn() : null) : null,
+          guess ? strangerBtn() : null, notFace()) : null,
         org && asks ? h('div', { class: 'row' }, input) : null));
     // saved: this row says so at once, the rest of the panel follows
     const swap = (changes) => {
