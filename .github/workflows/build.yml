@@ -171,6 +171,8 @@ jobs:
       # Every open-source part in the exe with its licence (docs/open-source.md). Fails when a licence is missing.
       - name: Open-source notices
         run: python tools/third_party_notices.py THIRD-PARTY-NOTICES.txt
+      - name: The speech program
+        run: python tools/build_app.py --whisper
       # PyInstaller's own modules are GPL and only pywebview's build helper asks for them, so they stay out
       - name: Build HandDownDrive.exe
         run: >
@@ -182,6 +184,7 @@ jobs:
           --add-data "CHANGELOG.md;."
           --add-data "THIRD-PARTY-NOTICES.txt;."
           --add-data "familyphotos/models;familyphotos/models"
+          --add-data "build/whisper;whisper"
           --collect-submodules cv2
           --collect-submodules pi_heif
           --collect-all pypdfium2_raw
@@ -280,6 +283,8 @@ jobs:
           $n = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/notices
           if (($n.Content | ConvertFrom-Json).text -notmatch "libheif") { throw "The open-source notices are not in the exe" }
           Stop-Process -Id $p.Id
+      - name: Smoke test speech to text (the speech program in the exe, on its own)
+        run: python tests/smoke_speech.py "dist/HandDownDrive.exe"
       - name: Smoke test the pictures of documents (PDF, Word)
         run: python tests/smoke_documents.py "dist/HandDownDrive.exe"
       - name: Smoke test the icon on the desktop (made by the app, opens the app)

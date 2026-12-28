@@ -29,9 +29,18 @@ Taking the icon off removes that copy too (unless it's the one that is open).
 
 ## What stays per computer (on purpose)
 
-Settings, the log, the fast tile cache and downloaded tools (whisper, sharpening) stay in
+Settings, the log and the fast tile cache stay in
 `%LOCALAPPDATA%\FamilyPhotos` on each computer (`~/Library/Application Support/FamilyPhotos` on a Mac, `~/.local/share/FamilyPhotos` on Linux). That keeps the drive free of anything private and keeps browsing
-fast. The face models are inside the exe, so face finding works on a new computer without a download.
+fast. The face models and the speech program are inside the app, so they work on a new computer without a download.
+
+## Tools downloaded once are on the drive
+
+What the app downloads the first time it's used (what speech to text needs to understand speech, the pet finder, the reader for printed
+dates, sharpening) is saved in `_PhotoLibrary/Tools` (`downloads.py`), so every computer the drive is plugged into has it: Windows, Mac or
+Linux. When the drive can't take it (it can only be read, or has less than 2 GB to spare) it goes in the app data folder of the computer.
+Tools downloaded before 2.90 are copied onto the drive the next time a task uses them. Files on the drive are checked against their known
+fingerprint before use, and programs aren't started from the drive: sharpening is unpacked on the computer first. They stay out of a copy
+that is handed down. `.github/workflows/downloads.yml` checks every week that all of them can still be downloaded.
 
 The product key is kept on the drive as well (`_PhotoLibrary/product-key.json`), so it's entered once and known on
 every computer the drive is plugged into. Manage › Copy drive leaves it out: whoever gets the copy looks,
