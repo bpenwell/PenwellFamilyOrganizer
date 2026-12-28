@@ -308,7 +308,7 @@ window.viewVault = async function viewVault(v) {
       h('li', {}, 'Copies you made before you hid a photo still have it.'),
       h('li', {}, 'Someone looking through the drive\'s files can see that there are hidden photos, but not what they are.'),
       h('li', {}, 'Forget the passcode and lose the recovery code, and the hidden photos are gone for good.')));
-  const head = (extra) => h('div', { class: 'vault-head' }, h('h2', { style: { margin: 0 } }, '🔒 Hidden photos'), h('span', { class: 'spacer' }), extra);
+  const head = (extra) => h('div', { class: 'vault-head' }, h('h2', { style: { margin: 0 } }, withIcon('lock', 'Hidden photos')), h('span', { class: 'spacer' }), extra);
   if (st.cant) { put(v, h('main', { class: 'content vault-view' }, head(), h('p', { class: 'warn' }, st.cant), about)); return; }
   if (!st.set_up) {
     put(v, h('main', { class: 'content vault-view' }, head(),
@@ -320,7 +320,7 @@ window.viewVault = async function viewVault(v) {
   }
   if (!st.unlocked) {
     put(v, h('main', { class: 'content vault-view' }, head(),
-      h('div', { class: 'vault-locked' }, h('div', { class: 'vault-lock-icon', 'aria-hidden': 'true' }, '🔒'),
+      h('div', { class: 'vault-locked' }, h('div', { class: 'vault-lock-icon', 'aria-hidden': 'true' }, icon('lock')),
         h('p', {}, 'Hidden photos are locked.'),
         h('button', { class: 'primary', onclick: async () => { if (await vaultUnlockDialog()) again(); } }, 'Unlock')),
       about));
@@ -370,7 +370,7 @@ window.viewVault = async function viewVault(v) {
     return put(tile,
       h('div', { class: 'blur-img' },
         x.thumb ? h('img', { src: `/vault/thumb/${x.entry}`, alt: x.filename, loading: 'lazy', onclick: open })
-          : h('div', { class: 'fd-noimg', onclick: open }, x.kind === 'video' ? '▶' : ''),
+          : h('div', { class: 'fd-noimg', onclick: open }, x.kind === 'video' ? icon('play') : ''),
         h('label', { class: 'blur-check' }, box)),
       h('div', { class: 'blur-foot', onclick: (e) => { if (e.target.tagName !== 'INPUT') toggle(!picked.has(x.entry), e.shiftKey); } },
         h('div', { class: 'dup-name', title: x.filename }, x.filename),
@@ -438,8 +438,8 @@ function vaultViewer(items, idx, acts) {
     put(title, h('b', {}, x.filename), ` · ${fmtDate(x.taken_at, true)} · was in ${x.path}`, x.tags.length ? ` · ${x.tags.join(', ')}` : '');
   };
   const close = modal('Hidden photo', h('div', {}, stage, title),
-    (c) => [h('button', { onclick: () => { i = Math.max(0, i - 1); draw(); }, 'aria-label': 'Previous' }, '‹'),
-      h('button', { onclick: () => { i = Math.min(items.length - 1, i + 1); draw(); }, 'aria-label': 'Next' }, '›'),
+    (c) => [h('button', { onclick: () => { i = Math.max(0, i - 1); draw(); }, 'aria-label': 'Previous' }, icon('left')),
+      h('button', { onclick: () => { i = Math.min(items.length - 1, i + 1); draw(); }, 'aria-label': 'Next' }, icon('right')),
       h('span', { class: 'spacer' }),
       h('button', { class: 'danger', onclick: () => { c(); acts.delForGood([items[i].entry]); } }, 'Delete for good…'),
       h('button', { onclick: () => { c(); acts.putBack([items[i].entry]); } }, 'Put back'),

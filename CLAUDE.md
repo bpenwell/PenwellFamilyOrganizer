@@ -303,6 +303,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     The scan reads the folders with the latest dates in their names first (`scanner.newest_first`)
   * `web/boxes.js` the boxes on Manage (Your checklist, Import, Clean up, People and tags, Share and back up, Settings and help) and the page each opens;
     every new entry in `TOOLS` needs a place in `BOXES` (a test checks)
+  * `web/icons.js` the app's own icons (`icon('lock')`, `withIcon('check', 'Keep')`), solid and bold like the logo. Drawn in and made by `tools/make_app_icons.py`; sizes in
+    `web/icons.css`. Never an emoji or a sign from a font in their place (the family asked for this; `tests/test_icons.py` checks)
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage tools `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),

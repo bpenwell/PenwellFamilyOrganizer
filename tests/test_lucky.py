@@ -194,7 +194,7 @@ def test_themes_names_and_a_quiet_slideshow(page):  # noqa: F811
     page.wait_for_selector(".lk-theme")
     page.select_option(".lk-theme", "event")
     page.wait_for_selector(".lk-bits:has-text('Lake week')")
-    assert page.locator(".lk-glow.on").count() >= 1
+    page.wait_for_selector(".lk-glow.on")  # it comes on a frame after the words
     # a click on a name and on the event keeps to them
     page.click(".lk-who .lk-link:has-text('Robin Test')")
     page.wait_for_function("document.querySelector('[aria-label=\"Who should be in it\"]').value === 'Robin Test'")

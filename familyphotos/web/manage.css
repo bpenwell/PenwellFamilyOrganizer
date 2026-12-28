@@ -38,9 +38,6 @@ section.next-up.done { border-color: var(--line-strong); box-shadow: var(--hard)
 
 /* the checklist: a page of rows like the ones in the other boxes (boxes.css) */
 .checklist .manage-count { margin: -6px 0 14px; }
-.step-art { display: inline-flex; }
-.step-art svg { width: 30px; height: 30px; display: block; }
-.next-icon .step-art svg { width: 40px; height: 40px; }
 .manage button.step { position: relative; display: flex; align-items: center; gap: 16px; width: 100%; text-align: left; padding: 18px 20px; border-radius: 4px;
   background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); transform: none; }
 .manage button.step::before { display: none; }
@@ -73,7 +70,7 @@ section.next-up.done { border-color: var(--line-strong); box-shadow: var(--hard)
 .manage-guide .guide-go { white-space: nowrap; }
 @media (max-width: 700px) {
   .next-actions .next-sofar { margin-left: 0; }
-  .next-icon .step-art svg { width: 30px; height: 30px; }
+  .next-icon .icon { width: 30px; height: 30px; }
   .next-text h3 { font-size: 22px; }
   .next-icon { width: 48px; height: 48px; font-size: 22px; }
   .manage-guide .guide-pos { display: none; }

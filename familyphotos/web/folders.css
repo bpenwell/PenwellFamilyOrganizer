@@ -48,7 +48,7 @@
 .pop-menu { position: fixed; z-index: 90; min-width: 200px; max-width: 320px; max-height: 80vh; overflow: auto; padding: 6px; background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow-lift); }
 .pop-menu button { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; width: 100%; border: 0; background: none; padding: 7px 10px; text-align: left; }
 .pop-menu button:hover, .pop-menu button:focus-visible { background: var(--chip); }
-.pop-menu button.on::before { content: "✓"; }
+.pop-menu button.on::before { content: ""; flex: none; align-self: center; width: 14px; height: 14px; background: var(--accent); -webkit-mask: var(--icon-check) center / contain no-repeat; mask: var(--icon-check) center / contain no-repeat; }
 .pop-menu button.on { font-weight: 700; justify-content: flex-start; }
 .pop-head { padding: 6px 10px 3px; }
 @media (max-width: 800px) {
