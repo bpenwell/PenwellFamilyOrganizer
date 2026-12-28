@@ -2,7 +2,7 @@
 
   POST /api/tag         {context, images} -> {tags, used, limit, left}   Authorization: Bearer <product key>
   POST /api/tag/left    {} -> {open, used, limit, left}                  the same header: what the app says before anything is sent
-  GET  /api/tag/check   {open, works, at, why}                           does the AI answer? Tries one made-up picture now and then
+  GET  /api/tag/check   {open, works, asks, at, why}                           does the AI answer? Tries one made-up picture now and then
 
 A plan comes with a number of photos (tiers.json `ai_photos`), shared by everybody on it. The photos of a request are set aside
 before the AI is asked and given back when it fails. Behind that number stands an amount of money for each plan and for the whole service,
@@ -12,6 +12,7 @@ import json
 import time
 
 from . import ai_prompt, licence
+from .anthropic_api import Anthropic, KeyInSSM
 from .bedrock import Bedrock
 
 MAX_BODY = 4_500_000        # Lambda refuses 6 MB
@@ -56,7 +57,18 @@ def _day(now=None):
 class CloudTags:
     def __init__(self, app, ai=None):
         self.app, self.s, self.store = app, app.s, app.store
-        self.ai = ai or (Bedrock(app.s.ai_model, app.s.ai_project, app.s.ai_effort) if app.s.ai_project else None)
+        self._ai = ai or (Bedrock(app.s.ai_model, app.s.ai_project, app.s.ai_effort) if app.s.ai_project else None)
+        self._key = KeyInSSM(app.s.ssm_prefix) if app.s.ssm_prefix and not ai else lambda: ""
+
+    @property
+    def ai(self):
+        """Who is asked: Anthropic itself once there is a key of ours for it, else Bedrock, else nobody."""
+        key = self._key()
+        return Anthropic(key, self.s.ai_effort) if key else self._ai
+
+    @ai.setter
+    def ai(self, ai):
+        self._ai = ai
 
     def routes(self):
         return {("POST", "/api/tag"): self.tag, ("POST", "/api/tag/left"): self.left, ("GET", "/api/tag/check"): self.check}
@@ -146,9 +158,10 @@ class CloudTags:
 
     def _ask(self, ctx, images):
         """(tag file, cost). An AIError carries what the try cost, and a status when the AI did answer."""
-        if self.ai is None:   # local testing only: _open() says no anywhere else
+        ai = self.ai
+        if ai is None:   # local testing only: _open() says no anywhere else
             return ai_prompt.to_tag_file(ai_prompt.fake_answer(ctx, images), ctx, written_by="ai-cloud"), 0
-        answer, spent = self.ai.ask(ctx, images)
+        answer, spent = ai.ask(ctx, images)
         try:
             return ai_prompt.to_tag_file(ai_prompt.read_reply(answer), ctx, written_by="ai-cloud"), spent
         except ai_prompt.AIError as e:
@@ -171,4 +184,5 @@ class CloudTags:
             last = {"at": now, "works": not why, "why": why, "micros": spent}
             self.store.put_counters("AICLOUD", "CHECK", last)
         works = bool(last.get("works")) if self.ai else self.s.dev
-        return {"open": self._open(), "works": works, "at": last.get("at", 0), "why": last.get("why", "") if self.ai else "NotSetUp"}
+        asks = "anthropic" if isinstance(self.ai, Anthropic) else "bedrock" if self.ai else ""   # the privacy page has to say the same
+        return {"open": self._open(), "works": works, "asks": asks, "at": last.get("at", 0), "why": last.get("why", "") if self.ai else "NotSetUp"}

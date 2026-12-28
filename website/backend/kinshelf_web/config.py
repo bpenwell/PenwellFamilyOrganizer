@@ -73,6 +73,7 @@ class Settings:
     #                                  or made-up answers locally. How many photos a plan has is `ai_photos` in tiers.json
     ai_model: str = "us.anthropic.claude-haiku-5-5"   # Bedrock's name for Claude Haiku, kept in the US
     ai_effort: str = "low"
+    ssm_prefix: str = ""             # where the secrets are; <prefix>/anthropic-api-key makes the cloud ask Anthropic itself (anthropic_api.py)
     ai_micros_a_photo: int = 250     # the most a plan may cost, in millionths of a dollar a photo: $5 for 20,000 photos
     ai_daily_usd: float = 5          # and the whole service, a day and a month
     ai_monthly_usd: float = 25
@@ -148,7 +149,7 @@ def from_env(env=None):
         ai_daily_usd=float(env.get("KINSHELF_AI_DAILY_USD") or Settings.ai_daily_usd),
         ai_monthly_usd=float(env.get("KINSHELF_AI_MONTHLY_USD") or Settings.ai_monthly_usd),
     )
-    prefix = env.get("KINSHELF_SSM_PREFIX")
+    prefix = s.ssm_prefix = env.get("KINSHELF_SSM_PREFIX", "")
     if prefix:
         sec = _ssm_secrets(prefix)
         s.session_key = sec.get("session-key", "")

@@ -87,14 +87,14 @@ The POSTs change settings or the library, so the free Viewer gets 402 (`licensin
 ## The website's side of the cloud
 
 `website/backend/kinshelf_web/cloud_tags.py`. The AI is Claude Haiku 5.5 on Amazon Bedrock (`bedrock.py`), asked with the
-function's own AWS role, so there is no AI key anywhere. The rules it gets are `ai_prompt.SYSTEM`, the same words as in the
+function's own AWS role, or by Anthropic itself (`anthropic_api.py`) once the SSM parameter `anthropic-api-key` holds a key of ours. The rules it gets are `ai_prompt.SYSTEM`, the same words as in the
 prompt for your own AI agent.
 
 | | |
 | --- | --- |
 | `POST /api/tag` | `{context, images}` with the product key as `Authorization: Bearer`; answers `{tags, used, limit, left}` |
 | `POST /api/tag/left` | `{open, used, limit, left}`: what the app says before anything is sent |
-| `GET /api/tag/check` | `{open, works, at, why}`: does the AI answer? It tries one drawing of a sailboat, at most every 6 hours |
+| `GET /api/tag/check` | `{open, works, asks, at, why}`: does the AI answer, and is it asked at `anthropic` or `bedrock`? It tries one drawing of a sailboat, at most every 6 hours |
 
 * **How much somebody has**: `ai_photos` in `tiers.json` (20,000 Personal, 40,000 Family) for each plan, counted for everybody on it
   together (`AIUSE#<email>` / `TOTAL`). One preview is one photo. They are set aside before the AI is asked, in one step, so two computers
@@ -102,7 +102,7 @@ prompt for your own AI agent.
 * **Behind it, money**: what the AI really used is added up for each plan, for the day and for the month, failed tries too. Over the plan's amount: 402.
   Over the day's or month's: 423, and the log says `AI TAGS STOPPED`, which sends the alarm email.
 * **Nothing is kept**: no previews, names or answers are saved or logged. Bedrock is asked through a project of its own whose
-  retention mode is `none`; without that project the cloud stays closed.
+  retention mode is `none`; without that project the cloud stays closed. Asked straight, Anthropic may keep them for up to 30 days.
 * **What the app gets**: 401 no key, 403 taken back or not in the plan, 402 used up, 413 too big, 422 the AI answered without tags (skip these photos),
   423 switched off or full for today, 429 too fast or busy (try again), 503 something is wrong.
 
