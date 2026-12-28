@@ -48,6 +48,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     an outside agent and the claude-tags exchange); the `AITagger` job (one event at a time, answer written to
     `claude-tags/ai-*.json` and imported with `claude_tags.import_batch`, resumable via `answered_event_ids`, live
     photos only), consent before the first run; `web/aitags.js` the panel
+  * `agent_prompt.py` the `files` way: one prompt to copy that says everything (the family asked for this), and how far the agent is (`status`, asked every 10 seconds by the page)
   * `ai_prompt.py` the AI tags prompt, structured-output schema, Messages API call (stdlib) and answer → tag file;
     an identical copy is `website/backend/kinshelf_web/ai_prompt.py` (a test keeps them the same)
   * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`);

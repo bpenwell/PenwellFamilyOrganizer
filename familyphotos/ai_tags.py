@@ -3,8 +3,8 @@
 * ``cloud``   Hand-Down Drive cloud tagging: the app sends each event's small previews and its folder/date
               context to the website (POST <site>/api/tag), authorized by the product key. Recommended.
 * ``own_key`` Bring your own AI: the family pastes an Anthropic API key and the app asks the Messages API itself.
-* ``files``   Your own AI agent with scheduled runs: any agent that follows docs/claude-tags-format.md reads the
-              work list and writes tag files (claude_tags.py). Unchanged from before.
+* ``files``   Your own AI agent: the page gives one prompt to copy (agent_prompt.py), and the agent reads the work list and
+              writes tag files (claude_tags.py). Any agent that follows docs/claude-tags-format.md works, on a schedule too.
 
 The first two run as an ``AITagger`` job: one event at a time, its answer written to ``claude-tags/`` as an ordinary
 tag file (so ``claude_tags.answered_event_ids`` skips it next time, hiding a photo scrubs it, and a scheduled agent
@@ -90,6 +90,16 @@ def cloud_url() -> str:
         if env:
             return env.rstrip("/")
     return licensing.site_url() or CLOUD_URL
+
+
+def agent() -> dict:
+    """When somebody last copied the prompt for their own agent, for which library, and how many events it was for."""
+    a = _raw().get("agent")
+    return a if isinstance(a, dict) else {}
+
+
+def save_agent(a: dict) -> None:
+    _save({"agent": a})
 
 
 def consented(p: str) -> bool:
@@ -301,7 +311,7 @@ class CantRun(Exception):
 def check_ready(p: str) -> str:
     """The key the way needs, or CantRun with what to do."""
     if p == "files":
-        raise CantRun("Your own AI agent works through its to-do list on its own schedule. Nothing to start here.")
+        raise CantRun("Your own AI agent does this. Copy the prompt under Manage › People and tags › AI tags and paste it into your agent.")
     if p == "own_key":
         if not api_key():
             raise CantRun("Paste an Anthropic API key first.")

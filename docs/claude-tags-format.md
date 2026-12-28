@@ -1,7 +1,7 @@
 # AI tag files: work list in, tag files out
 
 The format for **any AI agent** that tags a Hand-Down Drive library on a schedule (Claude Code, Cowork or any
-other agent): Manage › AI tags › "Your own AI agent". The app's built-in ways (Hand-Down Drive cloud and your own
+other agent). Most people never need this page: Manage › People and tags › AI tags › "Your own AI agent" copies a prompt that says all of it. The app's built-in ways (Hand-Down Drive cloud and your own
 API key, [ai-tags.md](ai-tags.md)) write the same tag files, so everything below applies to them too. The folder
 names (`claude-work`, `claude-tags`) are kept from the first version so older drives keep working.
 
@@ -10,7 +10,7 @@ drive's `_PhotoLibrary` folder, so it is easy to inspect and undo.
 
 ```
 _PhotoLibrary/
-  claude-work/next-events.json   written by the app ("Make a new to-do list")
+  claude-work/next-events.json   written by the app ("Copy the prompt")
   thumbs/ab/<key>.jpg            512px previews the agent looks at
   known-places.json              places the family has taught ("This is…")
   claude-tags/<date>-<batch>.json  written by the agent, imported by the app
@@ -20,11 +20,11 @@ _PhotoLibrary/
 
 Who writes it:
 
-* **The app**, only when someone clicks **Make a new to-do list** (Manage › AI tags › Your own AI agent), or when the
+* **The app**, when someone clicks **Copy the prompt** (Manage › AI tags › Your own AI agent), or when the
   file doesn't exist yet. It lists *every* untagged event, skipping any event already named in a
   `claude-tags/*.json` file (imported or not), with `"mode": "full"` and `"written_by": "app"`.
   This overwrites the file.
-* **The tagging job**, after each batch: it writes its batch file to `claude-tags/` first, then
+* **A tagging job of your own**, if it likes (the prompt doesn't ask for it), after each batch: it writes its batch file to `claude-tags/` first, then
   rewrites this list without those events and with `"written_by": "claude"`.
 
 The app imports new `claude-tags/*.json` files on its own (at start, when a drive opens, after a
@@ -128,6 +128,7 @@ Rules the importer applies:
 * An event with `"complete": false` keeps its photo tags but stays untagged, so it comes back in
   the next full list. (The job normally just leaves unfinished events out entirely.)
 * Each file is imported once (tracked by file name), so never rewrite an imported file: write a new one.
+  A file the app couldn't read (not valid JSON, a word where a number goes) isn't imported: correct it under the same name.
 
 ## 3. Known places (`known-places.json`)
 
