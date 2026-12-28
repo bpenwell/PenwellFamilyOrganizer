@@ -49,15 +49,14 @@ def ensure_schema(c) -> None:
     c.execute("CREATE TABLE IF NOT EXISTS face_quality (face_id INTEGER PRIMARY KEY, photo_id INTEGER,"
               " sharp REAL, eyes REAL, facing REAL, quality REAL, v INTEGER)")
     c.execute("CREATE INDEX IF NOT EXISTS ix_fq_photo ON face_quality(photo_id)")
-    c.execute("CREATE TABLE IF NOT EXISTS people_hint (photo_id INTEGER PRIMARY KEY, faces INTEGER, checked_at TEXT,"
-              " body REAL, face REAL, v INTEGER)")
+    c.execute("CREATE TABLE IF NOT EXISTS people_hint (photo_id INTEGER PRIMARY KEY, faces INTEGER, checked_at TEXT)")
     have = {r[1] for r in c.execute("PRAGMA table_info(people_hint)")}
     for col in ("body REAL", "face REAL", "v INTEGER"):
         if col.split()[0] not in have:
             try:
                 c.execute(f"ALTER TABLE people_hint ADD COLUMN {col}")
-            except sqlite3.OperationalError as e:  # a page and a task can get here together: the other one added it
-                if "duplicate column" not in str(e):
+            except sqlite3.OperationalError as e:
+                if "duplicate column" not in str(e):  # another thread added it since the look above
                     raise
     c.commit()
 
