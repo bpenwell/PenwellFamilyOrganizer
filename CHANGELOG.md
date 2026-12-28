@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.84.2 — 2026-12-28
+
+The search page is calmer: ideas from your own photos now roll through the search box one at a time, instead of rows of buttons.
+
+- See one you like? Press Search and it looks for that.
+- Your recent searches are still there when you click the empty box.
+- Photos, Videos, Documents and Manage are now in the middle of the search page.
+
 ## 2.84.1 — 2026-12-28
 
 Fixed: the Activity window could show only one task, or none, while the app was busy with several.
