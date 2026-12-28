@@ -7,7 +7,7 @@ const AIT = { timer: null, seen: [] };  // seen: the events that were offered an
 
 const AI_WAYS = [
   ['cloud', 'Hand-Down Drive cloud', 'Recommended · included with a product key',
-    'Nothing to set up. The AI looks at small previews of your photos, never the photos themselves.'],
+    'Nothing to set up. The AI looks at small previews of your photos, and nobody keeps them afterwards.'],
   ['files', 'Your own AI agent', 'Copy one prompt, and your agent does the work',
     'An AI agent is a program on your computer that can open files and work through them, such as Claude Code or Codex. It uses the plan you have with that company.'],
   ['own_key', 'Your own API key', 'Use your own Anthropic account',
@@ -265,7 +265,7 @@ async function withYes(st, go) {
   if (!pv) return;
   const cloud = st.provider === 'cloud';
   modal('Before you start', h('div', { class: 'ait-consent' },
-    h('p', {}, cloud ? 'To tag your photos, this computer sends these to Hand-Down Drive. We ask Claude, an AI made by Anthropic, and send back its answer. We keep nothing, and Anthropic normally deletes it within 30 days.'
+    h('p', {}, cloud ? 'To tag your photos, this computer sends these to Hand-Down Drive. We ask an AI on Amazon\'s computers in the US and send back its answer. Nobody keeps your previews.'
       : 'To tag your photos, this computer sends these to Anthropic, using your API key:'),
     cloud ? h('p', {}, 'It sends:') : null,
     h('ul', {}, pv.sends.map((x) => h('li', {}, x))),

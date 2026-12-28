@@ -9,6 +9,7 @@
     python3 infra/deploy.py check     what's still left before taking real orders; changes nothing
     python3 infra/deploy.py ai        Hand-Down Drive cloud (AI tags): does it answer, and what did it cost
     python3 infra/deploy.py ai off    stops it for everyone at once; `ai on` starts it again
+    python3 infra/deploy.py ai key    saves our Anthropic key, for an aiModel at Anthropic
     python3 infra/deploy.py ai add ann@example.com 5000     gives a buyer's plan 5,000 more photos
     python3 infra/deploy.py numbers   a private link to your numbers page: visits, sign-ups, orders, what's left
 
@@ -349,6 +350,14 @@ def ai_words(store, site_answer=None):
     return lines
 
 
+def save_ai_key(ssm, prefix, key):
+    """Our Anthropic key, for an `aiModel` that is asked there and not on Bedrock (kinshelf_web/anthropic_api.py). The site finds it within a minute."""
+    key = "".join((key or "").split())
+    if not key.startswith("sk-ant-"):
+        die("That isn't an Anthropic API key (they start with sk-ant-). Nothing was changed.")
+    put_secret(ssm, prefix, "anthropic-api-key", key)
+
+
 def ai_do(store, what, email="", photos=0):
     """`on`, `off`, or `add`: more photos for the plan somebody bought."""
     if what in ("on", "off"):
@@ -368,7 +377,11 @@ def cmd_ai(a):
         die("The site isn't set up yet: run `python3 infra/deploy.py check` to see what's left.")
     os.environ.setdefault("AWS_DEFAULT_REGION", s.region_name)
     store = DynamoStore(out["TableName"])
-    if a.rest:
+    if a.rest[:1] == ["key"]:
+        prefix = prefix_of(load_context())
+        save_ai_key(s.client("ssm"), prefix, getpass.getpass("  Anthropic API key (nothing shows as you paste): "))
+        print(f"  Saved {prefix}/anthropic-api-key. It is only used when aiModel in infra/cdk.json is a model at Anthropic (claude-haiku-5-5).")
+    elif a.rest:
         ai_do(store, a.rest[0], *(a.rest[1:2] or [""]), photos=int(a.rest[2]) if len(a.rest) > 2 else 0)
     try:
         req = urllib.request.Request(out["SiteUrlOut"] + "/api/tag/check", headers={"User-Agent": "HandDownDrive-check"})

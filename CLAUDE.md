@@ -101,7 +101,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     Each part of the page comes in by itself, never held up by the slowest one. The counts read `progress.INDEXES`, never a whole table: a hard disk needs half a minute for that
   * `ready.py` reads the catalog ahead once when a drive opens and keeps the numbers for Progress counted, lightly (the family asked for this): one thread that gives way, rests 50 times as long
     as the last count took, and looks only when something was saved. Nothing it counts is written down
-  * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
+  * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart); when the newest one has no file for this computer (Macs), the newest that does is offered,
+    never one above "latest" or a pre-release: that is how a bad one is taken back
   * `portable.py` the app carried on the photo drive (docs/run-from-drive.md): `home_drive` (the exe's own drive, opened
     at start by `server.open_home_drive`), Manage › App on drive (`copy_to_drive`, `_PhotoLibrary/app.json`),
     `preload` (a copy on a USB drive imports everything at start); `server.drive_gone`/`reconnect_drive` reopen a
@@ -297,7 +298,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap
-  * `transcribe.py` speech to text for videos (whisper.cpp on this computer, 5-minute pieces, resumable),
+  * `downloads.py` tools downloaded once (speech model, pet finder, date reader, sharpening) are kept on the drive, `_PhotoLibrary/Tools` (the family asked for this), and only on the
+    computer when the drive can't take them. Save with `home` and `keep`, call `sound` before using one, `carry` puts older ones on the drive; never start a program from the drive.
+    Pin the address and fingerprint of every download, never "latest": `tools/check_downloads.py` tries them all every week (`downloads.yml`), and a new one goes in there
+  * `transcribe.py` speech to text for videos (whisper.cpp on this computer, in the app on every system; 5-minute pieces, resumable),
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
   * `playable.py` videos a browser can't open (camcorder, DVD, .avi, .wmv, an old .mov): ffmpeg makes them playable while they play (`/media/<id>/play?t=`), nothing is
     written; the page starts a new stream for another place and shows its own slider (`playVideo`, `videoSlider` in videos.js). `metadata.not_a_video` keeps DVD menus and other `.mod` files out
@@ -333,7 +337,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
     `suggest.js` search suggestions, `organize.js` Sort photos page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` the Slideshow (full-screen random photos, themes) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
 * `.github/workflows/build.yml` tests, builds and releases for Windows and Linux; `mac.yml` does the same for Macs beside it and adds the .dmg files to the release
-  when they pass, because GitHub's Macs can keep a job waiting. `tools/build_app.py` makes the Mac and Linux downloads; `tests/smoke_app.py` and
+  when they pass, because GitHub's Macs can keep a job waiting for hours: one release at a time, then the newest that waits, so many releases never get Mac files. Never link to
+  `releases/latest` for a Mac file: the download page finds the newest release that has them (`macFiles`), and `tiers.json` names one that always works. A pull request gets a Mac only
+  for the files listed in mac.yml; a new file that is different on a Mac goes on that list. `tools/build_app.py` makes the Mac and Linux downloads; `tests/smoke_app.py` and
   `tests/smoke_update.py` open and update the finished download. Something new that depends on the system gets a check there.
 * `tools/third_party_notices.py` THIRD-PARTY-NOTICES.txt at build time (docs/open-source.md), shown by Manage › Open-source parts;
   a new bundled part that isn't a Python package needs an entry in `parts()` and its licence in `tools/licences/`.
@@ -341,7 +347,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * `website/` the Hand-Down Drive marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
   `familyphotos`, and prices live only in `website/backend/tiers.json`.
-  `kinshelf_web/cloud_tags.py` + `anthropic_api.py` (Anthropic, once its key is saved) + `bedrock.py` (Amazon Bedrock, else) are the AI tags service (Claude Haiku; the privacy page says which one is used; limits and off switch in infra/README.md, "AI tags").
+  `kinshelf_web/cloud_tags.py` + `open_models.py` are the AI tags service (Gemma 4 on Amazon Bedrock, nothing kept). `aiModel` in `infra/cdk.json` is the one setting for who is
+  asked; limits, the off switch and the other ways are in infra/README.md, "AI tags". Another one means other words in the app and on the privacy page.
 
 ## Rules
 

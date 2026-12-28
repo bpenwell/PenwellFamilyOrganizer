@@ -27,7 +27,7 @@ import urllib.request
 
 from PIL import Image
 
-from . import diag, faces, jobs, paths
+from . import diag, downloads, faces, jobs, paths
 from .catalog import Library, add_column, now
 
 np, cv2 = faces.np, faces.cv2
@@ -113,11 +113,17 @@ def ensure_schema(c) -> None:
 
 # --------------------------------------------------------------------------- models
 def find_model(kind: str) -> str | None:
-    for d in faces.model_dirs():
-        p = os.path.join(d, MODELS[kind][0])
-        if os.path.isfile(p) and os.path.getsize(p) > 100_000:
+    for d in (*faces.model_dirs(), downloads.on_drive()):
+        p = os.path.join(d or "", MODELS[kind][0])
+        if d and os.path.isfile(p) and os.path.getsize(p) > 100_000:
             return p
     return None
+
+
+def _settle() -> None:
+    """Before a task: one on the drive that got damaged goes (and is downloaded again), and the drive gets what only this computer has."""
+    have = [(p, MODELS[k][1]) for k in MODELS if (p := find_model(k))]
+    downloads.carry([(p, sha) for p, sha in have if downloads.sound(p, sha) and p.startswith(paths.app_data_dir())])
 
 
 def support() -> dict:
@@ -128,26 +134,28 @@ def support() -> dict:
 
 def download_models(progress=None, stop=None) -> bool:
     """Fetch the pet models once, checked against known fingerprints. False: stopped halfway."""
-    dest = os.path.join(paths.app_data_dir(), "models")
-    os.makedirs(dest, exist_ok=True)
+    dest = downloads.home(os.path.join(paths.app_data_dir(), "models"), DOWNLOAD_MB * 1_000_000)
     got = 0
     for kind, (name, sha, url) in MODELS.items():
         if find_model(kind):
             continue
         out = os.path.join(dest, name)
-        tmp = out + ".part"
+        tmp = out + downloads.PART
         req = urllib.request.Request(url, headers={"User-Agent": "FamilyPhotos"})
-        with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
-            while chunk := r.read(1 << 16):
-                if stop is not None and stop.is_set():
-                    return False
-                f.write(chunk)
-                got += len(chunk)
-                if progress:
-                    progress(got)
-        if faces._sha256(tmp) != sha:
-            raise RuntimeError("The pet finder didn't download properly. Try again later.")
-        os.replace(tmp, out)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+                while chunk := r.read(1 << 16):
+                    if stop is not None and stop.is_set():
+                        return False
+                    f.write(chunk)
+                    got += len(chunk)
+                    if progress:
+                        progress(got)
+            if faces._sha256(tmp) != sha:
+                raise RuntimeError("The pet finder didn't download properly. Try again later.")
+            downloads.keep(tmp, out)
+        finally:
+            downloads.drop(tmp)
     return True
 
 
@@ -174,7 +182,7 @@ class Engine:
 
     def __init__(self):
         got = {k: find_model(k) for k in MODELS}
-        if not all(got.values()):
+        if not all(p and downloads.sound(p, MODELS[k][1]) for k, p in got.items()):
             raise RuntimeError("The pet finder isn't downloaded yet.")
         self.gate_net = cv2.dnn.readNet(got["gate"])
         self.find_net = cv2.dnn.readNet(got["finder"])
@@ -514,6 +522,8 @@ class PetJob:
 
     def _run(self) -> str:
         c = self.lib.conn()
+        if self.engine_factory is None and support()["ok"]:
+            _settle()
         if self.engine_factory is None and not support()["models_ready"]:
             self.state = "downloading"
 

@@ -3,7 +3,8 @@
 The model is Real-ESRGAN (x4plus, for real photos) in its portable ncnn/Vulkan build: one small
 program plus model files, which works on any graphics card with Vulkan (Intel, AMD, NVIDIA). Nothing is
 uploaded anywhere. The app downloads it once from the project's GitHub release, on request, checks its
-SHA-256 and keeps only the files it needs in the app's data folder on this computer.
+SHA-256 and keeps only the files it needs in the app's data folder on this computer. The download itself stays on the photo
+drive (downloads.py), so another computer of the same kind unpacks it from there.
 
 Rules (the family's):
   * the original is never changed; the sharper picture is a NEW file next to it: "<name> (sharpened).jpg"
@@ -28,7 +29,7 @@ import zipfile
 
 from PIL import Image, ImageOps
 
-from . import aimark, diag, metadata, paths, platforms  # noqa: F401  (metadata lets Pillow open HEIC photos)
+from . import aimark, diag, downloads, metadata, paths, platforms  # noqa: F401  (metadata lets Pillow open HEIC photos)
 from .catalog import Library, now
 
 log = logging.getLogger("familyphotos")
@@ -62,6 +63,13 @@ def tool_exe() -> str | None:
     return exe if ok else None
 
 
+def on_drive() -> str | None:
+    """The download as the drive keeps it, for this kind of computer."""
+    d = downloads.on_drive()
+    z = os.path.join(d, TOOL_URL.rsplit("/", 1)[1]) if d else ""
+    return z if z and os.path.isfile(z) else None
+
+
 def supported() -> bool:
     return True
 
@@ -75,7 +83,7 @@ class Setup:
         self.thread: threading.Thread | None = None
 
     def status(self) -> dict:
-        return {"installed": bool(tool_exe()) or ENGINE is not run_model, "supported": supported() or ENGINE is not run_model,
+        return {"installed": bool(tool_exe() or on_drive()) or ENGINE is not run_model, "supported": supported() or ENGINE is not run_model,
                 "state": self.state, "progress": round(self.progress, 3), "error": self.error,
                 "download_mb": round(TOOL_SIZE / 1e6)}
 
@@ -118,6 +126,16 @@ def install(progress=lambda p: None, url: str = TOOL_URL, sha256: str = TOOL_SHA
                 progress(min(got / total, 0.99))
         if h.hexdigest() != sha256:
             raise CantSharpen("The download got damaged on the way, so it wasn't used. Try again.")
+        unpack(zpath)
+        downloads.keep_copy(zpath, url.rsplit("/", 1)[1], sha256)
+        progress(1.0)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def unpack(zpath: str) -> None:
+    tmp = tempfile.mkdtemp(prefix="sharpen-", dir=paths.app_data_dir())
+    try:
         staging = os.path.join(tmp, "tool")
         with zipfile.ZipFile(zpath) as z:
             for want in TOOL_FILES:  # only these names are copied, so nothing in the zip can land anywhere else
@@ -133,13 +151,14 @@ def install(progress=lambda p: None, url: str = TOOL_URL, sha256: str = TOOL_SHA
         if os.path.isdir(tool_dir()):
             shutil.rmtree(tool_dir(), ignore_errors=True)
         os.replace(staging, tool_dir())
-        progress(1.0)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
 def run_model(src_png: str, out_png: str) -> None:
     """Run Real-ESRGAN on one picture (4x bigger out). Raises CantSharpen with a plain reason."""
+    if not tool_exe() and (z := on_drive()) and downloads.sound(z, TOOL_SHA256):
+        unpack(z)
     exe = tool_exe()
     if not exe:
         raise CantSharpen("The sharpening tool isn't set up on this computer yet.")

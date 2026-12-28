@@ -75,6 +75,28 @@ def test_no_update_when_same_version(fake):
     assert st["latest"] == __version__ and not st["available"]
 
 
+@pytest.mark.parametrize("ours, offered", [(["99.0.0", "98.0.0", "97.0.0"], "99.0.0"), (["98.0.0", "97.0.0"], "98.0.0"), ([], None),
+                                           (["99.5.0", "99.1.0"], None), ([__version__], None)])
+def test_offers_the_newest_version_that_has_a_file_for_this_computer(tmp_path, monkeypatch, ours, offered):
+    """Mac files come later than the others, or never. 99.5.0 is above the one marked latest (taken back), 99.1.0 a pre-release."""
+    app = tmp_path / "Hand-Down Drive.app"
+    app.mkdir()
+    monkeypatch.setenv("FAMILYPHOTOS_EXE", str(app))
+    monkeypatch.setattr(platforms, "asset_ending", lambda: "-mac-apple.dmg")
+    rel = lambda v: {"tag_name": "v" + v, "body": "Notes " + v, "prerelease": v == "99.1.0", "assets": [  # noqa: E731
+        {"name": n, "size": 1} for n in ["HandDownDrive.exe"] + ["HandDownDrive-mac-apple.dmg"] * (v in ours)]}
+    every = [rel(v) for v in ("97.0.0", "99.5.0", "99.1.0", "99.0.0", "98.0.0", __version__)]   # in no order
+    monkeypatch.setenv("FAMILYPHOTOS_UPDATE_URL", "latest")
+    monkeypatch.setenv("FAMILYPHOTOS_UPDATE_LIST_URL", "list")
+    monkeypatch.setattr(updater, "_http_json", lambda url: every if url == "list" else rel("99.0.0"))
+    u = updater.Updater()
+    st = u.check()
+    assert st["available"] == bool(offered) and st["not_yet"] == (None if offered else "99.0.0")
+    if offered:
+        assert st["latest"] == offered and u._asset["name"] == "HandDownDrive-mac-apple.dmg" and st["notes"] == "Notes " + offered
+        assert [c["version"] for c in st["changes"]] == [v for v in ("99.0.0", "98.0.0", "97.0.0") if not updater.is_newer(v, offered)]
+
+
 def test_update_swaps_exe_and_restarts(fake):
     exe, new_exe, release = fake
     release()
@@ -219,18 +241,26 @@ def test_release_workflow_signs_before_testing_and_only_on_main():
 
 def test_macs_never_hold_back_a_release_and_get_only_what_was_tested():
     here = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows")
-    build, mac = (open(os.path.join(here, f), encoding="utf-8").read() for f in ("build.yml", "mac.yml"))
+    build, mac, again = (open(os.path.join(here, f), encoding="utf-8").read() for f in ("build.yml", "mac.yml", "mac-again.yml"))
     assert "runs-on: macos" not in build and "gh workflow run mac.yml" in _jobs(build)["version"]
     jobs = _jobs(mac)
     assert "needs: [mac_tests, mac_app]" in jobs["mac_publish"] and "secrets." not in jobs["mac_tests"] + jobs["mac_publish"]
     assert "github.event_name != 'pull_request' && vars.MAC_SIGNING == 'on'" in jobs["mac_app"]
     assert {j for j, t in jobs.items() if "contents: write" in t} == {"mac_publish"}
     assert 'part: ["1/2", "2/2"]' in jobs["mac_tests"]
-    assert "grep -qv '^cancelled after 0 steps: '" in jobs["mac_again"]  # a test that failed isn't tried until it passes
-    # GitHub counts a job it found no Mac for as cancelled, so !cancelled() would leave out the very runs this is for. Its note on the
-    # job tells them from a run replaced by a newer one, which doesn't start one more
-    assert "if: ${{ always() && " in jobs["mac_again"] and "!cancelled() &&" not in jobs["mac_again"]
-    assert "not acquired by Runner" in jobs["mac_again"] and "checks: read" in jobs["mac_again"]
+    assert "grep -qv '^cancelled after 0 steps: '" in again  # a test that failed isn't tried until it passes
+    # GitHub's note on a job it found no Mac for tells it from a run that a newer one replaced, which isn't tried again
+    assert "not acquired by Runner" in again and "checks: read" in again
+    # only what is missing is done again, and never without an end; mac-again.yml knows the releases by the name mac.yml gives them
+    assert "rerun-failed-jobs" in again and '"$TRY" -ge 6' in again and "gh workflow run" not in again
+    assert "'Mac downloads for'" in mac and "'Mac downloads for'" in again and "workflows: [Mac]" in again and mac.startswith("name: Mac\n")
+    # one release at a time, the newest of those that wait, and the one at work finishes: else a release every half hour means no Mac file ever
+    top = mac[:mac.index("\njobs:\n")]
+    assert "inputs.publish && github.run_attempt == 1 && 'release'" in top and "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in top
+    # a pull request asks for a Mac only when it changes something that is different there, and never for the scarce Apple ones
+    assert "paths-ignore" not in top and "'[\"intel\"]'" in jobs["mac_app"]
+    for path in re.findall(r"^      - (\S+)$", top, re.M):
+        assert os.path.exists(os.path.join(here, "..", "..", path)), path
     version = _jobs(build)["version"]
     assert '"$macs" -ge 2' in version and '"$busy" -gt 0' in version   # a change to the website only starts no Mac
     assert "import familyphotos" not in version   # next_release.py has just rewritten that file: an import can give the version before

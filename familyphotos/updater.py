@@ -50,10 +50,10 @@ def releases_url() -> str:
     return os.environ.get("FAMILYPHOTOS_UPDATE_URL") or RELEASES_URL
 
 
-def releases_list_url() -> str | None:
+def releases_list_url(many: int = 30) -> str | None:
     if os.environ.get("FAMILYPHOTOS_UPDATE_URL"):
         return os.environ.get("FAMILYPHOTOS_UPDATE_LIST_URL")
-    return f"https://api.github.com/repos/{REPO}/releases?per_page=30"
+    return f"https://api.github.com/repos/{REPO}/releases?per_page={many}"
 
 
 def parse_version(v: str) -> tuple:
@@ -65,6 +65,10 @@ def parse_version(v: str) -> tuple:
     while len(parts) < 3:
         parts.append(0)
     return tuple(parts)
+
+
+def _version(release: dict) -> str:
+    return str(release.get("tag_name") or "").lstrip("vV")
 
 
 def is_newer(latest: str, current: str = __version__) -> bool:
@@ -160,26 +164,29 @@ class Updater:
                 return self.status()
         try:
             rel = _http_json(releases_url())
-            latest = str(rel.get("tag_name") or "").lstrip("vV")
-            asset = pick_asset(rel)
-            changes = [{"version": latest, "notes": without_footer(rel.get("body") or ""), "url": rel.get("html_url")}]
-            list_url = releases_list_url()
-            if list_url and latest and is_newer(latest):
-                try:  # every version between this one and the newest, newest first
-                    rels = _http_json(list_url)
-                    found = [
-                        {"version": str(r.get("tag_name") or "").lstrip("vV"), "notes": without_footer(r.get("body") or ""), "url": r.get("html_url")}
-                        for r in rels if not r.get("draft") and not r.get("prerelease")
-                    ]
-                    found = [x for x in found if is_newer(x["version"]) and not is_newer(x["version"], latest)]
-                    if found:
-                        changes = sorted(found, key=lambda x: parse_version(x["version"]), reverse=True)
+            latest = _version(rel)
+            asset, not_yet, rels = pick_asset(rel), None, []
+            if latest and is_newer(latest):
+                # Mac files come later than the others, and some releases never get them: look further back then
+                list_url = releases_list_url(30 if asset else 100)
+                try:  # every version between this one and the newest, newest first. Never above "latest": a bad release is taken back that way
+                    rels = [r for r in (_http_json(list_url) if list_url else []) if not r.get("draft") and not r.get("prerelease")
+                            and is_newer(_version(r)) and not is_newer(_version(r), latest)]
+                    rels.sort(key=lambda r: parse_version(_version(r)), reverse=True)
                 except Exception:
                     pass
+                if not asset:
+                    ours = next((r for r in rels if pick_asset(r)), None)
+                    if ours:
+                        rel, latest, asset = ours, _version(ours), pick_asset(ours)
+                        rels = [r for r in rels if not is_newer(_version(r), latest)]
+                    else:
+                        not_yet = latest
             info = {
-                "changes": changes,
+                "changes": [{"version": _version(r), "notes": without_footer(r.get("body") or ""), "url": r.get("html_url")} for r in rels or [rel]],
                 "latest": latest,
                 "available": bool(latest and asset and is_newer(latest)),
+                "not_yet": not_yet,
                 "notes": without_footer(rel.get("body") or "")[:4000],
                 "url": rel.get("html_url"),
                 "size": asset and asset.get("size"),
@@ -222,6 +229,7 @@ class Updater:
             "current": __version__,
             "latest": info.get("latest"),
             "available": bool(info.get("available")),
+            "not_yet": info.get("not_yet"),  # a newer version is out, but none for this kind of computer
             "notes": info.get("notes", ""),
             "changes": info.get("changes", []),
             "url": info.get("url"),

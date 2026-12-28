@@ -271,7 +271,7 @@ WINDOWS, MAC, LINUX = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Mozilla/5.0
 def test_the_download_page_shows_the_files_for_this_computer(shop, agent, where, files, says):
     app, page, url = shop
     page = page.context.browser.new_page(user_agent=agent)
-    page.route("https://api.github.com/**", lambda r: r.abort())   # GitHub doesn't answer: the usual links stay
+    page.route("https://api.github.com/**", lambda r: r.abort())   # GitHub doesn't answer: the links from tiers.json stay
     page.goto(url + "/download" + where)
     page.wait_for_selector("[data-file][href]:visible")
     shown = lambda: [a.get_attribute("href").rsplit("/", 1)[1] for a in page.locator("[data-file]:visible").all()]  # noqa: E731
@@ -281,16 +281,20 @@ def test_the_download_page_shows_the_files_for_this_computer(shop, agent, where,
 
 
 def test_the_mac_files_come_from_the_newest_release_that_has_them(shop):
+    """However many releases came out since."""
     app, page, url = shop
     page = page.context.browser.new_page(user_agent=MAC)
     file = lambda v, name: {"name": name, "state": "uploaded", "browser_download_url": f"https://github.com/x/y/releases/download/{v}/{name}"}  # noqa: E731
     macs = ["HandDownDrive-mac-apple.dmg", "HandDownDrive-mac-intel.dmg"]
-    page.route("https://api.github.com/**", lambda r: r.fulfill(headers={"Access-Control-Allow-Origin": "*"}, json=[
-        {"draft": False, "prerelease": False, "assets": [file("v3", "HandDownDrive.exe")]},   # its Mac files aren't there yet
-        {"draft": False, "prerelease": False, "assets": [file("v2", n) for n in macs]}]))
+    release = lambda n, *names: {"draft": False, "prerelease": False, "published_at": f"2026-12-01T00:{n:02}:00Z",  # noqa: E731
+                                 "assets": [file(f"v{n}", x) for x in names]}
+    releases = [release(n, "HandDownDrive.exe") for n in range(59, 2, -1)] + [release(1, *macs), release(2, *macs)]
+    asked = []
+    page.route("https://api.github.com/**", lambda r: (asked.append(r.request.url), r.fulfill(headers={"Access-Control-Allow-Origin": "*"}, json=releases)))
     page.goto(url + "/download")
     page.wait_for_selector('[data-file=mac_intel][href*="/v2/"]')
     assert [a.get_attribute("href").split("/")[-2] for a in page.locator("[data-file]:visible").all()] == ["v2", "v2"]
+    assert len(asked) == 1 and asked[0].endswith("per_page=100")
 
 
 def test_a_personal_key_moves_to_family_on_the_keys_page(shop):

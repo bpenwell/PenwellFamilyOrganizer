@@ -67,7 +67,7 @@ and it arrives by email right after paying.
 
 ## Using it
 
-1. Download the app for your computer from the latest [release](../../releases):
+1. Download the app for your computer from [handdowndrive.com/download](https://handdowndrive.com/download):
 
    | Your computer | Download | Then |
    | --- | --- | --- |
@@ -76,7 +76,7 @@ and it arrives by email right after paying.
    | Mac with an Intel chip (macOS 15 or newer) | `HandDownDrive-mac-intel.dmg` | The same. |
    | Linux, 64-bit Intel or AMD | `HandDownDrive-linux.AppImage` | Right-click it, allow it to run as a program, then double-click it. It can live on the photo drive too. |
 
-   The Mac downloads can join a new release a little later than the others.
+   The Mac downloads join a [release](../../releases) later than the others, and some releases get none. The page always gives the newest there is.
 2. Open it. The app has its own window, and closing that quits the app. On Linux the window needs Chrome, Chromium, Edge or Brave;
    without one the app opens in your browser, and Manage › Settings and help › Close app ends it.
 3. Pick the drive. The first time, choose **Look for photos here**. Big drives take a while; later looks only
@@ -88,7 +88,7 @@ Video previews are made with the ffmpeg that ships inside the app. Videos scanne
 
 **Wrong dates:** "Wrong date?" in the photo viewer offers the dates of the same photo's copies and its neighbours in the folder, or a typed date. Fixes are saved in the catalog straight away. Manage › Clean up › Dates puts them into the files too (the EXIF date of JPEGs and any date in the file name), after a preview, with backups and an undo.
 
-**Speech to text:** Manage › People and tags › Speech turns what is said in every video into timed text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer. It is set up once on request (on Windows the program from whisper.cpp's GitHub release, checked against GitHub's SHA-256; on Mac and Linux it comes with the app; and the `small.en` speech model, checked against whisper.cpp's published SHA-1), or reuses a copy in `Documents\PhotoCatalog\tools\whisper`. Videos are done in 5-minute pieces, so it can be stopped and continued any time; the words become searchable and show in the viewer.
+**Speech to text:** Manage › People and tags › Speech turns what is said in every video into timed text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer. The program comes with the app. The `small.en` speech model is downloaded once on request, checked against whisper.cpp's published SHA-1 and kept on the photo drive (`_PhotoLibrary/Tools`), so other computers need no download. It also reuses a copy in `Documents\PhotoCatalog\tools\whisper`. Videos are done in 5-minute pieces, so it can be stopped and continued any time; the words become searchable and show in the viewer.
 
 **Activity:** long tasks (scan, previews, faces, speech to text) can be paused, resumed and stopped from Manage › Settings and help › Activity or the bar at the bottom, and show time left. The panel shows Hand-Down Drive's live processor and memory use against its limits, with Quiet, Balanced and Fast presets. There is no processor or memory limit until you set one; on Windows, programs like whisper run in a job object with a hard CPU cap, the same mechanism Opera GX's limiter uses.
 
@@ -127,7 +127,7 @@ app's own settings folder.
 Every push to `main` runs the tests on Windows and Linux, builds `HandDownDrive.exe` and `HandDownDrive-linux.AppImage`, opens and
 updates both the way a person would, and publishes them as the release for the version in `familyphotos/__init__.py`
 (`.github/workflows/build.yml`). The same is done beside it on two kinds of Mac, and the `.dmg` files join that release when they pass
-(`.github/workflows/mac.yml`). `python tools/build_app.py` makes the download for the Mac or Linux computer it runs on. The version and
+(`.github/workflows/mac.yml`), one release at a time and only the newest of those that wait, because GitHub has few Macs. `mac-again.yml` does the jobs again that got none. `python tools/build_app.py` makes the download for the Mac or Linux computer it runs on. The version and
 `CHANGELOG.md` are updated by that build from the notes in `changes/`, so a pull request adds a note there and never
 bumps the version itself (see `changes/README.md`).
 

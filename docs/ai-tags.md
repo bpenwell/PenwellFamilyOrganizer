@@ -9,7 +9,7 @@ the model and a pasted API key.
 
 | Way | Who runs the AI | Who pays | Setting |
 | --- | --- | --- | --- |
-| **Hand-Down Drive cloud** (recommended) | the Hand-Down Drive website, which asks Anthropic | included with a product key, up to a number of photos | `cloud` |
+| **Hand-Down Drive cloud** (recommended) | the Hand-Down Drive website, on Amazon Bedrock | included with a product key, up to a number of photos | `cloud` |
 | **Your own API key** | this computer, straight to Anthropic's Messages API | the family's Anthropic account | `own_key` |
 | **Your own AI agent** | an agent on this computer, such as Claude Code or Codex, given the prompt the page copies | the family's plan with that company | `files` |
 
@@ -55,8 +55,8 @@ Only after somebody presses Try or Tag the rest, and agreed once on this compute
 Never: full-size photos or videos, hidden photos (they aren't in the catalog), archived or missing photos, face
 data, or anything else on the computer. The AI is told not to guess who someone is from a face.
 
-With the cloud, the website passes the request to Claude at Anthropic and returns the answer. The website keeps no previews, names or
-answers and counts photos and cost per plan; Anthropic may keep them for up to 30 days. With an own key it goes straight to Anthropic.
+With the cloud, the website passes the request to Gemma 4 on Amazon Bedrock in the US and returns the answer. Neither keeps previews, names or
+answers; the website counts photos and cost per plan. With an own key it goes straight to Anthropic.
 
 ## Your own AI agent (`files`)
 
@@ -96,15 +96,15 @@ The POSTs change settings or the library, so the free Viewer gets 402 (`licensin
 
 ## The website's side of the cloud
 
-`website/backend/kinshelf_web/cloud_tags.py`. The AI is Claude Haiku 5.5 on Amazon Bedrock (`bedrock.py`), asked with the
-function's own AWS role, so there is no AI key anywhere. The rules it gets are `ai_prompt.SYSTEM`, the same words as in the
+`website/backend/kinshelf_web/cloud_tags.py`. The AI is Google's open model Gemma 4 31B on Amazon Bedrock (`open_models.py`), asked with the
+function's own AWS role. `aiModel` in `infra/cdk.json` swaps it (infra/README.md, "AI tags"): Claude on Bedrock is asked in `bedrock.py`, at Anthropic in `anthropic_api.py`. The rules it gets are `ai_prompt.SYSTEM`, the same words as in the
 prompt for your own AI agent.
 
 | | |
 | --- | --- |
 | `POST /api/tag` | `{context, images}` with the product key as `Authorization: Bearer`; answers `{tags, used, limit, left}` |
 | `POST /api/tag/left` | `{open, used, limit, left}`: what the app says before anything is sent |
-| `GET /api/tag/check` | `{open, works, at, why}`: does the AI answer? It tries one drawing of a sailboat, at most every 6 hours |
+| `GET /api/tag/check` | `{open, works, asks, model, at, why}`: does the AI answer, which one is it, and is it asked at `anthropic` or `bedrock`? It tries one drawing of a sailboat, at most every 6 hours |
 
 * **How much somebody has**: `ai_photos` in `tiers.json` (20,000 Personal, 40,000 Family) for each plan, counted for everybody on it
   together (`AIUSE#<email>` / `TOTAL`). One preview is one photo. They are set aside before the AI is asked, in one step, so two computers
@@ -112,12 +112,19 @@ prompt for your own AI agent.
 * **Behind it, money**: what the AI really used is added up for each plan, for the day and for the month, failed tries too. Over the plan's amount: 402.
   Over the day's or month's: 423, and the log says `AI TAGS STOPPED`, which sends the alarm email.
 * **Nothing is kept**: no previews, names or answers are saved or logged. Bedrock is asked through a project of its own whose
-  retention mode is `none`; without that project the cloud stays closed.
+  retention mode is `none`; without that project the cloud stays closed. Asked straight, Anthropic may keep them for up to 30 days.
+* **An answer that can't be read** is asked for once more when there is time: Gemma isn't held to our JSON like Claude is.
 * **What the app gets**: 401 no key, 403 taken back or not in the plan, 402 used up, 413 too big, 422 the AI answered without tags (skip these photos),
   423 switched off or full for today, 429 too fast or busy (try again), 503 something is wrong.
 
 On AWS (`infra/`): the deploy makes the project and looks if the model answers (`ai_setup/setup.py`); limits, costs and the off switch
 are in `infra/README.md`, "AI tags". On your own computer `website/dev_server.py` answers with made-up tags (`ai_prompt.fake_answer`).
+
+### Which AI
+
+`open_models.py` asks other AIs on Bedrock the same thing (Gemma 4, Kimi, Qwen3 VL, Nova 2 Lite and more). To compare them, name them in `aiCompare` in
+`infra/cdk.json`: the next deploy shows each one the same 12 public photos with our real instructions (`ai_compare.py`) and puts its tags, time and
+cost in the deploy's outputs (`Says…`). It costs a few cents. `name=8` asks 8 times instead and says how many answers were good. Take the names out again afterwards; the customers' photos never go through it.
 
 The app finds the cloud at `licensing.SITE_URL` when it is set, else `ai_tags.CLOUD_URL`; from source
 `KINSHELF_AI_CLOUD_URL` overrides it (tests, a local `dev_server.py`).

@@ -44,7 +44,7 @@ USED_UP = (402, 423)   # the plan's photos are used up, or the cloud is closed f
 GIVE_UP_AFTER = 4      # events in a row that fail: stop and say why, instead of failing every event
 LIST_MOST = 100        # photos of a big event listed for the AI beside the ones it sees: enough to name it and tell its dates
 WORDS_MOST = 100_000   # letters about the photos in one request
-CONSENT = {"cloud": "cloud-anthropic", "own_key": "own_key"}   # another name asks again, when more leaves or it goes elsewhere
+CONSENT = {"cloud": "cloud-bedrock", "own_key": "own_key"}   # another name asks again, when more leaves or it goes elsewhere
 URLOPEN = None         # tests put a fake urlopen here
 
 _lock = threading.Lock()
