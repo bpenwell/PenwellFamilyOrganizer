@@ -19,7 +19,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
+from . import (__version__, agent_prompt, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
                metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress
 from .catalog import Library, now
@@ -1089,7 +1089,7 @@ def thumbs_dates(lib: Library) -> dict:
     return {"changed": n}
 
 
-COMPARE = "Comparing your photos to find copies"
+COMPARE = "Finding Duplicates"
 _comparing: dict = {}  # db_path -> the jobs.Job of a comparison going on now
 _counts: dict = {}     # db_path -> what Manage's comparison last found, or the error id when it didn't work
 
@@ -3216,7 +3216,7 @@ def update_event(body: dict) -> dict:
 
 
 # what the family is looking at right now (jobs.viewing)
-LOOKING_AT = re.compile(r"/(thumb|media|face)/|/api/(photo/|photos$)")
+LOOKING_AT = re.compile(r"/(thumb|media|face)/|/api/(photo/|photos$|lucky/some$)")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -3428,6 +3428,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(ai_tags.settings_view())
         if path == "/api/ai/preview":
             return self._json(ai_tags.preview(STATE.require_lib()))
+        if path == "/api/ai/agent":  # their own agent: the prompt to copy, and how far it is
+            return self._json(agent_prompt.status(STATE.require_lib()))
         if path == "/api/diagnostics":
             lib = STATE.lib
             text = diag.report(lib, STATE.drive, (params.get("error") or [None])[0])
@@ -3699,7 +3701,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/onthisday":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "onthisday", self.path, lambda: on_this_day(lib, params)))
-        if path in ("/api/lucky", "/api/lucky/day", "/api/lucky/options"):  # Surprise me (lucky.py)
+        if path in ("/api/lucky", "/api/lucky/some", "/api/lucky/day", "/api/lucky/options"):  # random photos (lucky.py)
             from . import lucky
 
             lib = STATE.require_lib()
@@ -3707,7 +3709,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/lucky/options":
                 return self._json(_cached(lib, "lucky", f"{self.path} {time.strftime('%Y-%m-%d')}", lambda: lucky.options(lib)))  # (it says what there is from this day)
             try:
-                return self._json(lucky.day(lib, flat) if path == "/api/lucky/day" else lucky.pick(lib, flat))
+                return self._json({"/api/lucky/day": lucky.day, "/api/lucky/some": lucky.some}.get(path, lucky.pick)(lib, flat))
             except ValueError as e:
                 raise ApiError(400, str(e))
         if path == "/api/progress":  # Manage › Progress (progress.py)
@@ -4031,7 +4033,7 @@ class Handler(BaseHTTPRequestHandler):
             if not ids:
                 raise ApiError(400, "Pick at least one picture.")
             return self._json(screenshots.set_ok(lib, ids, body.get("ok", True) is not False))
-        if path == "/api/progress/enough":  # "That's enough" for a step, or open it again
+        if path == "/api/progress/enough":  # "Mark done" for a step, or open it again
             try:
                 return self._json({"enough": progress.set_enough(STATE.require_lib(), str(body.get("step")), body.get("on") is not False, int(body.get("left") or 0))})
             except (TypeError, ValueError):
@@ -4405,6 +4407,7 @@ class Handler(BaseHTTPRequestHandler):
             claude_tags.import_pending(lib)  # count anything already finished as done first
             path_written = claude_tags.write_work_list(lib, body.get("max_events"))
             data = paths.read_json(path_written, {}) or {}
+            agent_prompt.asked(lib, data.get("event_count", 0))
             return self._json({"written": path_written, "events": data.get("event_count", 0),
                                "photos": data.get("photo_count", 0)})
         raise ApiError(404, "Unknown API.")

@@ -170,7 +170,7 @@ class Updater(clone.Cloner):
         if keep is None:
             self.keep = self.result["kept_back"] = was
         self.first = [k for k in was if k not in self.keep]  # goes along from now on, however old it is
-        self.ctl.label = f"Updating the copy on {target.get('label') or target.get('letter') or 'the other drive'}"
+        self.ctl.label = f"Updating Copy on {target.get('label') or target.get('letter') or 'the other drive'}"
         self.result.update({"update": True, "names": 0, "older": 0})
 
     def _summary(self, state: str) -> str:

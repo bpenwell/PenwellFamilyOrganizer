@@ -60,7 +60,7 @@ def test_an_archive_waits_while_photos_are_being_hidden(base):  # noqa: F811
     from familyphotos import server as srv_mod
 
     class Busy:
-        ctl, on = jobs.Job("vault", "Hiding photos"), True
+        ctl, on = jobs.Job("vault", "Hiding Photos"), True
 
         def running(self):
             return self.on

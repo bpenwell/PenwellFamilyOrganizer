@@ -64,7 +64,7 @@ window.printedPanel = (changed) => {
     if (await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/printed/scan', {})))) load();
   } }, label);
   const progress = (job) => [
-    h('div', {}, job.state === 'reading' && !job.total ? (job.paused ? 'Paused' : job.waiting ? 'Waiting for another task to finish' : 'Starting…') : job.state === 'reading' ? `Reading printed dates: ${job.done.toLocaleString()} of ${plural(job.total, job.unit === 'videos' ? 'video' : 'photo')}, ${plural(job.found, 'date')} found so far`
+    h('div', {}, job.state === 'reading' && !job.total ? (job.paused ? 'Paused' : job.waiting ? 'Waiting for another task to finish' : 'Starting…') : job.state === 'reading' ? `Finding printed dates: ${job.done.toLocaleString()} of ${plural(job.total, job.unit === 'videos' ? 'video' : 'photo')}, ${plural(job.found, 'date')} found so far`
       + (job.paused ? ' · paused' : job.waiting ? ' · waiting for another task' : job.eta_seconds != null ? ` · ${fmtEta(job.eta_seconds)}` : '') : job.message || 'Starting…'),
     job.state === 'reading' && job.total ? h('div', { class: 'bar', style: { margin: '6px 0' } }, h('i', { style: { width: `${job.total ? Math.round((job.done / job.total) * 100) : 0}%` } })) : null,
     h('div', { class: 'row' },

@@ -85,7 +85,7 @@ def test_listing_shows_in_the_bottom_bar_and_stop_goes_back(page, copy, monkeypa
     page.click(".sc-go")
     page.wait_for_selector(".sc-progress .bar.moving")
     page.wait_for_function("() => /so far/.test(document.querySelector('.sc-progress').innerText)")
-    page.wait_for_function("() => /Checking your second copy · Listing the files on .*so far/.test(document.querySelector('#workbar.on .wb-text').innerText)")
+    page.wait_for_function("() => /Checking Second Copy · Listing the files on .*so far/.test(document.querySelector('#workbar.on .wb-text').innerText)")
     assert page.is_visible("#workbar .wb-more")
     page.evaluate("""() => { window.seen = []; const bar = document.getElementById('workbar');
       new MutationObserver(() => window.seen.push([bar.classList.contains('on'), bar.querySelector('.wb-text').textContent]))
@@ -97,7 +97,7 @@ def test_listing_shows_in_the_bottom_bar_and_stop_goes_back(page, copy, monkeypa
     shot(page, "check-listing")
     page.click("#workbar .wb-more")
     page.wait_for_selector(".modal .job")
-    assert "Listing the files on" in page.inner_text(".modal .job:has-text('Checking your second copy')")
+    assert "Listing the files on" in page.inner_text(".modal .job:has-text('Checking Second Copy')")
     shot(page, "check-details")
     page.click(".modal .actions button")
     page.click(".sc-progress button:has-text('Stop')")
@@ -112,18 +112,18 @@ def test_listing_shows_in_the_bottom_bar_and_stop_goes_back(page, copy, monkeypa
 
 
 def test_a_waiting_task_says_what_it_waits_for(page):  # noqa: F811
-    faces = jobs.register(jobs.Job("faces", "Looking for faces", unit="photos"))
+    faces = jobs.register(jobs.Job("faces", "Finding Faces", unit="photos"))
     faces.progress(1000, 1000)
     faces.note = "Almost done: putting faces that look alike together"
     going = [True]
-    best = jobs.register(jobs.Job("bestshot", "Finding the best shot of each group", busy=lambda: going[0] and faces.label))
+    best = jobs.register(jobs.Job("bestshot", "Picking the Best Shots", busy=lambda: going[0] and faces.label))
     best.progress(1, 1000)
     t = threading.Thread(target=best.checkpoint, daemon=True)
     t.start()
     try:
         page.evaluate("() => openJobs()")
         row = page.locator(".modal .job:has-text('best shot')")
-        row.get_by_text("Waiting for: Looking for faces").wait_for()
+        row.get_by_text("Waiting for: Finding Faces").wait_for()
         assert "putting faces that look alike together" in page.inner_text(".modal .tasks")
         shot(page, "waiting-for-faces")
         going[0] = False

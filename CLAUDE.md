@@ -48,6 +48,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     an outside agent and the claude-tags exchange); the `AITagger` job (one event at a time, answer written to
     `claude-tags/ai-*.json` and imported with `claude_tags.import_batch`, resumable via `answered_event_ids`, live
     photos only), consent before the first run; `web/aitags.js` the panel
+  * `agent_prompt.py` the `files` way: one prompt to copy that says everything (the family asked for this), and how far the agent is (`status`, asked every 10 seconds by the page)
   * `ai_prompt.py` the AI tags prompt, structured-output schema, Messages API call (stdlib) and answer → tag file;
     an identical copy is `website/backend/kinshelf_web/ai_prompt.py` (a test keeps them the same)
   * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`);
@@ -92,10 +93,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     lock (every POST not in `FREE_POSTS` answers 402, apart from naming the first `FREE_NAMES` people), admin override `auto` (unlocked while `KEYS_REQUIRED` is False) / `off` / `on` (from source only); `web/licence.js` Manage › Product key, and without one the Unlock everything page; work the app starts by itself asks `unlocked_for(lib)`; `count_computer` tells the website which computers use a key (2 each, any drives; no answer never locks)
   * `onecopy.py` one copy of the app at a time and one for each library: `claim`/`let_go` (a named mutex on Windows, a lock in the temp folder elsewhere, nothing on the
     drive), taken before the app starts and in `_open_library`; a second start brings the first forward (`first_copy`)
-  * `progress.py` Manage › Progress (`web/progress.js`, "See your progress" on the Next up card): first `story`, at the start + added - cleared = now (the family asked for the original number up front; it must always add up,
+  * `progress.py` Manage › Progress (`web/progress.js`, "See your progress" on the Next up card): first `story`, at the start + added - removed = now (the family asked for the original number up front; it must always add up,
     so all four come from the same rows), then who can be found now, what was done, counted from what the catalog keeps anyway, so work from before it existed counts, and a bar for each year.
     Done and left are never one fraction or a percentage (the family asked for this). `progress_marks` keeps the start and every import, never a total of the library (it would tell that a photo was hidden); a copy handed down begins its own.
-    "That's enough" (meta `progress_enough`) finishes a step: `stepTodo` in manage.js, not `stepLeft`, is what is still offered
+    "Mark done" (meta `progress_enough`) finishes a step: `stepTodo` in manage.js, not `stepLeft`, is what is still offered
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `portable.py` the app carried on the photo drive (docs/run-from-drive.md): `home_drive` (the exe's own drive, opened
     at start by `server.open_home_drive`), Manage › App on drive (`copy_to_drive`, `_PhotoLibrary/app.json`),
@@ -264,8 +265,11 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)
   * `qr.py` QR code encoder (byte mode, versions 1–40) drawn as SVG, for the Wi-Fi import
-  * `lucky.py` Surprise me (was I'm feeling lucky; the code keeps the name `lucky`): random live photo (by theme: on this day, favorites, one event at a time; by person and decade; skips recent, low priority last) with
-    when/ages/place, the Surprise me page's options, and A day from the past; read-only apart from the page's favorite star
+  * `web/carousel.js` the random photos across the top of the search page, the place for them (the family asked for this: no Surprise me button anywhere, no Recent and no Latest photos there),
+    with the library's name over their bottom edge. `lucky.some` picks them: no screenshots, blurry or low-priority ones while there are others. Shuffle or L deals new ones; it stops moving while somebody points at it and
+    after 4 quiet minutes, so the drive can rest. A photo that goes leaves it at once (`drop`, called by `viewerGone`)
+  * `lucky.py` random photos (was Surprise me, and I'm feeling lucky; the code keeps the name `lucky`): for the carousel, and one after the other for the Slideshow opened from it: a random live photo (by theme: on this day, favorites, one event at a time; by person and decade; skips recent, low priority last) with
+    when/ages/place, the Slideshow's options, and A day from the past; read-only apart from the page's favorite star
   * `growing.py` Growing up: one person's pictures with a sure date, a row for every age (from the birth date) and then-and-now
     pairs, best shots first; read-only; `web/growing.js` the page (`openGrowing`), its row on the search home (`growingHome`)
   * `bestshot.py` a job over the duplicate sets and blurry photos: first whether there is somebody in each (docs/people-in-photos.md: `people_hint` keeps the numbers, `level_sql`
@@ -284,7 +288,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     printed date and "Clear all" needn't wait for one. "Pick all" is never offered for black and white photos, and leaves out what was used or may show a date
   * `longtasks.py` Manage › Clean up › Long tasks (`web/longtasks.js`): every task that can take long, how it stands and how long it takes before anybody starts it (the family asked
     for this), ticked and started together (`server.start_tasks`). Times come from what `jobs.Job` tells about its own speed (`task-speeds.json`, app data folder), else a range from `GUESS`; videos
-    count by length. A new task that can take long gets a line there (`BY_ITSELF` or `ASKED_FOR`, and `server._start_task`). What costs money is never ticked by "Tick all"
+    count by length. A new task that can take long gets a line there (`BY_ITSELF` or `ASKED_FOR`, and `server._start_task`), with a short title as its name ("Finding Faces", docs/wording.md; the family asked for this).
+    One that asks something first (Sort photos, Copy drive, Check copy: `_own_pages`) is on the same list with a button instead of a box. What costs money is never ticked by "Tick all"
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap
@@ -310,7 +315,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     One bar at a time (the family asked for this): while the import page shows an import, the bottom bar leaves it and every other task out. A bar that doesn't know how far it is
     glows where it stands (`breathe` in style.css, in steps); nothing slides along it. The way back at the top of a page is `backButton`
   * an empty search box shows one thing to try at a time, rolling (`searchHint` in app.js; ideas from the library itself on the search page), never a line or rows of buttons, and recent searches only
-    in the list under the box (`suggest.js`). The tabs are in the middle on the search page and slide over for the search box elsewhere (`placeTabs`; the family asked for all of this)
+    in the list under the box (`suggest.js`). The tabs are in the middle of the window on the search page, at every width, and slide over for the search box elsewhere (`placeTabs`; the family asked for all of this)
   * `web/arriving.js` "Start looking around" on the scan page once 200 photos are in, and `followScan` for everything read in a library that has photos (a folder that joins, Refresh, going on after a restart):
     in the background, with only the bar at the bottom, never the page that waits or a line at the top (the family asked for this). New photos show only when asked for ("Show 12 new ones" in that bar).
     The scan reads the folders with the latest dates in their names first (`scanner.newest_first`)
@@ -322,7 +327,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage tools `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
-    `suggest.js` search suggestions, `organize.js` Sort photos page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` Surprise me (full-screen random photo, themes, slideshow) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
+    `suggest.js` search suggestions, `organize.js` Sort photos page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` the Slideshow (full-screen random photos, themes) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
 * `.github/workflows/build.yml` tests, builds and releases for Windows and Linux; `mac.yml` does the same for Macs beside it and adds the .dmg files to the release
   when they pass, because GitHub's Macs can keep a job waiting. `tools/build_app.py` makes the Mac and Linux downloads; `tests/smoke_app.py` and
   `tests/smoke_update.py` open and update the finished download. Something new that depends on the system gets a check there.

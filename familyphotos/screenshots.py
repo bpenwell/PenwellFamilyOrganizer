@@ -227,7 +227,7 @@ class Finder:
         self.total = self.done = 0
         self.state = "starting"
         self.judged = threading.Event()  # names, folders and sizes are done: the count means something
-        self.ctl = jobs.Job("screenshots", "Looking for screenshots", stop=self.stop, busy=busy)
+        self.ctl = jobs.Job("screenshots", "Finding Screenshots", stop=self.stop, busy=busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "Finder":

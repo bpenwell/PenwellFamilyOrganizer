@@ -106,7 +106,7 @@ class Measurer:
         self.stop = threading.Event()
         self.total, self.done = len(self.ids), 0
         self.state = "working"
-        self.ctl = jobs.Job("tones", "Checking the colors of your photos" if everything else "Checking the colors of thumbnails", stop=self.stop)
+        self.ctl = jobs.Job("tones", "Checking Photo Colors" if everything else "Checking Thumbnail Colors", stop=self.stop)
         self.ctl.progress(0, self.total)
         self.thread = threading.Thread(target=self._run, daemon=True)
 

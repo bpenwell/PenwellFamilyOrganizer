@@ -17,7 +17,7 @@ BLURS = """() => [...document.querySelectorAll('*')].filter((e) => getComputedSt
 def test_the_bar_and_activity_are_cheap_to_draw(page):  # noqa: F811
     settle(page)   # the page's own look at the jobs is answered first: "nothing is running" would take the made-up job off the bar
     page.evaluate("""async () => { await watchJobs(); clearTimeout(jobsTimer); watchJobs = async () => {};
-      WORK.job = { key: 'delete', label: 'Deleting photos', done: 0, total: 0, note: 'Checking', state: 'working', count: 1 };
+      WORK.job = { key: 'delete', label: 'Deleting Photos', done: 0, total: 0, note: 'Checking', state: 'working', count: 1 };
       renderWorkbar(); openJobs(); }""")
     page.wait_for_selector(".modal .meters")
     moving = page.evaluate(MOVING)
@@ -62,9 +62,9 @@ def test_nothing_shown_beside_a_long_job_moves_at_every_frame():
 
 THREE = """(n) => { clearTimeout(jobsTimer); watchJobs = async () => {};
   WORK.jobs = [{ key: 'phone_wifi', phone: true, label: 'Importing from iPhone', note: '1,531 so far', done: 0, total: 0, state: 'working' },
-    { key: 'faces', label: 'Looking for faces', done: 30, total: 100, state: 'working', eta_seconds: 600 },
-    { key: 'tiles', label: 'Making photo thumbnails', done: 50, total: 100, state: 'paused' },
-    { key: 'looks', label: 'Comparing photos', done: 0, total: 9, state: 'waiting', waiting_for: 'Looking for faces' }].slice(0, n); renderWorkbar(); }"""
+    { key: 'faces', label: 'Finding Faces', done: 30, total: 100, state: 'working', eta_seconds: 600 },
+    { key: 'tiles', label: 'Making Photo Thumbnails', done: 50, total: 100, state: 'paused' },
+    { key: 'looks', label: 'Finding Duplicates', done: 0, total: 9, state: 'waiting', waiting_for: 'Finding Faces' }].slice(0, n); renderWorkbar(); }"""
 SEGS = """() => [...document.querySelectorAll('#workbar .wb-seg')].map((s) => [s.querySelector('.wb-text').textContent, s.querySelector('.wb-num').textContent,
   s.classList.contains('moving'), Math.round(100 * s.querySelector('i').offsetWidth / s.querySelector('.wb-track').offsetWidth)])"""
 
@@ -72,8 +72,8 @@ SEGS = """() => [...document.querySelectorAll('#workbar .wb-seg')].map((s) => [s
 def test_tasks_side_by_side_share_the_bar(page):  # noqa: F811
     settle(page)
     page.evaluate(THREE, 4)
-    assert page.evaluate(SEGS) == [["Importing from iPhone · 1,531 so far", "", True, 100], ["Looking for faces", "30%", False, 30],
-                                   ["Paused: Making photo thumbnails", "", False, 50]]
+    assert page.evaluate(SEGS) == [["Importing from iPhone · 1,531 so far", "", True, 100], ["Finding Faces", "30%", False, 30],
+                                   ["Paused: Making Photo Thumbnails", "", False, 50]]
     assert page.inner_text("#workbar .wb-more") == "1 more"
     # a page that loads meanwhile moves nothing
     where = "[...document.querySelectorAll('#workbar .wb-seg')].map((s) => s.getBoundingClientRect().left)"

@@ -879,8 +879,8 @@ def delete_entry(lib: Library, entry: str) -> None:
 
 
 # --------------------------------------------------------------------------- background job
-ACTIONS = {"hide": ("Hiding photos", "Hid"), "unhide": ("Putting hidden photos back", "Put back"),
-           "delete": ("Deleting hidden photos", "Deleted")}
+ACTIONS = {"hide": ("Hiding Photos", "Hid"), "unhide": ("Putting Hidden Photos Back", "Put back"),
+           "delete": ("Deleting Hidden Photos", "Deleted")}
 
 
 class _Batch:

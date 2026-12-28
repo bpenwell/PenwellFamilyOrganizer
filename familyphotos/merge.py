@@ -1297,7 +1297,7 @@ class Merger:
             self.who = decide(self.lib, look.plan, {**{e["name"]: e["answer"] for e in look.plan if e.get("answer")}, **(answers or {})}, look.source.label)
             self.lib.close()  # this thread's connection
         self.stop = threading.Event()
-        self.ctl = jobs.Job("merge", "Taking the names and tags back out" if undo_run else f"Bringing in names and tags from {look.source.label}", stop=self.stop,
+        self.ctl = jobs.Job("merge", "Undoing Names and Tags" if undo_run else f"Adding Names and Tags from {look.source.label}", stop=self.stop,
                             unit="changes" if undo_run else "photos")
         self.result: dict = {}
         self.error, self.error_id = "", None

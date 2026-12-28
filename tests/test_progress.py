@@ -1,4 +1,4 @@
-"""Manage › Progress (progress.py, progress.js): what was done so far, how it began, and "That's enough"."""
+"""Manage › Progress (progress.py, progress.js): what was done so far, how it began, and "Mark done"."""
 import sqlite3
 
 import pytest
@@ -294,13 +294,13 @@ def test_the_page(page):
     lib.conn().commit()
     page.reload()
     page.click(".next-sofar")
-    page.wait_for_selector(".prog-people h3:text-is('6 photos of Theo')")
+    page.wait_for_selector(".prog-people h3:text-is('Theo · 6 photos')")
     assert "tool=progress" in page.url and page.locator(".prog-prints img").count() == 6
-    assert page.inner_text(".prog-done dl > div:has-text('people named') dd") == "2"
+    assert page.inner_text(".prog-done dl > div:has-text('People Named') dd") == "2"
     now = progress.story(lib)["now"]
-    assert f"{now}" in page.inner_text(".prog-now") and "the same as at the start" in page.inner_text(".prog-story")
+    assert f"{now}" in page.inner_text(".prog-now") and "No change since" in page.inner_text(".prog-story")
     page.click(".prog-faces button:has-text('Sam')")
-    page.wait_for_selector(".prog-people h3:text-is('3 photos of Sam')")
+    page.wait_for_selector(".prog-people h3:text-is('Sam · 3 photos')")
     page.locator(".prog-prints button").first.click()
     page.wait_for_selector(".viewer")
     page.keyboard.press("Escape")
@@ -323,7 +323,7 @@ def test_the_start_stands_on_top_and_a_year_opens_its_photos(page):
     page.goto(page.url0 + "#/manage?tool=progress")
     page.wait_for_selector(".prog-start")
     assert str(whole) in page.inner_text(".prog-start") and str(whole + 1) in page.inner_text(".prog-now")
-    assert "+2" in page.inner_text(".prog-thread") and "1" in page.inner_text(".prog-thread li:last-child")
+    assert "+2 Added" in page.inner_text(".prog-thread").replace("\n", " ") and "Removed" in page.inner_text(".prog-thread li:last-child")
     y, n = progress.years(lib)[-1]
     page.click(f".prog-year[data-tip^='{y}:']")
     page.wait_for_url(f"**year={y}**")
@@ -337,7 +337,7 @@ def test_enough_takes_a_step_off_the_list_for_good(page):
     lib.conn().commit()
     page.goto(page.url0 + "#/manage?tool=progress")
     page.click(".prog-left li[data-step=events] .prog-enough")
-    page.wait_for_selector(".prog-left li.done[data-step=events] .prog-enough:text-is('Open again')")
+    page.wait_for_selector(".prog-left li.done[data-step=events] .prog-enough:text-is('Reopen')")
     assert progress.enough(lib) == {"events": 1}
     lib.conn().execute("UPDATE events SET status='review', name='Lake' WHERE id=(SELECT MAX(id) FROM events)")
     lib.conn().commit()
@@ -346,7 +346,7 @@ def test_enough_takes_a_step_off_the_list_for_good(page):
     page.wait_for_selector(".next-up:not(.counting)")
     assert "Events" not in page.inner_text(".next-up")
     open_checklist(page)
-    page.wait_for_selector(".step.done[data-step=events]:has-text('Finished · 1 new since')")
+    page.wait_for_selector(".step.done[data-step=events]:has-text('Done · 1 new')")
     page.click(".box-page > .back")
     page.click(".next-sofar")
     page.click(".prog-left li[data-step=events] .prog-enough")

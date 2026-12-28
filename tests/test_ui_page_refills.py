@@ -141,7 +141,7 @@ def test_archiving_from_an_open_photo_goes_on_to_the_next_one(held, monkeypatch)
     page.locator(".cell").nth(20).click()
     page.wait_for_function(f"document.querySelector('.viewer') && S.items[viewerIdx].id === {ids[23]}")
     page.keyboard.press("Escape")
-    page.wait_for_selector("#workbar:has-text('Archiving photos')")
+    page.wait_for_selector("#workbar:has-text('Archiving Photos')")
     go.set()
     page.wait_for_selector("#toast:has-text('Archived 3 files')")
     assert not page.errors

@@ -1243,7 +1243,7 @@ GROUPING = "Almost done: putting faces that look alike together"
 
 class _FaceCtl(jobs.Job):
     def __init__(self, db_path: str, stop):
-        super().__init__("faces", "Looking for faces", stop=stop, unit="photos")
+        super().__init__("faces", "Finding Faces", stop=stop, unit="photos")
         self.db_path = db_path
 
     def pause(self) -> None:

@@ -10,7 +10,7 @@ What the photos of a folder in the library are for (Family, Property, Work, anyt
 A folder counts as what it, or the closest folder around it, was said to be. A private folder stays private when the
 folder around it changes: only a change of its own opens it. The files themselves are never touched.
 
-Because work and private photos aren't in the library at all, nothing that reads the library (search, AI tags, Surprise me,
+Because work and private photos aren't in the library at all, nothing that reads the library (search, AI tags, random photos,
 sharing, copies) has to remember to leave them out.
 
 What changes files does check (`outside`): a photo can still be listed for a moment after its folder was unticked, and the page may

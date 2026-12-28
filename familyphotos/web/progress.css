@@ -8,6 +8,7 @@
 .prog-story { display: grid; grid-template-columns: auto minmax(180px, 1fr) auto; gap: 14px 30px; align-items: center; padding-top: 4px; }
 .prog-story.one { grid-template-columns: auto; }
 .prog-end > span { display: flex; align-items: center; gap: 6px; color: var(--soft); font-size: 15px; }
+.prog-end > span:first-child { color: var(--ink); font-weight: 600; }
 .prog-end > b { display: block; font: 700 clamp(38px, 5vw, 66px)/1.08 var(--serif); color: var(--accent-deep); font-variant-numeric: tabular-nums; }
 .prog-thread { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 34px; min-height: 26px; margin: 0; padding: 0 14px 12px; list-style: none;
   border-bottom: 2px solid var(--line-strong); font-size: 16px; }

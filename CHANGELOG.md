@@ -2,6 +2,37 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.88.0 — 2026-12-28
+
+You can now look through random photos right on the search page, with the name of your drive under them.
+
+- They change every few seconds. Press Shuffle for others, click one to open it, or press Slideshow to see them full screen.
+- The Surprise me buttons and the Latest photos row are gone.
+- Photos, Videos, Documents and Manage are now in the middle of the page in small windows too.
+
+## 2.87.0 — 2026-12-28
+
+You can now have your own AI agent tag your photos by copying one prompt and pasting it in.
+
+- Open Manage, People and tags, AI tags, and pick "Your own AI agent".
+- The tags come in by themselves, and the page shows how far your agent is.
+- Your agent sends small previews, with details such as names and birth dates, to the company that makes it.
+
+## 2.86.0 — 2026-12-28
+
+You can now include birthdays, nicknames and family links when you share people, and sharing keeps more of what's private to you.
+
+- Share people leaves out photos in Work, Property and other non-family folders. Names a relative sent you aren't ticked.
+- A copy of your drive no longer mentions photos you deleted, made private or left in the archive.
+- Names and tags brings only the places of photos both drives have.
+
+Fixed: AI tags could finish without saying how many tags were added, until you opened the page again.
+
+Sharing the names you gave is easier to find: Share people is now also under Manage › Share and back up.
+
+- Opening a file somebody sent says what will be added, and tells you before you start if you need a product key.
+- With many people, type part of a name to find who you want to share.
+
 ## 2.85.0 — 2026-12-28
 
 You can now email shared people from Gmail, Outlook.com or Yahoo Mail, with the message already written.

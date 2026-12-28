@@ -33,11 +33,20 @@ def import_pending(lib: Library) -> dict:
         name = os.path.basename(path)
         if name in done:
             continue
+        stamp = _stamp(path)
         data = paths.read_json(path)
         if not isinstance(data, dict):
             results["errors"].append(f"{name}: not valid JSON")
+            _BAD[path] = (stamp, "it isn't valid JSON, or it isn't an object")
             continue
-        r = import_batch(lib, data)
+        try:
+            r = import_batch(lib, data)
+        except (TypeError, ValueError, AttributeError, KeyError) as e:  # an agent's slip (a word where a number goes): the other files still come in
+            c.rollback()
+            results["errors"].append(f"{name}: {e}")
+            _BAD[path] = (stamp, f"it doesn't follow the format ({type(e).__name__}: {e})")
+            continue
+        _BAD.pop(path, None)
         c.execute(
             "INSERT OR REPLACE INTO imports(filename, imported_at, summary) VALUES (?,?,?)",
             (name, now(), json.dumps(r)),
@@ -47,6 +56,24 @@ def import_pending(lib: Library) -> dict:
         for k in ("applied", "review", "events", "dates", "skipped"):
             results[k] += r[k]
     return results
+
+
+_BAD: dict[str, tuple] = {}  # tag files that couldn't be read: path -> (what the file was like then, why)
+
+
+def _stamp(path: str):
+    try:
+        st = os.stat(path)
+        return st.st_mtime_ns, st.st_size
+    except OSError:
+        return None
+
+
+def unreadable(lib: Library) -> dict[str, str]:
+    """Tag files the last import couldn't read, by name, until they are changed or gone."""
+    folder = os.path.join(lib.lib_dir, "claude-tags")
+    return {os.path.basename(p): why for p, (stamp, why) in list(_BAD.items())
+            if os.path.dirname(p) == folder and stamp and _stamp(p) == stamp}
 
 
 def _status_for(conf: float) -> str:
@@ -202,16 +229,23 @@ def _slim(d: dict) -> dict:
     return {k: v for k, v in d.items() if v not in (None, [], "")}
 
 
+_ANSWERS: dict[str, tuple] = {}  # tag file -> (what it was like then, the events it answers): asked every few seconds by the page
+
+
 def answered_event_ids(lib: Library) -> set[int]:
     """Events named in any claude-tags file, imported or not: the job already did them."""
     done: set[int] = set()
     for path in glob.glob(os.path.join(lib.lib_dir, "claude-tags", "*.json")):
-        data = paths.read_json(path)
-        if not isinstance(data, dict):
-            continue
-        for ev in data.get("events") or []:
-            if isinstance(ev, dict) and isinstance(ev.get("event_id"), int) and ev.get("complete") is not False:
-                done.add(ev["event_id"])
+        stamp = _stamp(path)
+        known = _ANSWERS.get(path)
+        if not known or not stamp or known[0] != stamp:
+            data = paths.read_json(path)
+            evs = data.get("events") if isinstance(data, dict) else None
+            known = (stamp, frozenset(
+                ev["event_id"] for ev in (evs if isinstance(evs, list) else [])
+                if isinstance(ev, dict) and isinstance(ev.get("event_id"), int) and ev.get("complete") is not False))
+            _ANSWERS[path] = known
+        done |= known[1]
     return done
 
 
@@ -235,7 +269,7 @@ def write_work_list(lib: Library, max_events: int | None = None) -> str:
         "written_by": "app",
         "library_id": lib.info.get("id"),
         "event_count": len(events),
-        "instructions": "See docs/claude-tags-format.md in the app repo. Write results to claude-tags/<date>-<batch>.json.",
+        "instructions": "Copy the prompt under Manage › People and tags › AI tags › Your own AI agent: it says what to do. Answers go in claude-tags/, always in a new file.",
         "known_places_file": "known-places.json",
         "people": people,
         "events": [],
