@@ -10,6 +10,12 @@ Similar photos now go by the date, place, people and tags too, not only by how a
 - Point at a similar photo to see what the two have in common.
 - "Move these to a folder" only ticks photos that clearly belong together.
 
+You can now label a folder and carry on right away. If its photos weren't in your library yet, they are added in the background.
+
+- The bar at the bottom shows how far it is. The line at the top of the page is gone.
+- Fixed: Stop could hang at "Reading 0 of" when you added a big folder.
+- A label never opens a folder that is private or left out. To add one, press its label, then "Add its photos to your library".
+
 ## 2.79.0 — 2026-12-28
 
 You can now see every long task in one list, with how long it takes before you start it.

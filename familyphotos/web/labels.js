@@ -18,7 +18,7 @@ async function goThrough(parent, done) {
     const how = await askHold(parent, r.folders.length);
     if (!how || (how === 'out' && !await guard(() => api('/api/folder-labels', { path: parent.path, hold_back: true })))) return;
   }
-  const list = r.folders, answers = new Map();
+  const list = r.folders, answers = new Map(), joined = new Set();  // `joined`: weren't in the library yet, so their photos have to be read
   let at = 0, shown = 0;
   const bg = h('div', { class: 'lab-check', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Check the folders in ${parent.name}`, tabindex: '-1' });
   const looks = new Map();  // the next folder is looked at while this one is on screen
@@ -26,9 +26,9 @@ async function goThrough(parent, done) {
   const finish = async () => {
     document.removeEventListener('keydown', keys, true);
     bg.remove();
-    const yes = [...answers].filter(([, a]) => a === 'family').map(([p]) => p);
+    const yes = [...answers].filter(([p, a]) => a === 'family' && joined.has(p)).map(([p]) => p);
     refreshLib();
-    if (yes.length) { const s = await guard(() => api('/api/folder-labels', { scan: yes })); if (s && s.scan.length) { showScan(S.drive, S.lib.name); return; } }
+    if (yes.length) { const s = await guard(() => api('/api/folder-labels', { scan: yes })); if (s && s.scan.length) { toast(`${plural(s.scan.length, 'folder')} ${s.scan.length === 1 ? 'is' : 'are'} being added in the background.`); window.followScan(); } }
     done();
   };
   let saving = false;
@@ -40,6 +40,7 @@ async function goThrough(parent, done) {
       saving = false;
       if (!ok) return;
       answers.set(list[at], label);
+      if (ok.scan) joined.add(list[at]);
     }
     at += 1;
     draw();

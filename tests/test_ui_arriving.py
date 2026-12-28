@@ -70,7 +70,8 @@ def test_start_looking_around_and_the_note(page):  # noqa: F811
         page.screenshot(path=f"{shots}/scan.png")
     page.click(".scan-around button")
     page.wait_for_selector("#grid .cell")
-    page.wait_for_selector("#arriving:has-text('400 of 5,000 read')")
+    page.wait_for_function("() => stillArriving()")
+    assert page.locator("#arriving").count() == 0  # nothing at the top: the bar at the bottom has it
     if shots:
         for scheme, width in (("light", 1280), ("dark", 1280), ("light", 390)):
             page.emulate_media(color_scheme=scheme)
@@ -78,25 +79,26 @@ def test_start_looking_around_and_the_note(page):  # noqa: F811
             page.wait_for_timeout(250)
             page.screenshot(path=f"{shots}/around-{scheme}-{width}.png")
         page.set_viewport_size({"width": 1280, "height": 800})
-    assert page.locator("#arriving button.link").count() == 0  # what is shown is all there is so far
+    assert not page.is_visible(".wb-new")  # what is shown is all there is so far
     state.update(done=520, new=520)
-    page.click("#arriving button:has-text('Show 120 new ones')")
-    page.wait_for_function("!document.querySelector('#arriving button.link')")
+    page.click(".wb-new:has-text('Show 120 new ones')")
+    page.wait_for_selector(".wb-new", state="hidden")
     # a search that finds nothing says that more is coming
     page.fill("header.top input[type=search]", "zzqqx")
     page.wait_for_selector(".empty:has-text('still reading your drive')")
     page.fill("header.top input[type=search]", "")
     page.wait_for_selector(".empty", state="detached")
     page.reload()  # opened again during the scan: back to the photos, not to the progress page
-    page.wait_for_selector("#arriving:has-text('520 of 5,000 read')")
+    page.wait_for_function("() => typeof stillArriving === 'function' && stillArriving()")
+    page.wait_for_selector("header.top")
     state.update(state="done", done=5000, new=5000, message="All done: 5,000 files added.")
-    page.wait_for_selector("#arriving:has-text('All your photos are in now')")
+    page.wait_for_selector(".wb-new:has-text('Show them')")
     assert "5,000 files added" in page.inner_text("#toast")
-    page.click("#arriving button:has-text('Show them')")
-    assert not page.is_visible("#arriving")
+    page.click(".wb-new:has-text('Show them')")
+    page.wait_for_selector(".wb-new", state="hidden")
     page.reload()
     page.wait_for_selector("header.top")
-    assert not page.is_visible("#arriving") and not page.errors
+    assert not page.is_visible(".wb-new") and not page.errors
 
 
 def test_new_photos_on_top_never_repeat_or_stop_the_pages(page):  # noqa: F811
