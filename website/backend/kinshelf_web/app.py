@@ -37,8 +37,7 @@ Routes (all JSON):
   GET  /api/licences/public-key         the public key the app checks licence keys with
   GET  /api/licences/revoked            ids of keys that were taken back
   POST /api/licences/check              {key} -> {valid, revoked, claims}
-  POST /api/tag                         {context, images} -> {tags}: Hand-Down Drive cloud tagging for one event
-                                        (Authorization: Bearer <product key>; see docs/ai-tags.md)
+  POST /api/tag, /api/tag/left, GET /api/tag/check     Hand-Down Drive cloud, AI tags with a product key: see cloud_tags.py
   GET  /api/dev/outbox                  local testing only: the mock mailbox
   GET  /api/waitlist                    the waitlists open now ("windows", the launch list, only until sales open)
   POST /api/waitlist                    {platform, email, consent: true, wants: [plan / drive ids]} join a waitlist
@@ -53,8 +52,9 @@ import time
 import traceback
 import urllib.parse
 
-from . import ai_prompt, auth, emails, licence, numbers, waitlist
+from . import auth, emails, licence, numbers, waitlist
 from .analytics import make_analytics
+from .cloud_tags import CloudTags
 from .config import apply_deal
 from .mailer import make_mailer
 from .payments import PaymentError, make_payments, new_order_id, verify_stripe_signature
@@ -75,9 +75,9 @@ GRANT_TIME = 90           # seconds: a claimed order with no key after this was 
 
 
 class ApiError(Exception):
-    def __init__(self, status, message):
+    def __init__(self, status, message, **more):
         super().__init__(message)
-        self.status, self.message = status, message
+        self.status, self.message, self.more = status, message, more   # more: numbers the app can use, beside the words
 
 
 class Request:
@@ -138,7 +138,6 @@ class App:
             ("POST", "/api/licences/check"): self.licence_check,
             ("POST", "/api/licences/use"): self.licence_use,
             ("POST", "/api/computers/remove"): self.remove_computer,
-            ("POST", "/api/tag"): self.ai_tag,
             ("GET", "/api/dev/outbox"): self.dev_outbox,
             ("GET", "/api/waitlist"): self.waitlist_platforms,
             ("POST", "/api/waitlist"): self.join_waitlist,
@@ -149,6 +148,8 @@ class App:
         self.numbers = numbers.Numbers(self)
         self.upgrades = Upgrades(self)
         self.routes.update(self.numbers.routes())
+        self.cloud = CloudTags(self)
+        self.routes.update(self.cloud.routes())
 
     # ---- plumbing ----
     def handle(self, req):
@@ -163,7 +164,7 @@ class App:
         try:
             return self._json(200, fn(req))
         except ApiError as e:
-            return self._json(e.status, {"error": e.message})
+            return self._json(e.status, {"error": e.message, **e.more})
         except ValueError as e:
             return self._json(400, {"error": str(e)})
         except Exception:   # still JSON, so the page can say something; a 500 also makes Stripe send its event again
@@ -1062,46 +1063,6 @@ class App:
         if not claims:
             return {"valid": False}
         return {"valid": True, "revoked": claims.get("id") in set(self.store.revoked()), "claims": claims}
-
-    def ai_tag(self, req):
-        """Cloud tagging: the app sends one event's small previews and context, authorized by its product key; the
-        answer is a tag file the app imports like any other (ai_prompt.py is shared word for word with the app).
-        Without an Anthropic key the answers are made up (local testing only)."""
-        h = req.headers.get("authorization", "")
-        key = h[7:].strip() if h.lower().startswith("bearer ") else ""
-        claims = licence.read_key(self.public_key, key) if key and self.public_key else None
-        if not claims:
-            raise ApiError(401, "Hand-Down Drive cloud needs a product key.")
-        if claims.get("id") in set(self.store.revoked()):
-            raise ApiError(403, "This product key was taken back, so Hand-Down Drive cloud is off for it.")
-        tier = next((t for t in self.s.tiers["tiers"] if t["id"] == claims.get("tier")), None)
-        if not tier or tier.get("cloud_tags") is False:
-            raise ApiError(403, "Hand-Down Drive cloud isn't part of this plan.")
-        fake = not self.s.anthropic_api_key
-        if fake and not self.s.dev:
-            raise ApiError(503, "Hand-Down Drive cloud isn't ready yet. Pick another way in the app for now.")
-        body = req.json()
-        ctx, images = body.get("context"), body.get("images")
-        ai_prompt.check_context(ctx, images)
-        used = self.store.add_ai_usage(claims["id"], time.strftime("%Y-%m", time.gmtime()))
-        if used > self.s.ai_monthly_requests:
-            raise ApiError(402, "This key has used this month's AI tags from Hand-Down Drive cloud. They carry on next month, "
-                                "or pick another way in the app.")
-        if fake:
-            answer = ai_prompt.fake_answer(ctx, images)
-        else:
-            try:
-                resp = ai_prompt.post_messages(self.s.anthropic_api_key, ai_prompt.build_request(
-                    ctx, images, model=self.s.ai_model, effort=self.s.ai_effort), timeout=55)
-            except ai_prompt.AIError as e:
-                print(f"cloud tagging: Anthropic {e.status}: {e}", flush=True)   # CloudWatch; never the family's data
-                raise ApiError(503, "Hand-Down Drive cloud is busy right now. The app tries again in a little while.")
-            try:
-                answer = ai_prompt.read_reply(resp)
-            except ai_prompt.AIError as e:
-                raise ApiError(422, str(e))
-        return {"tags": ai_prompt.to_tag_file(answer, ctx, written_by="ai-cloud"),
-                "used": used, "limit": self.s.ai_monthly_requests}
 
     def dev_outbox(self, req):
         if not self.s.dev or not hasattr(self.mail, "recent"):

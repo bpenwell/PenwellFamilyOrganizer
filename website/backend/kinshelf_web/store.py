@@ -5,7 +5,10 @@ One DynamoDB table, keys pk/sk:
   ORDER#<id>    / ORDER     a checkout: pending, then fulfilled once (the webhook can arrive twice)
   ORDER#gift_<code> / ORDER a gift card's code: which order it is for, and who opened it (`to`)
   LICENCES      / REVOKED   ids of licence keys the family took back (a string set)
-  AIUSE#<id>    / <YYYY-MM> cloud tagging requests one licence key made that month (a number)
+  AIUSE#<email> / TOTAL     cloud tagging (cloud_tags.py): what the plan this person bought has used: `photos`, `micros` (millionths of
+                            a dollar) and `extra`, photos the owner added by hand
+  AIUSE#<id>    / MIN#...   requests one licence key made in that minute: gone within days (`expires`)
+  AICLOUD       / <day>, <YYYY-MM>, SWITCH, CHECK   the whole service: what it used, `off`, and the last self check
   SHARES#<email> / SHARES   who in the family told this person that they shared people (never what): gone once answered, or after
                             30 days (`expires`, which DynamoDB deletes by itself)
   STATS         / <day>     how many visits, price list views... that day (numbers.py): totals only, nobody's details
@@ -53,7 +56,12 @@ class Store:
     def revoked(self): raise NotImplementedError                 # sorted list of licence ids
     def join_waitlist(self, entry): raise NotImplementedError    # {platform, email, wants, ...}: False if already on it (new wants are added)
     def waitlist(self, platform=None): raise NotImplementedError  # entries, oldest first
-    def add_ai_usage(self, licence_id, month, n=1): raise NotImplementedError  # -> that month's new total
+    # numbers that only ever get added to (cloud_tags.py)
+    def counters(self, name, sk): raise NotImplementedError      # {} when there are none
+    def put_counters(self, name, sk, row): raise NotImplementedError
+    def count(self, name, sk, expires=None, **add): raise NotImplementedError   # adds each one -> all of them
+    def reserve(self, name, sk, what, n, limit, also, below): raise NotImplementedError
+    # ^ adds n to `what` if that stays within limit and `also` is still below its own -> the new `what`, or None
     # the owner's numbers page (numbers.py)
     def get_seats(self, licence_id): raise NotImplementedError   # {v, computers: [{id, since, seen}], swaps: [times]}
     def put_seats(self, licence_id, row): raise NotImplementedError   # row['v'] is the version it was read at; False if it changed since
@@ -74,7 +82,7 @@ class MemoryStore(Store):
         self._lock = threading.RLock()
         self.users, self.orders, self._revoked = {}, {}, set()
         self._waitlist = {}   # "platform email" -> entry
-        self.ai_usage = {}    # "licence id month" -> requests
+        self._counters = {}   # "name sk" -> numbers
         self.seats = {}       # licence id -> the computers it is used on
         self.shares = {}      # email -> what relatives told them they shared
         self._stats, self._notes, self._once = {}, {}, {}
@@ -82,12 +90,31 @@ class MemoryStore(Store):
     def _saved(self):
         pass
 
-    def add_ai_usage(self, licence_id, month, n=1):
+    def counters(self, name, sk):
         with self._lock:
-            k = f"{licence_id} {month}"
-            self.ai_usage[k] = self.ai_usage.get(k, 0) + n
+            return dict(self._counters.get(f"{name} {sk}", {}))
+
+    def put_counters(self, name, sk, row):
+        with self._lock:
+            self._counters[f"{name} {sk}"] = dict(row)
             self._saved()
-            return self.ai_usage[k]
+
+    def count(self, name, sk, expires=None, **add):
+        with self._lock:
+            row = self._counters.setdefault(f"{name} {sk}", {})
+            for k, n in add.items():
+                row[k] = row.get(k, 0) + n
+            self._saved()
+            return dict(row)
+
+    def reserve(self, name, sk, what, n, limit, also, below):
+        with self._lock:
+            row = self._counters.setdefault(f"{name} {sk}", {})
+            if row.get(what, 0) + n > limit or row.get(also, 0) >= below:
+                return None
+            row[what] = row.get(what, 0) + n
+            self._saved()
+            return row[what]
 
     def get_seats(self, licence_id):
         with self._lock:
@@ -255,7 +282,7 @@ class FileStore(MemoryStore):
             self.users, self.orders = data.get("users", {}), data.get("orders", {})
             self._revoked = set(data.get("revoked", []))
             self._waitlist = {f"{e['platform']} {e['email']}": e for e in data.get("waitlist", [])}
-            self.ai_usage = data.get("ai_usage", {})
+            self._counters = data.get("counters", {})
             self.seats = data.get("seats", {})
             self.shares = data.get("shares", {})
             self._stats, self._notes, self._once = (data.get(k, {}) for k in ("stats", "notes", "once"))
@@ -266,7 +293,7 @@ class FileStore(MemoryStore):
         tmp.write_text(json.dumps({"users": self.users, "orders": self.orders,
                                    "revoked": sorted(self._revoked),
                                    "waitlist": list(self._waitlist.values()),
-                                   "ai_usage": self.ai_usage, "seats": self.seats, "shares": self.shares, "stats": self._stats,
+                                   "counters": self._counters, "seats": self.seats, "shares": self.shares, "stats": self._stats,
                                    "notes": self._notes, "once": self._once}, indent=1), "utf-8")
         os.replace(tmp, self.path)
 
@@ -358,10 +385,36 @@ class DynamoStore(Store):
         item = self.table.get_item(Key={"pk": "LICENCES", "sk": "REVOKED"}, ConsistentRead=True).get("Item") or {}
         return sorted(item.get("ids", set()))
 
-    def add_ai_usage(self, licence_id, month, n=1):
-        r = self.table.update_item(Key={"pk": f"AIUSE#{licence_id}", "sk": month}, UpdateExpression="ADD n :n",
-                                   ExpressionAttributeValues={":n": n}, ReturnValues="UPDATED_NEW")
-        return int(r["Attributes"]["n"])
+    def counters(self, name, sk):
+        return self._plain(self.table.get_item(Key={"pk": name, "sk": sk}, ConsistentRead=True).get("Item")) or {}
+
+    def put_counters(self, name, sk, row):
+        self.table.put_item(Item={"pk": name, "sk": sk, **row})
+
+    def count(self, name, sk, expires=None, **add):
+        names, values = {f"#{k}": k for k in add}, {f":{k}": n for k, n in add.items()}
+        expr = "ADD " + ", ".join(f"#{k} :{k}" for k in add)
+        if expires:
+            expr, names["#expires"], values[":expires"] = "SET #expires = :expires " + expr, "expires", expires
+        r = self.table.update_item(Key={"pk": name, "sk": sk}, UpdateExpression=expr, ExpressionAttributeNames=names,
+                                   ExpressionAttributeValues=values, ReturnValues="ALL_NEW")
+        return self._plain(r["Attributes"])
+
+    def reserve(self, name, sk, what, n, limit, also, below):
+        from botocore.exceptions import ClientError
+        if n > limit:
+            return None
+        try:   # checked and added in one step: two keys of a family can ask at the same moment
+            r = self.table.update_item(
+                Key={"pk": name, "sk": sk}, UpdateExpression="ADD #w :n",
+                ConditionExpression="(attribute_not_exists(#w) OR #w <= :room) AND (attribute_not_exists(#a) OR #a < :below)",
+                ExpressionAttributeNames={"#w": what, "#a": also},
+                ExpressionAttributeValues={":n": n, ":room": limit - n, ":below": below}, ReturnValues="UPDATED_NEW")
+            return int(r["Attributes"][what])
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return None
+            raise
 
     def get_seats(self, licence_id):
         item = self.table.get_item(Key={"pk": f"SEATS#{licence_id}", "sk": "SEATS"}, ConsistentRead=True).get("Item")

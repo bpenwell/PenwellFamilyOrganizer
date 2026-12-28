@@ -69,10 +69,13 @@ class Settings:
     support_email: str = ""          # where a reply to any of our emails goes (the sending address has no mailbox)
     orders_email: str = ""           # who sets up and ships drives: gets an email per paid drive order
     numbers_email: str = ""          # the one address that can ask for a link to the numbers page; empty = nobody
-    anthropic_api_key: str = ""      # Hand-Down Drive cloud tagging (POST /api/tag); empty = fake answers locally
-    ai_model: str = "claude-opus-5-5"
+    ai_project: str = ""             # Hand-Down Drive cloud (cloud_tags.py): the Bedrock project that keeps nothing; empty = off,
+    #                                  or made-up answers locally. How many photos a plan has is `ai_photos` in tiers.json
+    ai_model: str = "us.anthropic.claude-haiku-5-5"   # Bedrock's name for Claude Haiku, kept in the US
     ai_effort: str = "low"
-    ai_monthly_requests: int = 3000  # per product key per month (a request is one event or 12 more photos of one)
+    ai_micros_a_photo: int = 250     # the most a plan may cost, in millionths of a dollar a photo: $5 for 20,000 photos
+    ai_daily_usd: float = 5          # and the whole service, a day and a month
+    ai_monthly_usd: float = 25
     tiers: dict = field(default_factory=load_tiers)
 
     @property
@@ -99,12 +102,12 @@ class Settings:
 
 def _ssm_secrets(prefix):
     """SecureString parameters <prefix>/session-key, licence-signing-key, stripe-secret-key,
-    stripe-webhook-secret, anthropic-api-key (cloud tagging, optional), the plain support-email and orders-email
+    stripe-webhook-secret, the plain support-email and orders-email
     (kept here because this repo is public), and <prefix>/site-url, which the CDK stack writes once CloudFront
     has an address. SSM answers at most 10 names a call."""
     import boto3
     names = [f"{prefix}/{n}" for n in ("session-key", "licence-signing-key", "stripe-secret-key",
-                                       "stripe-webhook-secret", "anthropic-api-key", "site-url", "support-email",
+                                       "stripe-webhook-secret", "site-url", "support-email",
                                        "orders-email")]
     resp = boto3.client("ssm").get_parameters(Names=names, WithDecryption=True)
     return {p["Name"].rsplit("/", 1)[1]: p["Value"] for p in resp.get("Parameters", [])}
@@ -139,10 +142,11 @@ def from_env(env=None):
         support_email=env.get("KINSHELF_SUPPORT_EMAIL") or env.get("KINSHELF_REPLY_TO", ""),
         orders_email=env.get("KINSHELF_ORDERS_EMAIL", ""),
         numbers_email=env.get("KINSHELF_NUMBERS_EMAIL", ""),
-        anthropic_api_key=env.get("ANTHROPIC_API_KEY", ""),
-        ai_model=env.get("KINSHELF_AI_MODEL") or "claude-opus-5-5",
-        ai_effort=env.get("KINSHELF_AI_EFFORT") or "low",
-        ai_monthly_requests=int(env.get("KINSHELF_AI_MONTHLY_REQUESTS") or 3000),
+        ai_project=env.get("KINSHELF_AI_PROJECT", ""),
+        ai_model=env.get("KINSHELF_AI_MODEL") or Settings.ai_model,
+        ai_effort=env.get("KINSHELF_AI_EFFORT") or Settings.ai_effort,
+        ai_daily_usd=float(env.get("KINSHELF_AI_DAILY_USD") or Settings.ai_daily_usd),
+        ai_monthly_usd=float(env.get("KINSHELF_AI_MONTHLY_USD") or Settings.ai_monthly_usd),
     )
     prefix = env.get("KINSHELF_SSM_PREFIX")
     if prefix:
@@ -151,7 +155,6 @@ def from_env(env=None):
         s.licence_key = sec.get("licence-signing-key", s.licence_key)
         s.stripe_secret_key = sec.get("stripe-secret-key", s.stripe_secret_key)
         s.stripe_webhook_secret = sec.get("stripe-webhook-secret", s.stripe_webhook_secret)
-        s.anthropic_api_key = sec.get("anthropic-api-key", s.anthropic_api_key)
         s.support_email = s.support_email or sec.get("support-email", "").strip()
         s.orders_email = s.orders_email or sec.get("orders-email", "").strip()
         if not env.get("KINSHELF_SITE_URL") and sec.get("site-url"):
