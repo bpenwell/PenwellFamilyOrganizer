@@ -17,6 +17,8 @@ run Immich's own photo server at home. Hand-Down Drive answers the phone app its
 * The app doesn't tell us how many are coming, so our page counts up and the phone shows what is left.
 * When the phone leaves Immich, it stops sending and goes on once Immich is open again. After 25 seconds without anything the import page and the bottom bar say
   "Open Immich on your phone to continue". A photo that was cut off (`run["cut"]`) tells us for sure that there is more; otherwise the finish screen only offers it.
+* The screen after a batch is a waiting one while the import is on ("Waiting for more photos", the family asked for this): Immich going on is enough, nobody presses anything here.
+  "Finish import" turns it off, and only then there is "Import more".
 
 * It also stops when the phone is full: Immich downloads originals that are only in iCloud to the phone before it sends them (seen with a real iPhone, "asset not found on
   iCloud"). We can only guess that from the timing (below), so the ⓘ beside "Open Immich on your phone to continue" says to check the free space.
@@ -49,7 +51,8 @@ Several phones on one Wi-Fi can send at the same time (`familyphotos/phonelogins
 
 * **A password is good for one phone.** The first phone that signs in with it has it; "Add another phone" makes the next one. The email only shows whose phone it is, any email works.
 * The code beside the password opens a page on the phone with a Copy button for each line. Immich can't read a code itself.
-* The import page lists the phones, what each is doing and how many photos came from it. There a phone can be renamed, signed in again or removed. A removed phone can't send anything more; its photos stay.
+* The import page lists the phones and what each is doing: "Sending" from its first photo to its last, "Paused" while the page says to open Immich again, "Connected" when it is
+  here and sends nothing. How many photos ever came from it is there before an import only; during one the big line counts. There a phone can be renamed, signed in again or removed. A removed phone can't send anything more; its photos stay.
 * New photos of a phone with a name get that name as a tag. Photos that came before it had a name don't.
 * Phones that signed in with an earlier version stay signed in.
 
@@ -71,7 +74,8 @@ import that is off looks the same from the phone as a computer that is switched 
 * **Not answering**: every 15 seconds the app asks itself what a phone asks first, at the same address. After two misses it listens anew; after three the page says that the phone can't reach this
   computer. This can't see a firewall or the Wi-Fi in between.
 * **Another address**: each phone's last address is kept, so the list says "Sign in again: this computer has a new address".
-* The import page always has the line "No new photos coming in? Close Hand-Down Drive and Immich, then open both again."
+* Only the message that the phone can't reach this computer says to close and open both apps. The line that always said so is gone (the family asked for this): a phone that goes quiet gets
+  "Open Immich on your phone to continue" after 25 seconds, and an import without a phone turns itself off after 30 minutes.
 
 ## Why there is no automatic import
 
