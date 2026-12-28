@@ -1,4 +1,4 @@
-"""Surprise me (lucky.py, lucky.js): random picks, the words under them, the choices, A day from the past."""
+"""Random photos (lucky.py, carousel.js, lucky.js): the ones on the search page, the Slideshow with its choices, A day from the past."""
 import datetime
 import json
 import os
@@ -8,7 +8,7 @@ import pytest
 from familyphotos import lucky, server as srv_mod
 
 from .test_app import env, lib, scan  # noqa: F401  (fixtures and helper)
-from .test_ui import app_url, page  # noqa: F401  (fixtures)
+from .test_ui import app_url, page, settle  # noqa: F401  (fixtures and helper)
 
 TODAY = datetime.date(2026, 12, 21)
 
@@ -33,6 +33,25 @@ def test_pick_only_live_photos_and_skips_recent(lib):  # noqa: F811
         assert lucky.pick(lib, {"skip": ",".join(map(str, skip))})["photo"]["id"] == ids[-1]
     # every photo skipped: still answers with one
     assert lucky.pick(lib, {"skip": ",".join(map(str, ids))})["photo"]["id"] in ids[1:]
+
+
+def test_some_are_different_good_photos_and_new_ones_first(lib):  # noqa: F811
+    ids = _live_ids(lib)
+    got = lambda **p: [x["photo"]["id"] for x in lucky.some(lib, p)["items"]]  # noqa: E731
+    assert sorted(got()) == ids  # each one once
+    assert len(set(got(n="3"))) == 3 and got(n="1", skip=",".join(map(str, ids[1:]))) == ids[:1]
+    c = lib.conn()
+    c.execute("UPDATE photos SET shot=2 WHERE id=?", (ids[0],))
+    c.execute("UPDATE photos SET sharpness=1 WHERE id=?", (ids[1],))
+    c.execute("UPDATE photos SET priority=-1 WHERE id=?", (ids[2],))
+    c.commit()
+    assert sorted(got(skip=str(ids[3]))) == ids[3:]  # shown before, but there is nothing else
+    c.execute("UPDATE photos SET priority=-1")
+    c.commit()
+    assert sorted(got()) == ids  # better than an empty page
+    c.execute("UPDATE photos SET status='archived'")
+    c.commit()
+    assert got() == []
 
 
 def test_low_priority_only_when_nothing_else(lib):  # noqa: F811
@@ -131,6 +150,8 @@ def test_lucky_over_http(app_url):  # noqa: F811
     assert st == 200 and json.loads(body)["photo"]["id"]
     st, body, _ = call(base, "/api/lucky/options")
     assert st == 200 and "decades" in json.loads(body)
+    st, body, _ = call(base, "/api/lucky/some?n=2")
+    assert st == 200 and len(json.loads(body)["items"]) == 2
     assert call(base, "/api/lucky/day")[0] == 200
     assert call(base, "/api/lucky/day?date=xx")[0] == 400
     assert srv_mod.STATE.lib is not None
@@ -143,11 +164,22 @@ else:
     pytest.importorskip("playwright.sync_api")
 
 
-def test_lucky_page(page):  # noqa: F811
-    btn = page.locator("header.top .lucky-btn")
-    assert "Surprise me" in btn.inner_text() and "random photo" in btn.get_attribute("title")
-    btn.click()
-    page.wait_for_selector(".lucky .lk-img.on")
+def home(page):  # noqa: F811
+    page.click("header.top .logo-btn")
+    page.wait_for_selector(".car:not(.empty) .car-tile.mid")
+
+
+MID = "document.querySelector('.car-tile.mid')._r.photo.id"
+
+
+def test_the_slideshow(page):  # noqa: F811
+    home(page)
+    mid = page.evaluate(MID)
+    page.click(".car-play")  # it begins with the photo in the middle, and plays
+    page.wait_for_selector(".lucky.playing .lk-img.on")
+    assert f"/{mid}?" in page.get_attribute(".lucky .lk-img.on", "src")
+    page.keyboard.press("p")
+    page.wait_for_selector(".lucky:not(.playing)")
     page.wait_for_selector(".lucky .lk-date")
     first = page.get_attribute(".lucky .lk-img.on", "src")
     page.keyboard.press(" ")
@@ -160,12 +192,12 @@ def test_lucky_page(page):  # noqa: F811
     # f makes it a favorite (not the filter sidebar underneath)
     page.keyboard.press("f")
     page.wait_for_selector(".lucky .lk-fav.on")
-    # shuffle play on and off
+    # playing on and off
     page.keyboard.press("p")
     page.wait_for_selector(".lucky.playing")
     page.keyboard.press("p")
     page.wait_for_selector(".lucky:not(.playing)")
-    # details open the viewer on top; Escape there goes back to Surprise me
+    # details open the viewer on top; Escape there goes back to the Slideshow
     page.keyboard.press("i")
     page.wait_for_selector(".viewer")
     page.keyboard.press("Escape")
@@ -173,10 +205,6 @@ def test_lucky_page(page):  # noqa: F811
     assert page.query_selector(".lucky")
     page.keyboard.press("Escape")
     page.wait_for_selector(".lucky", state="detached")
-    # L opens it from anywhere
-    page.keyboard.press("l")
-    page.wait_for_selector(".lucky .lk-img.on")
-    page.keyboard.press("Escape")
     assert not page.errors
 
 
@@ -211,11 +239,74 @@ def test_themes_names_and_a_quiet_slideshow(page):  # noqa: F811
     assert not page.errors
 
 
-def test_home_lucky_button_and_day(page):  # noqa: F811
-    page.click("header.top .logo-btn")
-    page.wait_for_selector(".hero-lucky:has-text('Surprise me')")
+def test_random_photos_on_the_search_page(page):  # noqa: F811
+    page.keyboard.press("l")  # from any page, to the random photos
+    page.wait_for_selector(".car:not(.empty) .car-tile.mid")
     page.wait_for_selector(".lk-dayhome .home-tile")
-    assert "A day from the past" in page.inner_text(".lk-dayhome")
-    page.click(".hero-lucky")
-    page.wait_for_selector(".lucky .lk-img.on")
+    text = page.inner_text("body")
+    assert "Surprise me" not in text and "Latest photos" not in text and "Recent" not in text
+    assert page.locator(".lucky-btn, .hero-lucky").count() == 0
+    # the name is in the middle, over the bottom of the photo
+    page.wait_for_timeout(1000)
+    r = page.evaluate("""() => { const b = (s) => document.querySelector(s).getBoundingClientRect(), t = b('.hero-title'), m = b('.car-tile.mid'), mid = (x) => (x.left + x.right) / 2;
+      return [mid(t) - mid(m), mid(t) - document.documentElement.clientWidth / 2, t.top < m.bottom && t.bottom > m.bottom, m.bottom - t.top < m.height / 4]; }""")
+    assert abs(r[0]) < 3 and abs(r[1]) < 3 and r[2] and r[3]
+    # the arrows, also from the empty search box
+    page.click(".car-next") if page.locator(".car-next").is_enabled() else page.click(".car-prev")
+    first = page.evaluate(MID)
+    page.focus(".hero-input")
+    page.keyboard.press("ArrowLeft")
+    assert page.evaluate(MID) != first
+    page.fill(".hero-input", "a")
+    now = page.evaluate(MID)
+    page.keyboard.press("ArrowLeft")
+    assert page.evaluate(MID) == now  # it moves in the word
+    assert not page.errors
+
+
+def test_shuffle_and_a_photo_that_goes(page):  # noqa: F811
+    home(page)
+    shown = "[...document.querySelectorAll('.car-tile')].map((t) => t._r.photo.id)"
+    before = page.evaluate(shown)
+    page.evaluate("document.activeElement.blur()")
+    page.evaluate("window.oldTile = document.querySelector('.car-tile')")
+    page.keyboard.press("l")
+    page.wait_for_function("!window.oldTile.isConnected && !document.querySelector('.car-track.away')")
+    assert page.locator(".car").count() == 1 and set(page.evaluate(shown)) <= set(_live_ids(srv_mod.STATE.lib))
+    page.evaluate("renderView()")  # drawn again: the same photos stay
+    after = page.evaluate(shown)
+    assert after and len(set(before)) == len(before)
+    mid = page.evaluate(MID)
+    page.wait_for_timeout(1000)
+    page.locator(".car-tile.mid img").click(position={"x": 20, "y": 20})
+    page.wait_for_selector(".viewer")
+    page.evaluate("(id) => viewerGone({ id })", mid)  # archived, deleted or hidden
+    assert mid not in page.evaluate(shown) and len(page.evaluate(shown)) >= len(after) - 1
+    page.keyboard.press("Escape")
+    assert mid not in page.evaluate(shown)
+    assert not page.errors
+
+
+def test_the_photos_move_by_themselves_until_somebody_looks(page):  # noqa: F811
+    page.clock.install()
+    page.evaluate("S.mode = 'search'; renderView()")
+    page.wait_for_function("!!document.querySelector('.car-tile')")
+    page.clock.run_for(1500)
+    page.wait_for_selector(".car:not(.empty) .car-tile.mid")
+    page.evaluate("document.activeElement.blur()")
+    page.mouse.move(5, 600)
+    was = page.evaluate(MID)
+    page.clock.run_for(6500)
+    settle(page)
+    now = page.evaluate(MID)
+    assert now != was
+    page.hover(".car-tile.mid", position={"x": 20, "y": 20}, force=True)
+    page.clock.run_for(13000)
+    assert page.evaluate(MID) == now
+    page.mouse.move(5, 600)
+    page.clock.run_for(260000)  # nobody there any more: it has stopped
+    settle(page)
+    now = page.evaluate(MID)
+    page.clock.run_for(30000)
+    assert page.evaluate(MID) == now
     assert not page.errors

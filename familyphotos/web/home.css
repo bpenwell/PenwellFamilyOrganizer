@@ -1,4 +1,4 @@
-/* styles for home.js: "On this day" / "Latest photos" under the search box */
+/* styles for home.js: "On this day" under the search box */
 /* the strip uses the whole width of the window; tiles keep each photo's shape and fill their rows edge to edge */
 main.hero .hero-strip { width: 100%; margin-top: 22px; text-align: left; }
 .home-sec { display: flex; flex-direction: column; gap: 14px; }

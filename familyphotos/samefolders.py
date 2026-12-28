@@ -119,7 +119,7 @@ class Compare:
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.a, self.b = a, b
         self.stop = threading.Event()
-        self.ctl = jobs.Job("samefolders", "Comparing two folders", stop=self.stop, unit="bytes")
+        self.ctl = jobs.Job("samefolders", "Comparing Folders", stop=self.stop, unit="bytes")
         self.result: dict | None = None
         self.error_id = None
         self.thread = threading.Thread(target=self._run, daemon=True)

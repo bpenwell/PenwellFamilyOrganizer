@@ -377,7 +377,7 @@ class Keeper:
         try:
             if not due(self.lib, every=LONG if halfway or _state(self.lib.lib_dir).get("halfway") else EVERY):
                 return RETRY
-            job = jobs.register(jobs.Job("snapshot", "Saving a spare copy of your names and tags", stop=threading.Event(),
+            job = jobs.register(jobs.Job("snapshot", "Saving a Spare Copy", stop=threading.Event(),
                                          unit="pages", busy=busy))
             t = threading.Thread(target=self._pass_on_stop, args=(job,), daemon=True)
             t.start()

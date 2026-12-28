@@ -164,7 +164,7 @@ class _Step:
 class Updater(clone.Cloner):
     def __init__(self, lib: Library, target: dict, going: list[str] | None = None):
         super().__init__(lib, target, going=going)
-        self.ctl.label = f"Updating the copy on {target.get('label') or target.get('letter') or 'the other drive'}"
+        self.ctl.label = f"Updating Copy on {target.get('label') or target.get('letter') or 'the other drive'}"
         self.result.update({"update": True, "names": 0, "older": 0})
 
     def _summary(self, state: str) -> str:

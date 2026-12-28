@@ -509,7 +509,7 @@ class AITagger:
         self.seed = seed or {}      # event id -> the answer to its first request, when that was the try
         self.first_look = False     # the plan has fewer photos left than are waiting: a look at every event comes first
         self.stop = threading.Event()
-        self.ctl = jobs.Job("aitags", "AI tags", stop=self.stop, busy=busy, unit="events")
+        self.ctl = jobs.Job("aitags", "AI Tags", stop=self.stop, busy=busy, unit="events")
         self.thread = threading.Thread(target=self._run, name="ai-tags", daemon=True)
         self.state = "starting"
         self.done = self.total = self.skipped = 0

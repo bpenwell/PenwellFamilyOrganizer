@@ -9,8 +9,12 @@
     scan: 'Reads the photos and videos that aren\'t in your library yet.',
     printed: 'Finds the date printed in the corner of a photo or a home video. You say which are right, in Manage › Clean up › Dates.',
     aitags: 'Suggests places, events and things to search for. This one uses the internet.',
-    tones: 'Looks for pictures that are almost one color, such as a black frame. They show up in Manage › Clean up › Thumbnails.' };
-  const PAGE_LINES = { organize: 'You see every move first.', clone: 'You choose the drive first.', secondcheck: 'You choose the drive first.' };
+    tones: 'Looks for pictures that are almost one color, such as a black frame. They show up in Manage › Clean up › Thumbnails.',
+    reorganize: 'Puts photos into folders by date or event. You see every move before anything changes.',
+    clone: 'Puts your photos, names and tags on another drive.',
+    secondcheck: 'Checks that every photo on this drive is on your second copy too.' };
+  // These ask something first, so they get a button in place of a box to tick
+  const PAGE_BUTTONS = { organize: 'Preview moves', clone: 'Choose drive', secondcheck: 'Choose drive' };
 
   // "about 40 min", "about 3 h", "about 2 days": how exact depends on how long
   function long(sec) {
@@ -71,16 +75,15 @@
   }
 
   function pageRow(p) {
-    const t = toolByKey(p.page);
-    return h('button', { class: 'lt-row lt-page', 'data-page': p.page, onclick: () => openTool(p.page) }, h('span'),
-      h('div', { class: 'lt-text' }, h('div', {}, h('b', {}, t.title)),
-        h('div', { class: 'small muted' }, [p.part ? 'Not finished' : '', leftWords(p), p.part ? 'It goes on where it stopped.' : PAGE_LINES[p.page]].filter(Boolean).join(' · '))),
-      h('b', { class: 'lt-time' }, taskTime(p.from, p.to)), h('span', { class: 'step-go', 'aria-hidden': 'true' }, icon('right')));
+    const words = [p.part ? 'Not finished' : '', leftWords(p), p.part ? 'It goes on where it stopped.' : ''].filter(Boolean).join(' · ');
+    return h('div', { class: 'lt-row', 'data-task': p.key }, h('span'),
+      h('div', { class: 'lt-text' }, h('div', {}, h('b', {}, p.name), ' ', tip(p)), h('div', { class: 'small muted' }, words)), time(p),
+      h('button', { class: 'lt-setup', onclick: () => openTool(p.page) }, `${p.part ? 'Continue' : PAGE_BUTTONS[p.page]} ›`));
   }
 
   window.longTasksPanel = function (box) {
     const go = h('button', { class: 'primary lt-go' }), sum = h('span', { class: 'lt-sum', role: 'status' }), all = h('button', { class: 'link lt-all' });
-    const live = h('section', { class: 'lt-list lt-live' }), pick = h('section', { class: 'lt-list' }), pages = h('section', { class: 'lt-list' }), done = h('div');
+    const live = h('section', { class: 'lt-list lt-live' }), pick = h('section', { class: 'lt-list' }), done = h('div');
     const problems = h('div', { class: 'lt-problems', role: 'alert' });
     let last = null, timer = null;
     const ready = () => last.tasks.filter((t) => ['paused', 'todo'].includes(t.state) && !(t.setup && t.state !== 'paused') && !t.elsewhere);
@@ -110,14 +113,13 @@
       const of = (...s) => last.tasks.filter((t) => s.includes(t.state));
       const going = of('working', 'waiting'), paused = of('paused'), todo = of('todo'), finished = of('done');
       const more = paused.filter((t) => t.elsewhere);
-      fill(live, going, () => (going.length ? [h('h3', {}, 'Under way'), going.map((t) => liveRow(t, load))] : []), force);
-      fill(pick, [paused, todo], () => [
+      fill(live, going, () => (going.length ? [h('h3', {}, 'In Progress'), going.map((t) => liveRow(t, load))] : []), force);
+      fill(pick, [paused, todo, last.pages], () => [
         paused.length ? [h('h3', {}, 'Paused'), paused.filter((t) => !t.elsewhere).map((t) => pickRow(t, drawGo)), more.map((t) => h('div', { class: 'lt-row', 'data-task': t.key }, h('span'),
           h('div', { class: 'lt-text' }, h('b', {}, t.name), h('div', { class: 'small muted' }, 'Paused')), h('b', { class: 'lt-time' }),
           h('button', { onclick: (e) => busy(e.currentTarget, '…', async () => { await guard(() => api(`/api/jobs/${t.key}/resume`, {})); await load(true); }) }, 'Resume')))] : null,
-        todo.length ? [h('h3', {}, 'To do'), todo.map((t) => pickRow(t, drawGo))] : null,
-        !going.length && !paused.length && !todo.length ? h('p', { class: 'lt-none' }, withIcon('check', 'Everything here is done. New photos bring new tasks.')) : null], force);
-      fill(pages, last.pages, () => (last.pages.length ? [h('h3', {}, 'On their own page'), last.pages.map(pageRow)] : []), force);
+        !going.length && !paused.length && !todo.length ? h('p', { class: 'lt-none' }, withIcon('check', 'The app has nothing left to do by itself. New photos bring new tasks.')) : null,
+        todo.length || last.pages.length ? [h('h3', {}, 'To Do'), todo.map((t) => pickRow(t, drawGo)), last.pages.map(pageRow)] : null], force);
       fill(done, finished.map((t) => t.key), () => {
         if (!finished.length) return [];
         const d = h('details', { class: 'lt-done', open: LT.open }, h('summary', {}, `Done (${finished.length})`), h('ul', {}, finished.map((t) => h('li', { 'data-task': t.key }, withIcon('check', t.name)))));
@@ -152,7 +154,7 @@
     }).then(() => { if (last && live.isConnected) drawGo(); });
     put(box, h('p', { class: 'lt-intro' }, 'See how long each task takes, then start the ones you want. ',
       infoTip('Times come from how fast this computer worked before. A range is a first guess, for a task it hasn\'t done yet. You can pause a task and close the app: it goes on where it stopped.', 'About the times.')),
-    h('div', { class: 'lt-bar', hidden: true }, go, sum, all), problems, live, pick, pages, done);
+    h('div', { class: 'lt-bar', hidden: true }, go, sum, all), problems, live, pick, done);
     put(pick, h('p', { class: 'muted' }, 'Counting what\'s left…'));
     load();
   };

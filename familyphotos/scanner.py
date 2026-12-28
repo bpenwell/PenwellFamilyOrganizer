@@ -264,7 +264,7 @@ class ScanJob:
         self._cancel = threading.Event()
         self.workers = jobs.lanes(max(2, min(16, (os.cpu_count() or 4))))
         # beside: what a phone sent, while another scan goes through the drive
-        self.ctl = jobs.Job("phone_scan" if beside else "scan", "Adding photos from the phone" if beside else "Looking for photos on the drive",
+        self.ctl = jobs.Job("phone_scan" if beside else "scan", "Adding Phone Photos" if beside else "Finding New Photos",
                             stop=self._cancel, threads=self.workers, unit="files", can_pause=not beside)
         self.later: list = []  # files the drive had trouble with, or that memory ran out on: tried once more at the end
         self._in_a_row = 0

@@ -176,13 +176,13 @@ def test_the_banner_only_speaks_of_what_it_waits_for(page):  # noqa: F811
     assert "Still working" not in bar.inner_text() and "stops" not in bar.inner_text()
     assert bar.locator("button").all_inner_texts() == ["Update and restart", "What's new", "Later"]
 
-    page.evaluate(STATUS, {"state": "waiting", "waiting": {"label": "Deleting photos", "eta_seconds": 180, "paused": False}})
-    assert "The app updates when this is done" in bar.inner_text() and "Deleting photos · about 3 min left" in bar.inner_text()
+    page.evaluate(STATUS, {"state": "waiting", "waiting": {"label": "Deleting Photos", "eta_seconds": 180, "paused": False}})
+    assert "The app updates when this is done" in bar.inner_text() and "Deleting Photos · about 3 min left" in bar.inner_text()
     asked = []
     page.route("**/api/update/install", lambda r: (asked.append(json.loads(r.request.post_data)), r.fulfill(json={
         "state": "idle", "available": True, "latest": "9.9.9", "current": "9.9.8", "can_install": True})))
     bar.get_by_role("button", name="Update now").click()
-    assert "This stops: Deleting photos." in page.locator(".modal").inner_text()
+    assert "This stops: Deleting Photos." in page.locator(".modal").inner_text()
     page.get_by_role("button", name="Keep waiting").click()
     assert asked == [] and bar.is_visible()
     bar.get_by_role("button", name="Later").click()

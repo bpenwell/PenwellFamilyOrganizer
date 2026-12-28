@@ -44,7 +44,7 @@ function petStatus(v, r) {
   if (going) {
     const pct = job.total ? Math.round((job.done / job.total) * 100) : 0;
     put(box,
-      h('div', {}, job.state === 'finding' ? `Looking for pets: ${job.done.toLocaleString()} of ${plural(job.total, 'photo')}, ${petWord(job.found)} so far${job.paused ? ' · paused' : job.waiting ? ' · waiting for another task' : job.eta_seconds != null ? ' · ' + fmtEta(job.eta_seconds) : ''}`
+      h('div', {}, job.state === 'finding' ? `Finding pets: ${job.done.toLocaleString()} of ${plural(job.total, 'photo')}, ${petWord(job.found)} so far${job.paused ? ' · paused' : job.waiting ? ' · waiting for another task' : job.eta_seconds != null ? ' · ' + fmtEta(job.eta_seconds) : ''}`
         : job.state === 'downloading' ? job.message || 'Downloading the pet finder…' : job.state === 'grouping' ? 'Putting pets that look alike together…' : 'Starting…'),
       job.state === 'finding' ? h('div', { class: 'bar', style: { margin: '6px 0' } }, h('i', { style: { width: pct + '%' } })) : null,
       h('div', { class: 'row' },

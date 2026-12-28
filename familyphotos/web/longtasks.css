@@ -11,8 +11,8 @@
 .lt-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; gap: 4px 16px; align-items: center; width: 100%; padding: 13px 6px; border: 0; border-bottom: 1px solid var(--line);
   border-radius: 0; background: none; box-shadow: none; text-align: left; color: inherit; font-weight: 400; }
 .lt-row input[type=checkbox] { width: 20px; height: 20px; margin: 0; }
-.lt-pick, .lt-page { cursor: pointer; }
-.lt-pick:hover, .lt-page:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); color: inherit; }
+.lt-pick { cursor: pointer; }
+.lt-pick:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); color: inherit; }
 .lt-text b { font-size: 16px; }
 .lt-text .bar { margin-top: 7px; }
 .lt-time { min-width: 110px; text-align: right; font-size: 16px; font-variant-numeric: tabular-nums; }
@@ -28,5 +28,5 @@
 @media (max-width: 600px) {
   .lt-row { grid-template-columns: 24px minmax(0, 1fr) auto; }
   .lt-row .lt-time { grid-column: 2; text-align: left; min-width: 0; grid-row: 2; }
-  .lt-row > button, .lt-row > .step-go { grid-column: 3; grid-row: 1 / span 2; }
+  .lt-row > button { grid-column: 3; grid-row: 1 / span 2; }
 }

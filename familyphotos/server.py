@@ -1089,7 +1089,7 @@ def thumbs_dates(lib: Library) -> dict:
     return {"changed": n}
 
 
-COMPARE = "Comparing your photos to find copies"
+COMPARE = "Finding Duplicates"
 _comparing: dict = {}  # db_path -> the jobs.Job of a comparison going on now
 _counts: dict = {}     # db_path -> what Manage's comparison last found, or the error id when it didn't work
 
@@ -3214,7 +3214,7 @@ def update_event(body: dict) -> dict:
 
 
 # what the family is looking at right now (jobs.viewing)
-LOOKING_AT = re.compile(r"/(thumb|media|face)/|/api/(photo/|photos$)")
+LOOKING_AT = re.compile(r"/(thumb|media|face)/|/api/(photo/|photos$|lucky/some$)")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -3707,7 +3707,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/onthisday":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "onthisday", self.path, lambda: on_this_day(lib, params)))
-        if path in ("/api/lucky", "/api/lucky/day", "/api/lucky/options"):  # Surprise me (lucky.py)
+        if path in ("/api/lucky", "/api/lucky/some", "/api/lucky/day", "/api/lucky/options"):  # random photos (lucky.py)
             from . import lucky
 
             lib = STATE.require_lib()
@@ -3715,7 +3715,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/lucky/options":
                 return self._json(_cached(lib, "lucky", f"{self.path} {time.strftime('%Y-%m-%d')}", lambda: lucky.options(lib)))  # (it says what there is from this day)
             try:
-                return self._json(lucky.day(lib, flat) if path == "/api/lucky/day" else lucky.pick(lib, flat))
+                return self._json({"/api/lucky/day": lucky.day, "/api/lucky/some": lucky.some}.get(path, lucky.pick)(lib, flat))
             except ValueError as e:
                 raise ApiError(400, str(e))
         if path == "/api/progress":  # Manage › Progress (progress.py)
@@ -4039,7 +4039,7 @@ class Handler(BaseHTTPRequestHandler):
             if not ids:
                 raise ApiError(400, "Pick at least one picture.")
             return self._json(screenshots.set_ok(lib, ids, body.get("ok", True) is not False))
-        if path == "/api/progress/enough":  # "That's enough" for a step, or open it again
+        if path == "/api/progress/enough":  # "Mark done" for a step, or open it again
             try:
                 return self._json({"enough": progress.set_enough(STATE.require_lib(), str(body.get("step")), body.get("on") is not False, int(body.get("left") or 0))})
             except (TypeError, ValueError):

@@ -165,7 +165,7 @@ def test_a_damaged_library_is_put_right(web, tmp_path, monkeypatch):
     pg.click(".damaged-dialog button:has-text('Open it anyway')")
     pg.wait_for_selector(".damaged-dialog", state="detached")
     # and scanning again works from the drive list
-    pg.click(".hero-title")
+    pg.click(".hero-sub")
     pg.evaluate("api('/api/close', {}).then(() => showPicker())")
     pg.click(".drive button:text-is('Open')")
     pg.click(".damaged-dialog button:text-is('Repair my library')")
