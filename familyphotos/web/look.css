@@ -88,6 +88,9 @@ header.top .search input::placeholder { color: var(--wood-muted); }
 header.top .search input:focus { background: var(--print); color: #2a1c12; border-color: var(--accent); }
 header.top button { background: transparent; color: var(--wood-ink); border-color: color-mix(in srgb, var(--wood-ink) 25%, transparent); }
 header.top button:hover { color: #fff; border-color: var(--accent); }
+header.top .drive-chip { color: var(--wood-muted); }
+header.top .drive-chip > .svg-icon { color: var(--stamp); }
+header.top .drive-chip:is(:hover, [aria-expanded=true]) { color: var(--wood-ink); background: color-mix(in srgb, var(--wood-ink) 14%, transparent); }
 nav.tabs { gap: 4px; padding: 3px; background: rgba(0,0,0,.28); border-radius: 7px; box-shadow: inset 0 1px 3px rgba(0,0,0,.4); }
 nav.tabs button { border: none; color: var(--wood-muted); font-family: var(--serif); font-size: 15px; font-weight: 700; letter-spacing: .02em;
   padding: 5px 16px; border-radius: 5px; display: inline-flex; align-items: center; gap: 7px; }
@@ -104,7 +107,7 @@ header.top .theme-switch button:hover { color: var(--wood-ink); }
 header.top .theme-switch button.on { background: var(--print); color: var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,.4); }
 .svg-icon { display: inline-flex; width: 16px; height: 16px; }
 .svg-icon svg { width: 100%; height: 100%; }
-@media (max-width: 1100px) { nav.tabs button { padding: 5px 10px; } }
+@media (max-width: 1300px) { header.top { gap: 8px; padding: 9px 12px; } nav.tabs button { padding: 5px 10px; } }
 
 /* ---------------------------------------------------------------- the search page: an album cover */
 main.hero { padding-top: 10vh; }
@@ -297,7 +300,7 @@ header.top button.free-badge { white-space: nowrap; padding: 4px 10px; font-size
 .version-choice .go-free { margin-top: auto; }
 .modal.licence-choice .actions { display: none; }
 @media (max-width: 640px) { .version-choice { grid-template-columns: 1fr; } }
-@media (max-width: 1100px) { header.top button.free-badge { display: none; } }  /* no room: Manage says it at the top */
+@media (max-width: 1180px) { header.top button.free-badge { display: none; } }  /* no room: Manage says it at the top */
 
 /* Unlock everything: Manage › Product key while there's no key (licence.js) */
 .unlock-page h2 { font-size: 30px; margin: 4px 0 6px; }
