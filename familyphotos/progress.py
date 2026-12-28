@@ -49,8 +49,42 @@ def ensure_schema(c) -> None:
         add_column(c, TABLE, "until TEXT")
 
 
-def _has(c, table: str) -> bool:
-    return c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
+def _has(c, name: str, kind: str = "table") -> bool:
+    return c.execute("SELECT 1 FROM sqlite_master WHERE type=? AND name=?", (kind, name)).fetchone() is not None
+
+
+# The page counts all photos, everything ever cleared out and every named face. Without these, each count reads whole tables full of
+# fingerprints and paths, which takes a hard disk half a minute. The first begins with `added_at` on purpose: one that began with
+# `status` would be taken for "status='ok'" too, and then the photos are looked up one by one. Made by `Ready`, in the background; every
+# question here is answered the same without them. The WHERE lines have to be written like DELETED and KEPT below, or SQLite doesn't use them,
+# and what they ask about is in the index too: older versions of SQLite (3.45) look up each row otherwise.
+DELETED = "reason>='delete' AND reason<'deletf'"
+KEPT = "instr(reason,'(kept ')>0"
+NAMED = "status='ok' AND person IS NOT NULL"
+INDEXES = {
+    "photos": ["ix_photos_counts ON photos(added_at, status, kind, taken_at, date_source, archived_at, size, lat)"],
+    "file_changes": [f"ix_changes_deleted ON file_changes(photo_id, at, from_path, reason) WHERE {DELETED}", f"ix_changes_kept ON file_changes(photo_id, reason) WHERE {KEPT}"],
+    "origins": ["ix_origins_size ON origins(photo_id, size)"],
+    "faces": [f"ix_faces_named ON faces(person_source, photo_id, status, person) WHERE {NAMED}"],
+}
+
+
+def _photos(c) -> str:
+    """The table of photos, read from the small index above where there is one: SQLite would pick another, whose pages lie all over the drive."""
+    return "photos" + (" INDEXED BY ix_photos_counts" if _has(c, "ix_photos_counts", "index") else "")
+
+
+def _away(c, documents: bool = False) -> str:
+    """The photos that don't count. (A short list to leave out: looking up each photo instead reads the whole table.)"""
+    return f"SELECT id FROM {_photos(c)} WHERE status IN ('missing','archived')" + (" OR kind='document'" if documents else "")
+
+
+def make_indexes(c) -> None:
+    for table, some in INDEXES.items():
+        for ix in some:
+            if _has(c, table) and not _has(c, ix.split()[0], "index"):
+                c.execute(f"CREATE INDEX IF NOT EXISTS {ix}")
+                c.commit()  # one at a time: a save by the family gets its turn in between
 
 
 # --------------------------------------------------------------------------- what was done
@@ -88,19 +122,22 @@ def _cleared(c, first=None) -> dict:
         return out
     cut, upto = _cut(first) if first else ("", 0)
     since = cut if first and first["base"] else ""
-    kept = "SELECT photo_id FROM file_changes WHERE reason LIKE '%(kept %'"
+    kept = f"SELECT photo_id FROM file_changes WHERE {KEPT}"
+    sizes = "origins o" + (" INDEXED BY ix_origins_size" if _has(c, "ix_origins_size", "index") else "")
     # (one that an old version set aside and somebody put back is there again; one that came in later under the same id isn't it)
     for pid, path, copy, size in c.execute(
-            f"SELECT f.photo_id, MAX(f.from_path), f.photo_id IN ({kept}), MAX(o.size) FROM file_changes f LEFT JOIN origins o ON o.photo_id=f.photo_id"
-            " WHERE f.reason LIKE 'delete%' AND f.photo_id > 0 AND f.at > ?"
-            " AND NOT EXISTS (SELECT 1 FROM photos p WHERE p.id=f.photo_id AND (p.added_at IS NULL OR p.added_at <= f.at)) GROUP BY f.photo_id", (since,)):
+            f"SELECT f.photo_id, MAX(f.from_path), f.photo_id IN ({kept}), MAX(o.size) FROM file_changes f LEFT JOIN {sizes} ON o.photo_id=f.photo_id"
+            f" WHERE {DELETED} AND f.photo_id > 0 AND f.at > ?"
+            # (the list of ids first: nearly all of them are gone, and looking for each one reads the whole table of photos)
+            f" AND NOT (f.photo_id IN (SELECT +id FROM {_photos(c)})"
+            " AND EXISTS (SELECT 1 FROM photos p WHERE p.id=f.photo_id AND (p.added_at IS NULL OR p.added_at <= f.at))) GROUP BY f.photo_id", (since,)):
         if os.path.splitext(path or "")[1].lower() in DOC_EXTS:
             continue
         out["deleted"] += 1
         out["copies"] += copy
         out["freed"] += size or 0
         out["early"] += pid <= upto
-    away, copies = c.execute(f"SELECT COUNT(*), SUM(id IN ({kept})) FROM photos WHERE status='archived' AND kind!='document'"
+    away, copies = c.execute(f"SELECT COUNT(*), SUM(id IN ({kept})) FROM {_photos(c)} WHERE status='archived' AND kind!='document'"
                              + (" AND archived_at > ?" if since else ""), (since,) if since else ()).fetchone()
     out["archived"] = away
     out["copies"] += copies or 0
@@ -117,10 +154,10 @@ def _done(c, first=None) -> dict:
                         f" WHERE pt.tag_id=t.id AND pt.status!='rejected' AND pt.source!='file' AND p.{LIVE})")  # (not the names that came with the photos)
     out["faces"] = out["faces_app"] = 0
     if _has(c, "faces"):
-        r = c.execute("SELECT SUM(f.person_source='user'), SUM(f.person_source='auto') FROM faces f JOIN photos p ON p.id=f.photo_id"
-                      f" WHERE f.status='ok' AND f.person IS NOT NULL AND p.{LIVE}").fetchone()
+        r = c.execute("SELECT SUM(person_source='user'), SUM(person_source='auto') FROM faces"
+                      f" WHERE {NAMED} AND photo_id NOT IN ({_away(c)})").fetchone()
         out["faces"], out["faces_app"] = r[0] or 0, r[1] or 0
-    out["dates"] = one(f"SELECT COUNT(*) FROM photos WHERE date_source='user' AND {LIVE}")
+    out["dates"] = one(f"SELECT COUNT(*) FROM {_photos(c)} WHERE date_source='user' AND {LIVE}")
     out["events"] = one("SELECT COUNT(*) FROM events WHERE status='confirmed' AND photo_count > 0")
     out["stories"] = one("SELECT COUNT(*) FROM stories")
     return out
@@ -140,7 +177,15 @@ def counts(lib: Library) -> dict:
 
 
 def worked(lib: Library) -> bool:
-    """Is there anything to show yet?"""
+    """Is there anything to show yet? Manage asks each time, so the quick signs come first: one of them is enough."""
+    c = lib.conn()
+    first = _first(c)
+    if not (first and first["base"]):
+        signs = ["SELECT 1 FROM stories", "SELECT 1 FROM events WHERE status='confirmed' AND photo_count > 0"]
+        if _has(c, "faces"):
+            signs.append(f"SELECT 1 FROM faces WHERE {NAMED} AND person_source IN ('user','auto') AND photo_id NOT IN ({_away(c)})")
+        if any(c.execute(sql + " LIMIT 1").fetchone() for sql in signs):
+            return True
     return any(counts(lib).values())
 
 
@@ -232,8 +277,8 @@ def set_enough(lib: Library, step: str, on: bool, left: int = 0) -> dict:
 def _people(c) -> list[dict]:
     """Who is in the most photos, each with a few pictures from all their years."""
     out = []
-    for r in c.execute("SELECT t.id, t.name, COUNT(*) n FROM tags t JOIN photo_tags pt ON pt.tag_id=t.id JOIN photos p ON p.id=pt.photo_id"
-                       f" WHERE t.grp='People' AND pt.status!='rejected' AND p.{LIVE} AND p.kind!='document'"
+    for r in c.execute("SELECT t.id, t.name, COUNT(*) n FROM tags t JOIN photo_tags pt ON pt.tag_id=t.id WHERE t.grp='People' AND pt.status!='rejected'"
+                       f" AND pt.photo_id NOT IN ({_away(c, documents=True)})"
                        " GROUP BY t.id ORDER BY n DESC, t.name LIMIT ?", (PEOPLE,)).fetchall():
         pics = [dict(p) for p in c.execute(
             "SELECT p.id, p.thumb, p.filename, p.taken_at, p.kind, p.width, p.height, p.view_turns, p.priority, p.sharpness"
@@ -254,7 +299,7 @@ def _people(c) -> list[dict]:
 def story(lib: Library) -> dict:
     """At the start + added - removed = in the library now. Counted anew each time (see the top)."""
     c = lib.conn()
-    now_, videos = c.execute(f"SELECT COUNT(*), SUM(kind='video') FROM photos WHERE {LIVE} AND kind!='document'").fetchone()
+    now_, videos = c.execute(f"SELECT COUNT(*), SUM(kind='video') FROM {_photos(c)} WHERE {LIVE} AND kind!='document'").fetchone()
     out = {"now": now_, "videos": videos or 0}
     first = _first(c)
     if not first:  # the drive is still being read for the first time
@@ -262,8 +307,8 @@ def story(lib: Library) -> dict:
     cut, upto = _cut(first)
     gone = _cleared(c, first)
     before = " AND NOT (status='archived' AND COALESCE(archived_at,'') <= ?)" if first["base"] else ""  # (put there before the copy was made)
-    there, added = c.execute("SELECT COUNT(*), SUM(CASE WHEN added_at IS NULL THEN id > ? ELSE added_at > ? END) FROM photos"
-                             f" WHERE status!='missing' AND kind!='document'{before}", (upto, cut) + ((cut,) if before else ())).fetchone()
+    there, added = c.execute("SELECT COUNT(*), SUM(CASE WHEN added_at IS NULL THEN id > ? ELSE added_at > ? END)"
+                             f" FROM {_photos(c)} WHERE status!='missing' AND kind!='document'{before}", (upto, cut) + ((cut,) if before else ())).fetchone()
     added = added or 0
     return {**out, "at": first["at"], "about": bool(first["about"]), "handed": bool(first["base"]),
             "photos": there - added + gone["early"], "added": added + gone["deleted"] - gone["early"],
@@ -272,16 +317,16 @@ def story(lib: Library) -> dict:
 
 def years(lib: Library) -> list[list[int]]:
     """How many photos are from each year, as the Photos tab shows them when a year is picked."""
-    return [[int(y), n] for y, n in lib.conn().execute(
-        f"SELECT substr(taken_at,1,4) y, COUNT(*) FROM photos WHERE {LIVE} AND kind='photo' AND taken_at IS NOT NULL GROUP BY y ORDER BY y")
+    c = lib.conn()
+    return [[int(y), n] for y, n in c.execute(
+        f"SELECT substr(taken_at,1,4) y, COUNT(*) FROM {_photos(c)} WHERE {LIVE} AND kind='photo' AND taken_at IS NOT NULL GROUP BY y ORDER BY y")
         if y.isdigit() and 1800 < int(y) <= _dt.date.today().year]
 
 
 def page(lib: Library) -> dict:
-    return {"done": counts(lib), "story": story(lib), "years": years(lib), "named": lib.conn().execute(
-        "SELECT 1 FROM tags t JOIN photo_tags pt ON pt.tag_id=t.id WHERE t.grp='People' AND pt.status!='rejected' LIMIT 1").fetchone() is not None}
+    return {"done": counts(lib), "story": story(lib), "years": years(lib)}
 
 
 def people(lib: Library) -> dict:
-    """Asked for by itself: with many names it takes a few seconds, and the numbers don't wait for it."""
+    """Asked for by itself: with many names it takes longer, and the numbers don't wait for it."""
     return {"people": _people(lib.conn())}

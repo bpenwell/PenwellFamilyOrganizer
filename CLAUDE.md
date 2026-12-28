@@ -98,6 +98,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     so all four come from the same rows), then who can be found now, what was done, counted from what the catalog keeps anyway, so work from before it existed counts, and a bar for each year.
     Done and left are never one fraction or a percentage (the family asked for this). `progress_marks` keeps the start and every import, never a total of the library (it would tell that a photo was hidden); a copy handed down begins its own.
     "Mark done" (meta `progress_enough`) finishes a step: `stepTodo` in manage.js, not `stepLeft`, is what is still offered
+    Each part of the page comes in by itself, never held up by the slowest one. The counts read `progress.INDEXES`, never a whole table: a hard disk needs half a minute for that
+  * `ready.py` reads the catalog ahead once when a drive opens and keeps the numbers for Progress counted, lightly (the family asked for this): one thread that gives way, rests 50 times as long
+    as the last count took, and looks only when something was saved. Nothing it counts is written down
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
   * `portable.py` the app carried on the photo drive (docs/run-from-drive.md): `home_drive` (the exe's own drive, opened
     at start by `server.open_home_drive`), Manage › App on drive (`copy_to_drive`, `_PhotoLibrary/app.json`),

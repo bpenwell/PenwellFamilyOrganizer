@@ -7,6 +7,7 @@ AWS is asked by address and not through boto3's own functions, because the boto3
 """
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -65,6 +66,19 @@ def why(e):
     return f"{type(e).__name__}: {e}"
 
 
+def says(text):
+    """AWS's own words for the deploy's log, which is public: without the account, the project or a request's id."""
+    text = re.sub(r"arn:aws[^\s\"',]*?:([\w-]+/)", r"\1", text)
+    text = re.sub(r"\bproj_\w+", "proj_…", text)
+    return re.sub(r"\d{12}|[0-9a-f]{8}-[0-9a-f-]{27}", "…", " ".join(text.split()))[:900]
+
+
+def access(call, model):
+    """Where AWS stands with switching the model on (agreementAvailability and the others), for the log."""
+    got = call("GET", "bedrock", "/foundation-model-availability/" + urllib.parse.quote(model.removeprefix("us."), safe=""))
+    return json.dumps({k: v for k, v in got.items() if k != "modelId"})
+
+
 def handler(event, context, call=aws, sleep=time.sleep):
     before = event.get("PhysicalResourceId") or ""
     if event["RequestType"] == "Delete":   # an empty project costs nothing, and archiving one is for good
@@ -76,13 +90,20 @@ def handler(event, context, call=aws, sleep=time.sleep):
         print("AI SETUP: no project:", why(e), flush=True)
         # not when Bedrock answered that it keeps something
         project = before if before.startswith("proj_") and not isinstance(e, KeepsSomething) else ""
+    word = "no project"
     if project:
-        for wait in (20, 0):
+        for wait in (20, 40, 60, 0):   # AWS says up to 2 minutes, and that it can take 15
             try:
                 first_call(call, project, model)
-                print("AI SETUP: the model answers", flush=True)
+                word = "the model answers"
                 break
             except Exception as e:   # noqa: BLE001
-                print("AI SETUP: no answer yet:", why(e), flush=True)
+                word = "no answer yet: " + why(e)
                 sleep(wait)
-    return {"PhysicalResourceId": project or before or "no-ai-project", "Data": {"ProjectId": project}}
+        if word != "the model answers":
+            try:
+                word += " | access: " + access(call, model)
+            except Exception as e:   # noqa: BLE001
+                word += " | access: " + why(e)
+        print("AI SETUP:", word, flush=True)
+    return {"PhysicalResourceId": project or before or "no-ai-project", "Data": {"ProjectId": project, "Says": says(word)}}

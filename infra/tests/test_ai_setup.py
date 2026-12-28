@@ -19,8 +19,10 @@ class Bedrock:
             raise OSError("no route")
         if host == "bedrock-runtime":
             if self.silent:
-                raise OSError("AccessDenied")
+                raise OSError("AccessDenied for arn:aws:sts::123456789012:assumed-role/x on arn:aws:bedrock:us-east-2:123456789012:project/proj_new")
             return {"content": []}
+        if path.startswith("/foundation-model-availability/"):
+            return {"modelId": "x", "agreementAvailability": {"status": "PENDING"}}
         if path.startswith("/projects?"):
             return {"projectSummaries": list(self.projects.values())}
         if path == "/projects":
@@ -39,7 +41,7 @@ def run(aws, kind="Create", before=None):
 
 def test_it_makes_a_project_that_keeps_nothing_and_says_hello_through_it():
     aws = Bedrock([{"id": "proj_other", "name": "something else", "status": "active"}])
-    assert run(aws) == {"PhysicalResourceId": "proj_new", "Data": {"ProjectId": "proj_new"}}
+    assert run(aws) == {"PhysicalResourceId": "proj_new", "Data": {"ProjectId": "proj_new", "Says": "the model answers"}}
     made = next(c for c in aws.calls if c[2] == "/projects")
     assert made[3]["dataRetention"] == {"mode": "none"}
     hello = aws.calls[-1]
@@ -58,7 +60,13 @@ def test_without_a_setting_that_sticks_there_is_no_project():
 
 
 def test_trouble_never_fails_the_deploy():
-    assert run(Bedrock(down=True)) == {"PhysicalResourceId": "no-ai-project", "Data": {"ProjectId": ""}}
+    assert run(Bedrock(down=True)) == {"PhysicalResourceId": "no-ai-project", "Data": {"ProjectId": "", "Says": "no project"}}
     assert run(Bedrock(down=True), "Update", "proj_a")["Data"]["ProjectId"] == "proj_a"   # what worked keeps working
     assert run(Bedrock(silent=True))["Data"]["ProjectId"] == "proj_new"                   # the model is allowed a little later
     assert run(Bedrock(down=True), "Delete", "proj_a") == {"PhysicalResourceId": "proj_a"}
+
+
+def test_the_public_deploy_log_says_why_without_naming_the_account():
+    said = run(Bedrock(silent=True))["Data"]["Says"]
+    assert "AccessDenied" in said and "PENDING" in said and "assumed-role/x" in said
+    assert "123456789012" not in said and "proj_new" not in said and "arn:" not in said

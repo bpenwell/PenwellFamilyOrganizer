@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, agent_prompt, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
                metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
-from . import foldertree, progress
+from . import foldertree, progress, ready
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
 
@@ -39,6 +39,7 @@ class AppState:
         self.pets: pets.PetJob | None = None
         self.printed: printed.PrintedJob | None = None
         self.warmer = None
+        self.ready = None
         self.posters = None
         self.looks = None
         self.sharp = None
@@ -302,6 +303,9 @@ def _open_library(d: dict, probe=None) -> dict:
                 progress.begin(STATE.lib, about=True)
         except (OSError, sqlite3.Error):
             pass
+        if STATE.ready:
+            STATE.ready.stop.set()
+        STATE.ready = ready.Ready(STATE.lib, (_progress_page, _progress_people), busy=lambda: bool(STATE.moving_files())).start()
         # One after the other: they all read the same drive, and a hard disk that has to jump between them is slower at
         # everything. The small pictures come first: the page shows them, and the look-alike check reads them.
         _begin_check("warmer", STATE.lib)
@@ -364,6 +368,14 @@ CHECKS = {  # begun each time a drive opens, and again from Long tasks after som
 }
 
 
+def _progress_page(lib: Library) -> dict:
+    return _cached(lib, "progress", "page", lambda: progress.page(lib))
+
+
+def _progress_people(lib: Library) -> dict:
+    return _cached(lib, "progress", "people", lambda: progress.people(lib))
+
+
 def _begin_check(name: str, lib: Library) -> None:
     was = getattr(STATE, name)
     if was:
@@ -382,7 +394,7 @@ def _start_keeper(lib: Library) -> None:
 def close_library() -> None:
     """Stop everything that works on the open library and let go of its drive."""
     with STATE.lock:
-        for job in (STATE.warmer, STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.shots, STATE.tones, STATE.bestshot, STATE.people_look, STATE.sharpening, STATE.keeper):
+        for job in (STATE.warmer, STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.shots, STATE.tones, STATE.bestshot, STATE.people_look, STATE.sharpening, STATE.keeper, STATE.ready):
             if job:
                 job.stop.set()
         _stop_comparing()
@@ -408,7 +420,7 @@ def close_library() -> None:
         if STATE.merge_look:
             STATE.merge_look.close()
         STATE.merge_look = STATE.merging = None
-        STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = STATE.keeper = None
+        STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = STATE.keeper = STATE.ready = None
         STATE.phone_listers = {}
         STATE.airdrop = None
         STATE.comparing = STATE.file_dates = STATE.checking_copy = None
@@ -3720,10 +3732,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, str(e))
         if path == "/api/progress":  # Manage › Progress (progress.py)
             lib = STATE.require_lib()
-            return self._json({**_cached(lib, "progress", "page", lambda: progress.page(lib)), "enough": progress.enough(lib)})
+            return self._json({**_progress_page(lib), "enough": progress.enough(lib)})
         if path == "/api/progress/people":
             lib = STATE.require_lib()
-            return self._json(_cached(lib, "progress", "people", lambda: progress.people(lib)))
+            return self._json(_progress_people(lib))
         if path in ("/api/growing", "/api/growing/age", "/api/growing/people"):  # Growing up (growing.py)
             from . import growing
 
@@ -5127,7 +5139,7 @@ def restart_into(new_exe: str) -> None:
         if STATE.warmer:
             STATE.warmer.stop.set()
             STATE.warmer = None
-        for job in (STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.shots, STATE.tones, STATE.bestshot, STATE.people_look, STATE.sharpening, STATE.keeper):
+        for job in (STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.shots, STATE.tones, STATE.bestshot, STATE.people_look, STATE.sharpening, STATE.keeper, STATE.ready):
             if job:
                 job.stop.set()
         if STATE.transcribe:

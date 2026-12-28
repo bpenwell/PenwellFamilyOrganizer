@@ -2,6 +2,29 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.89.1 — 2026-12-28
+
+Fixed: Progress could take half a minute to open on a big drive.
+
+- The page shows straight away, and each part fills in as soon as it's counted.
+- The app now gets these numbers ready in the background, and only while the computer has time for it.
+
+## 2.89.0 — 2026-12-28
+
+You can now leave your pets and what was said in your videos out of a copy you give someone.
+
+- In Copy drive, untick them under "What goes with them". Later updates of that copy leave them out too.
+- In Names and tags, you can say no to them from the other drive.
+
+Fixed: updating a copy a second time could take off tags your family had added on their copy.
+
+- Names, dates and stories they changed there now stay too, however often you update it.
+
+Importing with Immich no longer spends hours on "Finding photos your phone can skip".
+
+- Your phone can start sending right away. When it sends photos that are on your drive already, the app tells it to skip the next ones.
+- Only the photos your phone is about to send are checked, not your whole drive.
+
 ## 2.88.1 — 2026-12-28
 
 The Progress page is easier to read, with short, clear labels.
