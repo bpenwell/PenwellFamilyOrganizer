@@ -417,7 +417,8 @@ def test_an_import_that_starts_while_the_last_one_closes_gets_its_address_back(w
     try:
         new.use_immich()
         meanwhile = new.immich.port
-        assert meanwhile != home
+        # (seen once on Windows, #361: say whether the first one had let go of the port by itself)
+        assert meanwhile != home, (rx.on, rx.stopped_reason, rx.immich.closed.is_set(), rx.immich.home, rx.immich.port, rx.immich.ports(), new.immich.ports())
         rx.stop("finished")
         _until(lambda: new.immich.port == home)
         with pytest.raises((OSError, http.client.HTTPException)):  # not answered by the one that is over
