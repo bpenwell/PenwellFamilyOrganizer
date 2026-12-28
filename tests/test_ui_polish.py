@@ -189,7 +189,7 @@ def test_manage_puts_waiting_work_first(page):
     first = page.locator(".steps .step").first
     assert first.get_attribute("data-tool") == "screenshots"  # the quickest one, and it leaves fewer look-alikes
     page.click(".box-page > .back")
-    assert page.locator(".box-card").evaluate_all("cs => cs.map(c => c.dataset.box)") == ["checklist", "import", "clean", "people", "share", "settings"]
+    assert page.locator(".box-card").evaluate_all("cs => cs.map(c => c.dataset.box)") == ["checklist", "import", "clean", "folders", "people", "share", "settings"]
     assert "extra photo" in page.inner_text(".box-card[data-box=clean]")
     for place in ("events", "people", "archive", "vault"):
         open_tool(page, place)

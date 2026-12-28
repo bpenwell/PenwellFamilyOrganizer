@@ -32,7 +32,7 @@ from collections import defaultdict
 
 from PIL import Image
 
-from . import diag, jobs, safety
+from . import diag, jobs, ownfolders, safety
 from .catalog import Library, now
 from .metadata import UNCERTAIN_SOURCES
 
@@ -654,11 +654,13 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
         "SELECT photo_id, COUNT(*) FROM photo_tags WHERE source='user' AND status!='rejected' GROUP BY photo_id"))
 
     aside, chosen = kept_before(c)
+    places = ownfolders.Places(lib)
 
     def score(i):  # one in a folder of the family's comes before one in an Apple photo library, a saved page or a disc; of
         # pictures of the same size, the one the family kept before
         pixels, *rest = _keeper_score(by_id[i], user_tags.get(i, 0))
-        return (not safety.in_set(by_id[i]["folder"] or ""), pixels, i in chosen, *rest)
+        # a copy in a folder with the label Family goes on to the family; the one in the house folder doesn't
+        return (not safety.in_set(by_id[i]["folder"] or ""), pixels, i in chosen, not places.rows or places.goes(i, by_id[i]["folder"] or "", None, ["Family"]), *rest)
 
     def clusters(ids, keyfuncs):
         parent = {i: i for i in ids}

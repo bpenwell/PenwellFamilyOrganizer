@@ -66,6 +66,8 @@ Write one sentence that works for both of these people. If it only works for one
 | product key, or key | licence, activation |
 | free version | Viewer, trial |
 | the photo's own page | viewer |
+| label: what a folder's photos are for (Family, Property) | tag, type, category (a tag is on a photo) |
+| left out: a folder that isn't in the library | excluded, ignored, work |
 
 "Hand-Down Drive" is the app. "Your drive" is the thing you plug in. "Your library" is the photos in the app, never "the album".
 
@@ -76,9 +78,10 @@ One or two words, and the same everywhere: the menu, the checklist, the heading 
 | Box | Pages |
 |---|---|
 | Import | Phone photos, Drive photos, Names and tags |
-| Clean up | Screenshots, Duplicates, Blurry, Thumbnails, Duplicate folders, Folders, Original folders, Dates, Archive, Deleted folder |
+| Clean up | Screenshots, Duplicates, Blurry, Thumbnails, Dates, Archive, Deleted folder |
 | People and tags | People, Events, AI tags, AI suggestions, Speech |
-| Share and back up | Copy drive, Check copy, App on drive, Hidden photos, Family folders |
+| Share and back up | Copy drive, Check copy, App on drive, Hidden photos |
+| Folders | Your folders, Sort photos, Original folders, Duplicate folders |
 | Settings and help | Progress, Help, Updates, Refresh, Product key, Switch drive, Desktop icon, Activity, Report problem, Library details, Video thumbnails, Old AI tags, File list, Open-source parts |
 
 A button keeps its verb: "Look for faces", "Save dates". A sentence can still say "name faces" or "make a second copy", as long as it isn't the name of a page.

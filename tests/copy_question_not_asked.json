@@ -3,6 +3,10 @@
   "/api/delete",
   "/api/duplicates/delete"
  ],
+ "Only the photos somebody picked, by hand, into the folder they picked: files are renamed on the same drive, and Undo is beside it": [
+  "/api/folders/move",
+  "/api/folders/new"
+ ],
  "Puts things back where they were: undo never asks": [
   "/api/reorganize/undo",
   "/api/datefix/undo",
@@ -41,6 +45,7 @@
   "/api/portable/copy"
  ],
  "Only looks, or only plans": [
+  "/api/people-look",
   "/api/reorganize/preview",
   "/api/same-folders/compare",
   "/api/second-copy/look",
@@ -81,6 +86,8 @@
   "/api/events/move",
   "/api/events/regroup",
   "/api/folder-labels",
+  "/api/folders/label",
+  "/api/folders/forget-label",
   "/api/people",
   "/api/people/delete",
   "/api/people/details",

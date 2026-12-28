@@ -41,6 +41,9 @@ Safety:
 The copy goes to the top of the drive or into a folder there (`into`), which is then a library of its own that opens like a
 drive (`drives.folder_libraries`, `in_folder` in library.json).
 
+With labels on folders (ownfolders.py: Family, Property, Work ...) only the ticked ones go (`going`). What stays leaves nothing on the copy:
+no file, preview, name, tag, event or folder name (`stay_ids`, `_forget_left`, `_forget_labels`). The copy keeps the ticked labels in library.json.
+
 A finished copy of this library can be brought up to date later: see clone_update.py.
 """
 from __future__ import annotations
@@ -55,8 +58,9 @@ import sys
 import threading
 import time
 import uuid
+from collections import Counter
 
-from . import archive, copycheck, diag, drives, jobs, labels, licensing, livephotos, metadata, paths, portable, progress, safety, scanner, vault, platforms
+from . import archive, claude_tags, copycheck, diag, drives, jobs, labels, licensing, livephotos, metadata, ownfolders, paths, portable, progress, safety, scanner, vault, platforms
 from .catalog import Library, now, story_rows
 from .reorganize import SIDECAR_EXTS
 from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS, SKIP_FILES
@@ -217,7 +221,7 @@ def targets(lib: Library) -> list[dict]:
                     "type": d.get("type") or "", "fs": d.get("fs") or "", "total": d.get("total"), "free": d.get("free"),
                     "small_files": _small_files(d), "only_on": platforms.only_on(d.get("fs")), "resume": resume, "cant": why, "empty_library": empty, "update": update,
                     "holds": [] if resume or why or update else _their_folders(d["root"]),
-                    "resume_with": {"archive": bool(mark.get("include_archive")), "extras": mark.get("extras") or []}
+                    "resume_with": {"archive": bool(mark.get("include_archive")), "extras": mark.get("extras") or [], "labels": mark.get("labels")}
                     if resume else None})
     return out
 
@@ -298,6 +302,8 @@ class Plan:
         self.stay_ids: set[int] = set()  # photos of the catalog that aren't for the copy: gone from the drive, left out or private
         self.private: list[str] = []   # folders that stay here: private ones, and work inside another folder (labels.py)
         self.loud: dict[str, int] = {}  # folders the app never looks in -> photos and videos inside
+        self.labels: dict[str, dict] = {}  # label (ownfolders.py) -> what of the library has it
+        self.apart: set[int] = set()   # ...the ones in stay_ids because of their label
 
     def total(self, group: str) -> int:
         return sum(i[2] for i in self.items if i[3] == group)
@@ -314,9 +320,10 @@ def _is_dir(e: os.DirEntry) -> bool:
 
 
 def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | tuple = (), look: bool = False,
-              check=lambda: None, only: set[str] | None = None) -> Plan:
+              check=lambda: None, only: set[str] | None = None, going: set[str] | None = None) -> Plan:
     """What the copy will hold. look=True also measures everything else on the drive, for the page to offer.
-    only: just these photos and the files that belong to them (an update, clone_update.py)."""
+    only: just these photos and the files that belong to them (an update, clone_update.py).
+    going: only the folders with these labels (ownfolders.py); None is all of them."""
     p = Plan()
     root = lib.drive_root
     norm = os.path.normcase
@@ -325,6 +332,9 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
     catalogued, seen = set(), set()  # seen: planned already, or never offered as another file
     is_private = labels.private_check(lib)
     archive.ensure_schema(c)
+    places = ownfolders.Places(lib)
+    label_of: dict[str, str] = {}  # path -> label
+    apart: dict[str, list[str]] = {}  # folder -> names of the photos in it whose label doesn't go
     stays: set[str] = set()  # what the app made of photos that stay here: previews, by path
     for r in c.execute("SELECT id, path, folder, filename, kind, status, thumb, archived_from FROM photos ORDER BY path"):
         # missing: not family files any more as far as the app knows; offered if they're back (never the private ones)
@@ -335,6 +345,15 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
             if r["status"] == "archived":
                 seen.add(norm(r["path"]))
             continue
+        label = label_of[r["path"]] = places.of_photo(r["id"], r["folder"], r["archived_from"])
+        if not places.goes(r["id"], r["folder"], r["archived_from"], going):
+            p.stay_ids.add(r["id"])
+            p.apart.add(r["id"])
+            if r["thumb"]:
+                stays.add(norm(f"{drives.LIB_DIR}/{r['thumb']}"))
+            seen.add(norm(r["path"]))  # a ticked folder around it doesn't bring it either
+            apart.setdefault(r["folder"], []).append(r["filename"])
+            continue
         catalogued.add(norm(r["path"]))
         if r["status"] == "archived":
             seen.add(norm(r["path"]))
@@ -344,9 +363,16 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
             continue
         folders.setdefault(r["folder"], []).append(r)
 
-    def add(e, rel, size, group):
+    def add(e, rel, size, group, label=None, kind=None):
         p.items.append((e, rel.replace("/", os.sep), size, group))
         seen.add(norm(rel))
+        if label:
+            n = p.labels.setdefault(label, {"files": 0, "documents": 0, "bytes": 0, "big": 0, "archived": 0, "archived_bytes": 0, "archived_big": 0})
+            was = "archived_" if group == "archive" else ""
+            n[was + "bytes"] += size
+            n[was + "big"] += size > FAT_MAX
+            if kind:
+                n["archived" if was else "documents" if kind == "document" else "files"] += 1
 
     # 1. the photos, videos and documents in the catalog, with the files that belong to them
     for folder, rows in folders.items():
@@ -363,7 +389,7 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
         except OSError as ex:
             p.errors += [(r["path"], diag.plain(ex)) for r in rows]
             continue
-        want: dict[str, str] = {}  # names of files that belong to a photo here -> its group
+        want: dict[str, tuple[str, str]] = {}  # names of files that belong to a photo here -> its group and label
         for r in rows:
             group = "archive" if r["status"] == "archived" else "family"
             e = here.get(norm(r["filename"]))
@@ -377,33 +403,34 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
             except OSError as ex:
                 p.errors.append((r["path"], diag.plain(ex)))
                 continue
-            add(e.path, r["path"], size, group)
+            label = label_of[r["path"]]
+            add(e.path, r["path"], size, group, label, r["kind"])
             if group == "archive":
                 p.archived += 1
             elif r["kind"] in p.kinds:
                 p.kinds[r["kind"]] += 1
             if r["kind"] == "document":
                 continue
-            stem = os.path.splitext(r["filename"])[0]
-            names = {x + ext for x in (r["filename"].lower(), stem.lower()) for ext in SIDECAR_EXTS}
-            if livephotos._orig_stem(stem):  # IMG_O1.AAE: the iPhone's recipe for the unedited photo
-                names.add(livephotos._orig_stem(stem).lower() + ".aae")
-            for n in names:
-                want[n] = "family" if "family" in (group, want.get(n)) else group
+            for n in _beside(r["filename"]):
+                if want.get(n, ("",))[0] != "family":
+                    want[n] = (group, label)
         if safety.breaks(folder) == "a DVD" and any(r["kind"] == "video" for r in rows):  # its menus and lists too, or it plays nowhere
-            want.update({n.lower(): want.get(n.lower(), "family") for n in (e.name for e in here.values())})
+            want.update({n.lower(): want.get(n.lower(), ("family", label_of[rows[0]["path"]])) for n in (e.name for e in here.values())})
         for e in here.values():
             rel = f"{folder}/{e.name}" if folder else e.name
             if e.name.lower() not in want or norm(rel) in catalogued or not e.is_file(follow_symlinks=False):
                 continue
             try:
-                add(e.path, rel, e.stat().st_size, want[e.name.lower()])
+                add(e.path, rel, e.stat().st_size, *want[e.name.lower()])
             except OSError as ex:
                 p.errors.append((rel, diag.plain(ex)))
 
     if only is not None:
         _still_here(lib)
         return p
+
+    for folder, names in apart.items():  # what belongs to a photo that stays, stays (unless a photo that goes has it too)
+        seen.update(norm(f"{folder}/{n}" if folder else n) for name in names for n in _beside(name))
 
     # 2. the app, at the top of the copy
     apps = _apps_for_copy(lib)
@@ -429,8 +456,12 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
             if top and (low in CATALOG_FILES or low.startswith(("catalog.sqlite", ".tmp-")) or (
                     low == portable.INFO and _app_exe())):  # it says which version is on this drive
                 continue
+            if p.apart and (inside.split("/")[0].lower() == "claude-tags" or top and low == "known-places.json"):
+                continue  # they name photos and places that stay here (_catalog writes the places that go)
             rel = f"{drives.LIB_DIR}/{f}" if top else f"{drives.LIB_DIR}/{inside}/{f}"
             if norm(rel) in seen or norm(rel) in stays or low == "stories.json" and top:  # the copy gets its own (Cloner._catalog)
+                continue
+            if going is not None and group == "archive" and not ownfolders.goes(places.label(inside.partition("/")[2]), going):
                 continue
             of = _made_for(inside, f)
             if of is not None and of in p.stay_ids:
@@ -442,9 +473,23 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
 
     # 4. everything else on the drive: only what the person picked, or measured for the page
     if look or extras:
-        _others(p, lib, seen, set(extras), look, check, is_private)
+        _others(p, lib, seen, set(extras), look, check, is_private, places, going)
     _still_here(lib)
     return p
+
+
+def _beside(filename: str) -> set[str]:
+    """Names, in lower case, of the files that may belong to this photo."""
+    stem = os.path.splitext(filename)[0]
+    names = {x + ext for x in (filename.lower(), stem.lower()) for ext in SIDECAR_EXTS}
+    if livephotos._orig_stem(stem):  # IMG_O1.AAE: the iPhone's recipe for the unedited photo
+        names.add(livephotos._orig_stem(stem).lower() + ".aae")
+    return names
+
+
+def _names_left(rejected: str, known: set[str]) -> str | None:
+    """The people a face isn't (faces.rejected), without the ones nobody on the copy knows."""
+    return "\n".join(n for n in rejected.split("\n") if n.lower() in known) or None
 
 
 def _still_here(lib: Library) -> None:
@@ -469,7 +514,7 @@ def _apps_for_copy(lib: Library) -> list[tuple[str, str]]:
     return out
 
 
-def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check, is_private) -> None:
+def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check, is_private, places, going) -> None:
     root = lib.drive_root
     said = labels.read(lib)
     own = portable.is_system_drive(root) and sys.platform == "win32"
@@ -484,12 +529,14 @@ def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check, is
         if os.path.normcase(rel) in seen or not e.is_file(follow_symlinks=False):
             return
         size = e.stat().st_size
-        o = p.others.setdefault(name, {"name": name, "files": 0, "bytes": 0, "media": 0, "big": 0,
+        o = p.others.setdefault(name, {"name": name, "files": 0, "bytes": 0, "media": 0, "big": 0, "labels": {},
                                        "in_library": name in family, "work": said.get(name) == "work"})
-        o["files"] += 1
-        o["bytes"] += size
-        o["big"] += size > FAT_MAX
-        o["media"] += _is_media(e.name, size)
+        its = o["labels"].setdefault(places.label(rel.rpartition("/")[0]), {"files": 0, "bytes": 0, "media": 0, "big": 0})
+        for n in (o, its):
+            n["files"] += 1
+            n["bytes"] += size
+            n["big"] += size > FAT_MAX
+            n["media"] += _is_media(e.name, size)
         if name in extras:
             p.items.append((e.path, rel.replace("/", os.sep), size, f"other:{name}"))
 
@@ -517,6 +564,7 @@ def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check, is
             if is_private(rel_dir) or (rel_dir != start and said.get(rel_dir) == "work"):  # never part of a folder that was ticked
                 p.private.append(rel_dir)
                 continue
+            taken = ownfolders.goes(places.label(rel_dir), going)  # else its files stay, whatever was ticked around it
             try:
                 entries = _list(lib.abs_path(rel_dir))
             except OSError as ex:
@@ -533,7 +581,7 @@ def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check, is
                             stack.append(rel)
                         elif not _inside(e.path, lib.lib_dir):
                             loud(e, rel, False)
-                    else:
+                    elif taken:
                         note(name, e, rel)
                 except OSError as ex:
                     if name in extras:
@@ -554,7 +602,7 @@ def _others(p: Plan, lib: Library, seen: set, extras: set, look: bool, check, is
                 found.add(e.name)
                 if look or e.name in extras:
                     walk(e.name, e.name)
-            elif look or LOOSE in extras:
+            elif (look or LOOSE in extras) and ownfolders.goes(places.label(""), going):
                 note(LOOSE, e, e.name)
         except OSError as ex:
             if e.name in extras or LOOSE in extras:
@@ -620,7 +668,30 @@ def _measured(lib: Library, p: Plan) -> dict:
     return {"files": p.kinds["photo"] + p.kinds["video"], "documents": p.kinds["document"],
             "bytes": p.total("family") + p.total("library") + p.total("app") + os.path.getsize(lib.db_path),
             "archived": p.archived, "archived_bytes": p.total("archive"), "big": big["family"],
-            "archived_big": big["archive"], "gone": len(p.gone), **_left(p)}
+            "archived_big": big["archive"], "gone": len(p.gone), **_left(p),
+            # each label by itself, for the ticks: "rest" is the app and the previews, which any copy has
+            **_by_label(lib, p.labels), "rest": p.total("library") + p.total("app") + os.path.getsize(lib.db_path)}
+
+
+def _by_label(lib: Library, n: dict[str, dict]) -> dict:
+    """`labels`: the ticks. `groups`: what to add up for them, because a folder with two labels goes along once."""
+    keys = ("files", "documents", "bytes", "big", "archived", "archived_bytes", "archived_big")
+    groups = [{"labels": ownfolders.parts(k), **{x: v.get(x, 0) for x in keys}} for k, v in n.items()]
+    return {"labels": [{"name": x, **{k: sum(g[k] for g in groups if x in g["labels"]) for k in keys}} for x in ownfolders.used(lib)],
+            "groups": groups}
+
+
+def _catalog_by_label(lib: Library) -> dict[str, dict]:
+    """The same numbers from the catalog, until the drive is measured."""
+    places, out = ownfolders.Places(lib), {}
+    if not places.rows:
+        return out
+    for r in lib.conn().execute("SELECT id, folder, kind, status, archived_from, COALESCE(size, 0) size FROM photos WHERE status!='missing'"):
+        n = out.setdefault(places.of_photo(r["id"], r["folder"], r["archived_from"]), Counter())
+        old = r["status"] == "archived"
+        n["archived" if old else "documents" if r["kind"] == "document" else "files"] += 1
+        n["archived_bytes" if old else "bytes"] += r["size"]
+    return out
 
 
 _survey: Survey | None = None
@@ -634,13 +705,13 @@ def estimate(lib: Library, again: bool = False) -> dict:
     with _survey_lock:
         s = _survey
         if s is None or s.lib.lib_dir != lib.lib_dir or s.state == "stopped" or (
-                s.state != "working" and (again or time.monotonic() - s.finished > Survey.FRESH)):
+                s.state != "working" and (again or (s.result and [x["name"] for x in s.result["labels"]] != ownfolders.used(lib)) or time.monotonic() - s.finished > Survey.FRESH)):
             if s:
                 s.stop.set()
             s = _survey = Survey(lib)
             s.thread.start()
         s.wanted = time.monotonic()
-    if s.state == "done" and s.result:
+    if s.state == "done" and s.result and [x["name"] for x in s.result["labels"]] == ownfolders.used(lib):
         return {**s.result, "measuring": False, "failed": False}
     c = lib.conn()
     n = {r["k"]: r for r in c.execute(
@@ -650,7 +721,7 @@ def estimate(lib: Library, again: bool = False) -> dict:
     return {"files": of("photo", "n") + of("video", "n"), "documents": of("document", "n"),
             "bytes": of("photo", "b") + of("video", "b") + of("document", "b"), "archived": of("archived", "n"),
             "archived_bytes": of("archived", "b"), "big": 0, "archived_big": 0, "gone": 0, "others": [],
-            "private": [], "closed": [], "closed_count": 0, "loud": [],
+            "private": [], "closed": [], "closed_count": 0, "loud": [], **_by_label(lib, _catalog_by_label(lib)), "rest": 0,
             "measuring": s.state != "failed", "failed": s.state == "failed"}
 
 
@@ -668,7 +739,8 @@ THEIRS = "Another file with this name is on that drive already, and it was left 
 
 class Cloner:
     def __init__(self, lib: Library, target: dict, include_archive: bool = False, extras: list[str] | tuple = (),
-                 name: str = "", note: str = ""):
+                 name: str = "", note: str = "", going: list[str] | None = None):
+        self.going = None if going is None else sorted({str(x) for x in going})  # the labels that go along (ownfolders.py); None: all
         self.name, self.note = name.strip()[:80], note.strip()[:600]  # for whoever gets it: the library's name, a few words
         self.lib = lib
         self.target = target
@@ -682,9 +754,10 @@ class Cloner:
         self.resuming = False
         self.app_theirs = False
         self.wrote: dict[str, float] = {}  # files an earlier or this run put on the copy: path -> file time
+        self.begun: set[str] = set()       # files it started on, which a power cut may have left half
         self.digests: dict[str, str] = {}  # ...and what was read here when each was copied (_digest)
         self.result = {"target": target.get("letter") or self.root, "label": target.get("label") or "",
-                       "volume_id": target.get("volume_id"), "in_folder": target.get("in_folder"), "include_archive": self.include_archive, "extras": self.extras,
+                       "volume_id": target.get("volume_id"), "in_folder": target.get("in_folder"), "include_archive": self.include_archive, "extras": self.extras, "labels": self.going,
                        "copied": 0, "already": 0, "skipped": [], "errors": [], "app_copied": False, "finished": False,
                        "phase": "copy", "checked": 0, "recopied": 0, "bad": [], "bad_count": 0,
                        "missing": 0, "gone": 0, "app": None, "left": None, "photos": 0, "people": 0}
@@ -744,8 +817,9 @@ class Cloner:
     def _clone(self) -> None:
         job = self.ctl
         job.progress(0, 0, "Measuring what to copy…")
-        plan = make_plan(self.lib, self.include_archive, self.extras, look=True, check=job.check)
-        self.result["left"] = _left(plan, self.extras)
+        plan = make_plan(self.lib, self.include_archive, self.extras, look=True, check=job.check, going=self._going())
+        self.result["left"] = {**_left(plan, self.extras), "apart": len(plan.apart),
+                               "labels": [x for x in ownfolders.used(self.lib) if self.going is not None and x not in self.going]}
         items = plan.items
         self.resuming = _resumable(self.target, self.lib)
         if not self.resuming and _empty_library(self.target):
@@ -762,7 +836,7 @@ class Cloner:
         os.makedirs(self.dest_lib, exist_ok=True)
         paths.write_json(os.path.join(self.dest_lib, IN_PROGRESS),
                          {"source": self.lib.info.get("id"), "started": now(), "include_archive": self.include_archive,
-                          "extras": self.extras, "in_folder": bool(self.target.get("in_folder"))})
+                          "extras": self.extras, "labels": self.going, "in_folder": bool(self.target.get("in_folder"))})
         for rel, msg in plan.errors:
             self._miss("errors", rel, msg)
         self.result["gone"] = len(plan.gone)
@@ -775,6 +849,9 @@ class Cloner:
         self.good = good
         self._catalog(good, plan)
         self.result["finished"] = not self.result["missing"]
+
+    def _going(self) -> set[str] | None:
+        return None if self.going is None else set(self.going)
 
     def _copy_all(self, items: list) -> list[tuple[str, str, bool]]:
         """Copy the files that aren't there yet. Returns (source, path on the copy, ours to replace) for every file
@@ -804,6 +881,8 @@ class Cloner:
                     done += size
                     job.progress(done)
                     continue
+                log.write(json.dumps([rel.replace(os.sep, "/"), None]) + "\n")
+                log.flush()
                 try:
                     end = self._copy(src, dst, done, rel)
                 except OSError as e:
@@ -840,6 +919,9 @@ class Cloner:
                     try:
                         rel, at, *digest = json.loads(line)
                         rel = str(rel).replace("/", os.sep)
+                        if at is None:
+                            self.begun.add(rel)
+                            continue
                         self.wrote[rel] = float(at)
                         if digest and digest[0]:
                             self.digests[rel] = str(digest[0])
@@ -871,13 +953,24 @@ class Cloner:
         except OSError:
             return True  # not there: free to write
 
+    def _cut_off(self, rel: str) -> bool:
+        """A file that was all there, but not yet written down as ours, when the power went. It didn't exist before (`_copy_all`)."""
+        try:
+            return rel in self.begun and rel not in self.wrote and os.path.getsize(os.path.join(self.root, rel)) == os.path.getsize(self.lib.abs_path(rel.replace(os.sep, "/")))
+        except OSError:
+            return False
+
     def _take_off(self, planned: set[str]) -> None:
         """Files an earlier run put on the copy that don't belong to it any more: hidden, archived, moved or
         deleted here since, or in a folder that was ticked then and isn't now."""
-        for rel in sorted(set(self.wrote) - planned):
+        for rel in sorted((set(self.wrote) | self.begun) - planned):
             dst = os.path.join(self.root, rel)
-            if self._ours(rel) and os.path.isfile(dst):
-                _remove(dst)
+            part = os.path.isfile(_long(dst + PART))
+            if part:
+                _remove(_long(dst + PART))
+            if part or ((self._ours(rel) or self._cut_off(rel)) and os.path.isfile(dst)):
+                if os.path.isfile(dst):
+                    _remove(dst)
                 d = os.path.dirname(rel)
                 while d:  # and the folders that leaves empty
                     try:
@@ -1071,6 +1164,75 @@ class Cloner:
         except (ValueError, TypeError):
             pass
 
+    def _forget_labels(self, out: sqlite3.Connection) -> None:
+        """A copy with only some labels: nothing else in its catalog says what was in the other folders. The photos themselves are gone from
+        it already (_forget_left); this is what the app keeps by name or path."""
+        ownfolders.for_copy(self.lib, out, self._going())
+        there = {r[0] for r in out.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        for t in ("phone_imports", "to_sort", "imports"):
+            if t in there:
+                out.execute(f'DELETE FROM "{t}"')
+        for t in ("origins", "file_changes", "deleted_files"):  # photos deleted here long ago, too
+            if t in there:
+                out.execute(f'DELETE FROM "{t}" WHERE photo_id IS NULL OR photo_id NOT IN (SELECT id FROM photos)')
+        # a sunset that was in the house's folder first goes along without saying so
+        places = ownfolders.Places(self.lib)
+        stays = lambda path: bool(path) and not ownfolders.goes(places.label(path.rpartition("/")[0]), self.going)  # noqa: E731
+        if "origins" in there:
+            for pid, orig in out.execute("SELECT photo_id, orig_path FROM origins").fetchall():
+                if stays(orig):
+                    out.execute("UPDATE origins SET (orig_path, orig_filename, orig_folder)=(SELECT path, filename, folder FROM photos WHERE id=?)"
+                                " WHERE photo_id=?", (pid, pid))
+        for t, a, b in (("file_changes", "from_path", "to_path"), ("crops", "path", "new_path")):
+            if t in there:
+                out.executemany(f"DELETE FROM {t} WHERE id=?", [(i,) for i, x, y in out.execute(f"SELECT id, {a}, {b} FROM {t}").fetchall() if stays(x) or stays(y)])
+        # what is left of photos that were deleted here
+        out.execute("DELETE FROM stories WHERE target='photo' AND target_key NOT IN (SELECT path FROM photos)")
+        out.execute("DELETE FROM events WHERE id NOT IN (SELECT event_id FROM photos WHERE event_id IS NOT NULL)")
+        out.execute("DELETE FROM stories WHERE target='event' AND CAST(target_key AS INTEGER) NOT IN (SELECT id FROM events)")
+        for i, folder in out.execute("SELECT id, folder FROM events").fetchall():
+            if stays(folder + "/x"):
+                out.execute("UPDATE events SET folder=(SELECT folder FROM photos WHERE event_id=? ORDER BY id LIMIT 1) WHERE id=?", (i, i))
+        # somebody or a place that is only in what stays: no name, birth date or story of theirs
+        out.execute("DELETE FROM people WHERE name COLLATE NOCASE NOT IN (SELECT t.name FROM tags t JOIN photo_tags pt ON pt.tag_id=t.id"
+                    " WHERE t.grp='People' AND pt.status!='rejected')")
+        # "this isn't Pat", or a guess that it might be, on a photo that goes
+        out.execute("DELETE FROM photo_tags WHERE status='rejected' AND tag_id IN (SELECT t.id FROM tags t WHERE t.grp='People'"
+                    " AND NOT EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.tag_id=t.id AND pt.status!='rejected'))")
+        known = {r[0].lower() for r in out.execute("SELECT t.name FROM tags t JOIN photo_tags pt ON pt.tag_id=t.id WHERE t.grp='People'")}
+        if "person_refs" in there:
+            out.executemany("DELETE FROM person_refs WHERE person=?", [(n,) for (n,) in out.execute("SELECT DISTINCT person FROM person_refs").fetchall() if n.lower() not in known])
+        if "faces" in there:
+            for i, person, no in out.execute("SELECT id, person, rejected FROM faces WHERE person IS NOT NULL OR rejected IS NOT NULL").fetchall():
+                if person and person.lower() not in known:
+                    out.execute("UPDATE faces SET person=NULL, person_source=NULL, match=NULL WHERE id=?", (i,))
+                if no:
+                    left = _names_left(no, known)
+                    if left != no:
+                        out.execute("UPDATE faces SET rejected=? WHERE id=?", (left, i))
+        if "person_links" in there:
+            out.execute("DELETE FROM person_links WHERE a COLLATE NOCASE NOT IN (SELECT name FROM people) OR b COLLATE NOCASE NOT IN (SELECT name FROM people)")
+        out.execute("DELETE FROM stories WHERE target='person' AND target_key COLLATE NOCASE NOT IN (SELECT name FROM people)")
+        out.execute("DELETE FROM stories WHERE target='place' AND NOT EXISTS (SELECT 1 FROM tags WHERE grp='Places'"
+                    " AND (name=target_key COLLATE NOCASE OR name LIKE '%/' || target_key OR name LIKE target_key || '/%' OR name LIKE '%/' || target_key || '/%'))")
+        out.execute("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM photo_tags)")
+        out.execute("DELETE FROM meta WHERE key IN ('people_not_same', 'free_names') OR key LIKE 'merge_people:%'")
+        row = out.execute("SELECT value FROM meta WHERE key='scan_folders'").fetchone()
+        if row:
+            o = json.loads(row[0])
+            out.execute("UPDATE meta SET value=? WHERE key='scan_folders'",
+                        (json.dumps({k: [f for f in v if ownfolders.goes(places.label(f), self.going)] for k, v in o.items()}),))
+            if "kept_out" in there:
+                out.executemany("DELETE FROM kept_out WHERE path=?", [(p,) for (p,) in out.execute("SELECT path FROM kept_out").fetchall()
+                                                                       if not ownfolders.goes(places.label(p.rpartition("/")[0]), self.going)])
+        known = claude_tags.load_known_places(self.lib)
+        goes = {r[0].lower() for r in out.execute("SELECT name FROM tags WHERE grp='Places'")}
+        known["places"] = [x for x in known.get("places", []) if str(x.get("tag") or x.get("name") or "").removeprefix("Places/").lower() in goes]
+        have = {r[0] for r in out.execute("SELECT path FROM photos")}
+        for x in known["places"]:
+            x["confirmed_photos"] = [f for f in x.get("confirmed_photos") or [] if f in have]
+        paths.write_json(os.path.join(self.dest_lib, "known-places.json"), known)
+
     def _stories(self, out: sqlite3.Connection) -> None:
         """The plain copy of the stories, of the ones that go along."""
         out.row_factory = sqlite3.Row
@@ -1080,6 +1242,8 @@ class Cloner:
             out.row_factory = None
         if rows:
             paths.write_json(os.path.join(self.dest_lib, "stories.json"), {"version": 1, "stories": rows})
+        elif os.path.exists(os.path.join(self.dest_lib, "stories.json")):  # from a run that had more ticked
+            _remove(os.path.join(self.dest_lib, "stories.json"))
 
     def _trim_pictures(self, catalog: str) -> None:
         """The small pictures travel as one file each for photos and faces: only the ones of photos in the copy's catalog may be in it."""
@@ -1117,7 +1281,7 @@ class Cloner:
             try:
                 src.backup(out)
                 out.execute("PRAGMA foreign_keys = ON")
-                for t in ("merge_undo", "merge_runs", "merge_differs", "copy_covers", "copy_checks",
+                for t in ("merge_undo", "merge_runs", "merge_differs", "copy_covers", "copy_checks", "copy_apart",
                           "vault_wipe", "vault_scrub", "vault_todo"):  # what was merged into this drive is undone here, not on the copy, and a copy has no copy of its own yet
                     out.execute(f"DROP TABLE IF EXISTS {t}")
                 progress.forget(out)  # what was done here is this drive's: the copy begins its own
@@ -1128,6 +1292,8 @@ class Cloner:
                     if path not in plan.known and i not in plan.stay_ids and status not in ("missing", "archived"):
                         self._miss("errors", path, "It was added or moved here while the copy was being made.")
                 self._forget_left(out, left)
+                if self.going is not None:
+                    self._forget_labels(out)
                 out.executemany("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?"
                                 " AND status!='archived') WHERE id=?", [(e, e) for e in {x[3] for x in left if x[3]}])
                 out.commit()
@@ -1158,6 +1324,9 @@ class Cloner:
         if self.target.get("in_folder"):
             info["in_folder"] = True
         info.pop("updated_at", None)  # when this library is a copy itself
+        info.pop("labels", None)
+        if self.going is not None:  # what an update may bring (clone_update.py), and what a check may miss (secondcheck.py)
+            info["labels"] = self.going
         info.pop("note", None)  # one that came with this library was for its owner
         if self.name:
             info["name"] = self.name
@@ -1167,6 +1336,7 @@ class Cloner:
             paths.write_json(os.path.join(self.dest_lib, portable.INFO),
                              {"version": portable.__version__, "file": self.result["app"]})
         paths.write_json(os.path.join(self.dest_lib, "library.json"), info)
+        ownfolders.stayed(self.lib, info["id"], plan.apart)
         if self.result["missing"]:  # not finished: the marker stays, so the same drive can be tried again
             mark = _marker(self.root)
             mark["holds"] = _signature(dst)

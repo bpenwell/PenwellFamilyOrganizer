@@ -22,9 +22,10 @@ import stat
 import threading
 import time
 import unicodedata
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-from . import clone, copycheck, diag, drives, jobs, labels, safety
+from . import clone, copycheck, diag, drives, jobs, labels, ownfolders, paths, safety
 from .catalog import Library, now
 
 FOLDER, FILE = "checks", "check.sqlite"
@@ -252,6 +253,18 @@ class Check:
         if not os.path.isdir(self.root):
             raise CantCheck(f"{self.name} was unplugged. Plug it back in, then go on with the check.")
 
+    # ---- whose copy it is
+    def _who(self) -> None:
+        """A copy made for somebody with only some labels: what stayed here isn't missing there, and is never copied over to them."""
+        info = paths.read_json(os.path.join(self.root, drives.LIB_DIR, drives.MARKER), {}) or {}
+        mine = info.get("cloned_from") and info.get("cloned_from") == (self.lib.info or {}).get("id")
+        self.going = info.get("labels") if mine else None
+        self.private, self.outside = labels.private_check(self.lib), labels.outside(self.lib)
+        self.places, self.apart = ownfolders.Places(self.lib), Counter()
+        at = {r["id"]: r["path"] for r in self.lib.conn().execute(
+            "SELECT id, path FROM photos WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(list(self.places.going)),))}
+        self.moving = {at[i].lower(): to for i, to in self.places.going.items() if i in at}
+
     # ---- what is on both drives
     def _list_both(self) -> None:
         self.phase = "list"
@@ -259,7 +272,7 @@ class Check:
         c = self.c
         run = (_meta(c, "run") or 0) + 1
         _set(c, "run", run)
-        self.private = labels.private_check(self.lib)
+        self._who()
         for table, root, own in (("here", self.lib.drive_root, self.lib.lib_dir), ("there", self.root, os.path.join(self.root, drives.LIB_DIR))):
             batch, n, said = [], 0, 0.0
             where = "the drive with your photos" if table == "here" else self.name
@@ -294,8 +307,24 @@ class Check:
             f" grp=excluded.grp, digest=CASE WHEN {same} THEN {table}.digest END{more.format(same=same)}, size=excluded.size, mtime=excluded.mtime", rows)
         self.c.commit()
 
+    def _stays(self, path: str) -> str | None:
+        """Why this file isn't for that copy: its label, or "" for one that is hidden, private or not in the library. None: it is."""
+        arch = f"{drives.LIB_DIR}/Archive/"
+        if self.going is None:
+            return None
+        if path.startswith(arch):
+            path = path[len(arch):]
+        elif path.startswith(drives.LIB_DIR + "/") or self.private(path) or self.outside(path):
+            return ""
+        for folder in (path.rpartition("/")[0], self.moving.get(path.lower())):  # on its way to another folder: both have to go
+            if folder is not None and not ownfolders.goes(self.places.label(folder), self.going):
+                return ownfolders.shown(self.places.label(folder))
+        return None
+
     def _walk(self, root: str, own: str):
         """(path, path to compare by, size, time, group) of every file that counts. A folder that won't open and a file that can't be looked at have no size."""
+        table_here = root == self.lib.drive_root
+
         def step() -> bool:
             self.ctl.check()
             return True
@@ -320,6 +349,10 @@ class Check:
                 if st and not stat.S_ISREG(st.st_mode):
                     continue
                 group = "hidden" if at.endswith("/Vault/") else "private" if self.private.any and self.private(path) else ""
+                label = self._stays(path) if table_here else None
+                if label is not None:
+                    self.apart[label] += 1
+                    continue
                 path = path.encode("utf-8", "replace").decode("utf-8")  # a name that can't be written down can't be opened again: not read, never passed
                 yield path, _low(path), st.st_size if st else None, st.st_mtime if st else None, group
 
@@ -485,7 +518,7 @@ class Check:
         c = self.c
         self.ctl.note = "Almost done: writing down what was found"
         res = _count(c)
-        res.update(at=now(), started=_meta(c, "started"), same_disk_unknown=bool(self.target.get("same_disk_unknown")))
+        res.update(apart=sum(self.apart.values()), apart_labels=sorted(x for x in self.apart if x), at=now(), started=_meta(c, "started"), same_disk_unknown=bool(self.target.get("same_disk_unknown")))
         _set(c, "result", res)
         c.commit()
         copycheck.record(self.lib, self.target, self._safe(), sum(res[k] for k in BAD), "checked")
@@ -507,13 +540,15 @@ class Check:
     def _words(self) -> str:
         r = self.result
         n = sum(r[k] for k in BAD)
-        return f"Your second copy on {self.name} has everything." if not n else f"{diag.n_of(n, 'file')} on {self.name} {'needs' if n == 1 else 'need'} a look."
+        return f"Your second copy on {self.name} has everything{' you picked' if r.get('apart') else ''}." if not n else f"{diag.n_of(n, 'file')} on {self.name} {'needs' if n == 1 else 'need'} a look."
 
     # ---- copying over what is missing
     def _fill(self) -> None:
         self.phase = "fill"
         c = self.c
+        self._who()  # a folder may have got another label since the check
         rows = c.execute("SELECT * FROM here WHERE state='missing' ORDER BY path").fetchall()
+        rows = [r for r in rows if self._stays(r["path"]) is None]
         need = sum(r["size"] for r in rows)
         free = shutil.disk_usage(self.root).free
         if need + clone.HEADROOM > free:

@@ -29,7 +29,7 @@ window.earlyPanel = (changed) => {
   const save = async (btn, items) => {
     const r = await busy(btn, 'Saving…', () => guard(() => api('/api/early/use', { items })));
     if (!r) return;
-    toastAction(`Date fixed for ${plural(r.changed, 'photo')}.${r.moving ? ' They\'re moving to the right folder.' : ''}${r.waits ? ' Some files stay where they are until you move them in Manage › Clean up › Folders.' : ''}`, 'Undo', async () => {
+    toastAction(`Date fixed for ${plural(r.changed, 'photo')}.${r.moving ? ' They\'re moving to the right folder.' : ''}${r.waits ? ' Some files stay where they are until you move them in Manage › Folders › Sort photos.' : ''}`, 'Undo', async () => {
       const u = await guard(() => api('/api/datefix/forget', { ids: r.ids }));
       if (u) { toast('Put the old dates back.'); again(); }
     });

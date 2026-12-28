@@ -3,7 +3,7 @@
 * `thumbnail(path)` is the first page as a small picture: a PDF is drawn by PDFium, everything else is painted from what docread.py reads.
 * `page(path)` is a Word file, spreadsheet or slide show as one plain web page: no scripts, nothing loaded from anywhere.
 * `Looks` is the background job. It works like posters.py and writes only inside the library folder: the picture goes in `photos.thumb`, so
-  hiding, archiving, copying and Family folders take it along like the preview of a photo. AI tags and "On this day" leave documents out by kind.
+  hiding, archiving, copying and leaving a folder out take it along like the preview of a photo. AI tags and "On this day" leave documents out by kind.
   Documents on the screen come first (`first`). One that can't be shown is remembered in `document_looks`, and so is one that was begun twice and
   never finished: a file that takes the app down with it isn't tried forever.
 """
