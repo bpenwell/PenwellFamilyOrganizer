@@ -359,6 +359,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * Family files are only renamed with `safety.move_new`; what is needed to undo a change is written with `safety.Journal` before it. A new `os.remove`,
   `os.replace`, `shutil.rmtree` ... fails `tests/test_drive_safety.py` until it was looked at and counted in `tests/file_changes_allowed.json`. A new way
   to change files gets a `*_cut_off_at_any_step_*` test there.
+* A new column on a table that exists already goes in with `catalog.add_column`: two threads can open an older catalog at the same moment (a test checks).
 * Any new long-running job uses a `jobs.Job` (call `checkpoint()` between pieces, `progress()` for time left) so the
   family can pause or stop it and the processor limit applies.
 * Changes the family makes quickly one after another (naming faces) go through `saveInTurn(label, fn, refresh)` in

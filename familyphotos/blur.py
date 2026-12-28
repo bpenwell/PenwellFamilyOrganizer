@@ -27,7 +27,7 @@ import threading
 from PIL import Image, ImageFilter, ImageStat
 
 from . import jobs, thumbcache
-from .catalog import Library
+from .catalog import Library, add_column
 
 # Tuned on real family photos' previews: most that people called blurry scored 10-250 (a few only partly
 # blurry ones scored higher), while sharp ones from the same days scored 340-5800.
@@ -120,11 +120,11 @@ def blur_pct(score) -> int | None:
 def ensure_schema(c) -> None:
     cols = {r[1] for r in c.execute("PRAGMA table_info(photos)")}
     if "sharpness" not in cols:  # -1 = couldn't tell (no preview); NULL = not worked out yet
-        c.execute("ALTER TABLE photos ADD COLUMN sharpness REAL")
+        add_column(c, "photos", "sharpness REAL")
     if "blur_ok" not in cols:  # 1 = a family member said it's fine
-        c.execute("ALTER TABLE photos ADD COLUMN blur_ok INTEGER NOT NULL DEFAULT 0")
+        add_column(c, "photos", "blur_ok INTEGER NOT NULL DEFAULT 0")
     if "sharp_v" not in cols:  # which version of the score `sharpness` holds (SCORE_VERSION)
-        c.execute("ALTER TABLE photos ADD COLUMN sharp_v INTEGER")
+        add_column(c, "photos", "sharp_v INTEGER")
     c.execute("CREATE INDEX IF NOT EXISTS ix_photos_sharp ON photos(sharpness)")
     c.commit()
 
