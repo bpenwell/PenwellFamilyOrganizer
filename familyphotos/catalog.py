@@ -48,6 +48,33 @@ def has_phrase(text, phrase: str) -> bool:
     Also a SQL function on every catalog connection, for searches in "quotes"."""
     return bool(text) and _phrase_rx(phrase).search(_plain_text(str(text))) is not None
 
+
+def _search_text(s: str) -> str:
+    """Small letters without accents or apostrophes, so "jose" is in "José" and "grandmas" in "Grandma's"."""
+    s = s.lower()
+    if not s.isascii():
+        s = "".join(ch for ch in unicodedata.normalize("NFD", s) if not unicodedata.combining(ch))
+    return re.sub("['\u2018\u2019\u02bc]", "", s)
+
+
+@functools.lru_cache(maxsize=256)
+def _says_rx(words: str, how: str) -> re.Pattern:
+    # hyphens are optional ("tshirt", "t-shirt"), and words may be split by anything ("bar harbor", "Bar_Harbor")
+    rx = r"[\W_]*".join("-?".join(re.escape(ch) for ch in w) for w in _search_text(words).split())
+    if how != "part":  # a digit beside a letter begins a new word: "2005Christmas"
+        first, last = words.strip()[:1], words.strip()[-1:]
+        rx = (r"(?<!\d)" if first.isdigit() else r"(?<![^\W\d_])") + rx
+        if how == "word":
+            rx += r"(?!\d)" if last.isdigit() else r"(?:e?s)?(?![^\W\d_])"
+    return re.compile(rx)
+
+
+def says(text, words: str, how: str) -> bool:
+    """Are these words in the text? `how`: "part" anywhere, "start" where a word begins ("email" in "Emailed pictures"),
+    "word" only as whole words (their plural too). Also a SQL function on every catalog connection (search.py)."""
+    return bool(text) and _says_rx(words, how).search(_search_text(str(text))) is not None
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS photos (
@@ -292,6 +319,7 @@ class Library:
             diag.watch(c)  # notes who is saving, so a "database is locked" can say what held the catalog
             c.row_factory = sqlite3.Row
             c.create_function("has_phrase", 2, has_phrase, deterministic=True)
+            c.create_function("says", 3, says, deterministic=True)
             c.execute("PRAGMA foreign_keys = ON")
             # fewer trips to a slow external drive: big page cache; memory-mapped reads only on this computer's own drive
             c.execute("PRAGMA cache_size = -16384")

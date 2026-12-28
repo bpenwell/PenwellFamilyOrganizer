@@ -435,7 +435,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 // ---------------------------------------------------------------- state
 const S = {
   lib: null, drive: null, view: 'photos', q: '', mode: 'search', tool: null,
-  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, label: null, somebody: null },
+  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, person: null, label: null, somebody: null },
   order: 'desc', seed: 1, items: [], shifted: 0, total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
@@ -444,7 +444,7 @@ function queryString(extra = {}) {
   const p = new URLSearchParams();
   if (S.q) p.set('q', S.q);
   for (const t of S.f.tag) p.append('tag', t);
-  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'label', 'somebody']) if (S.f[k] != null) p.set(k, S.f[k]);
+  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'label', 'somebody']) if (S.f[k] != null) p.set(k, S.f[k]);
   for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots']) if (S.f[k]) p.set(k, '1');
   p.set('order', S.order);
   if (S.order === 'shuffle') p.set('seed', S.seed);
@@ -456,7 +456,7 @@ const organizeOn = () => !!S.lib;
 // Videos have their own tab, so browsing the Photos tab leaves them out unless "Show videos here too" is on.
 // A search finds every photo and video that matches. Documents are only in their own tab; a search says how many match (documentNote).
 const withVideos = () => PREF.get('withVideos', false);
-const photoQuery = (extra = {}) => queryString({ nodocs: '1', ...(withVideos() || S.q || S.f.place ? {} : { novideo: '1' }), ...extra });
+const photoQuery = (extra = {}) => queryString({ nodocs: '1', ...(withVideos() || S.q || S.f.place || S.f.person ? {} : { novideo: '1' }), ...extra });
 
 // ---------------------------------------------------------------- boot
 async function boot() {
@@ -1550,12 +1550,13 @@ function activeFilters() {
   one('since', 'Just imported');
   one('folder', `Folder: ${S.f.folder}`);
   one('place', `Place: ${S.f.place}`);
+  one('person', `Photos of ${S.f.person}`);
   one('label', `Label: ${S.f.label}`);
   one('somebody', SOMEBODY[S.f.somebody] || 'People in it');
   return list;
 }
 function activeFilterCount() {
-  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'label', 'somebody', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots'].filter((k) => S.f[k]).length;
+  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'label', 'somebody', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots'].filter((k) => S.f[k]).length;
 }
 
 function rememberSearch(q) {
@@ -1673,7 +1674,7 @@ async function loadFacets(attempt = 0) {
     facet('Photos', kinds.photo || 0, () => S.f.kind === 'photo', () => toggle('kind', 'photo')),
     facet('Videos', kinds.video || 0, () => S.f.kind === 'video', () => toggle('kind', 'video')),
     kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => openDocumentsFor(S.q, S.f.year), 'Documents have their own tab') : null,
-    kinds.video && !S.q && !S.f.place ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
+    kinds.video && !S.q && !S.f.place && !S.f.person ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
       'Videos have their own tab. Turn this on to see them mixed in with the photos as well.') : null].filter(Boolean), 'kind');
   videoNote(kinds.video || 0, f.videos_hidden, !S.q || S.f.kind || !kinds.photo);
   documentNote(kinds.document || 0, f.documents_hidden);
@@ -1783,7 +1784,22 @@ function countsNote(q, filters, what, showAll) {
     h('button', { onclick: showAll }, `Show all ${what}`));
 }
 
-function renderChips(chips, dym, people) {
+// "Found in": where the word that was searched turned up. A search looks everywhere; this is how to narrow it down to one tag.
+function foundNote(f) {
+  if (!f) return null;
+  const n = (k) => Number(k).toLocaleString();
+  const parts = f.tags.map((t) => h('button', { class: 'link', title: 'Only show the photos with this tag', onclick: () => {
+    const id = String(t.id);
+    S.tagNames[id] = t.name;
+    if (!S.f.tag.includes(id)) S.f.tag.push(id);
+    refreshPhotos();
+  } }, `${t.name.split('/').pop()} (${n(t.n)})`));
+  for (const [k, label] of [['names', 'folder and file names'], ['events', 'events'], ['stories', 'stories'], ['said', 'what is said in videos'], ['camera', 'camera']]) {
+    if (f[k]) parts.push(h('span', {}, `${label} (${n(f[k])})`));
+  }
+  return h('div', { class: 'found-note small muted' }, h('span', {}, 'Found in:'), parts);
+}
+function renderChips(chips, dym, people, found) {
   const box = $('#chips');
   if (!box) return;
   put(box);
@@ -1797,14 +1813,15 @@ function renderChips(chips, dym, people) {
       ` (${dym.total.toLocaleString()} ${dym.total === 1 ? 'item' : 'items'})?`));
   }
   for (const c of chips) {
-    const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' || c.type === 'shots' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
+    const kind = c.type === 'tag' ? 'words' : c.type === 'years' || c.type === 'date' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' || c.type === 'shots' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
     add(box, h('span', { class: 'chip word' + (c.missing_birth_date ? ' warn' : ''), title: !c.missing_birth_date ? null : c.type === 'birthday' ? 'Add the full birth date (month, day and year) on the People page to find birthdays' : 'Add a birth date on the People page to search by age' },
       h('b', {}, kind), c.label, chipX(c, (q) => { S.q = q; const b = $('header.top input[type=search]'); if (b) b.value = q; refreshPhotos(); })));
   }
   // one person's photos: their Growing up page is a click away
   const who = chips.filter((c) => c.type === 'tag' && c.group === 'person');
-  if (who.length === 1 && chips.length === 1 && typeof window.openGrowing === 'function') {
-    add(box, h('button', { class: 'link grow-link', onclick: () => window.openGrowing(who[0].label) }, `${who[0].label} growing up ›`));
+  const one = who.length === 1 && chips.length === 1 ? who[0].label : !chips.length ? S.f.person : null;
+  if (one && typeof window.openGrowing === 'function') {
+    add(box, h('button', { class: 'link grow-link', onclick: () => window.openGrowing(one) }, `${one} growing up ›`));
   }
   for (const [label, clear] of activeFilters()) {
     add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label,
@@ -1833,6 +1850,8 @@ function renderChips(chips, dym, people) {
   }
   add(box, h('span', { class: 'spacer' }), total, order, again,
     infoTip('This time of year shows photos from around today\'s date, in any year.'));
+  const where = foundNote(found);
+  if (where) add(box, where);
 }
 // "No people" and the like: photos nobody looked at yet are looked at now, and join the list when that's done
 const LOOK = { timer: 0, q: '', seen: 0 };  // `seen`: how many were looked at when the list was last filled
@@ -1864,7 +1883,7 @@ const PHOTO_SORTS = [
 ];
 const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first', small: 'Smallest first' };
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
-function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, label: null, somebody: null }; }
+function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, person: null, label: null, somebody: null }; }
 
 let loading = 0;      // the request number of the page load in flight, 0 when idle
 let observer;
@@ -1908,7 +1927,7 @@ async function fetchPhotos(reset, attempt) {
   S.someOf = !!(r.people && r.people.mode === 'some');  // a search for several people that shows photos with some of them
   if (reset) {
     if (S.f.somebody) lookForPeople(true);
-    renderChips(r.chips, r.did_you_mean, r.people);
+    renderChips(r.chips, r.did_you_mean, r.people, r.found);
     const q = S.q;
     if (q && r.total) setTimeout(() => { if (S.q === q) rememberSearch(q); }, 2500);
   }
@@ -4845,7 +4864,7 @@ async function applyRoute() {
         resetFilterOnly();
         S.q = p.get('q') || '';
         S.f.tag = p.getAll('tag');
-        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'label', 'somebody']) if (p.has(k)) S.f[k] = p.get(k);
+        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'label', 'somebody']) if (p.has(k)) S.f[k] = p.get(k);
         for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots']) S.f[k] = p.get(k) === '1';
         S.order = PHOTO_SORTS.some(([v]) => v === p.get('order')) ? p.get('order') : 'desc';
         S.seed = Number(p.get('seed')) || newSeed();
