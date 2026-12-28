@@ -2,6 +2,18 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.81.0 — 2026-12-28
+
+You can now press Undo right after you archive photos, and they go back where they were.
+
+- When you archive or delete a photo and one that looks the same stays in your library, the question says so.
+- Deleting for good still can't be undone.
+
+The arrows, turn and crop buttons on a photo's own page are clearer and easier to press.
+
+- Crop… is now beside the turn buttons, at the top left of the photo.
+- When you crop, the corners are easier to grab, and faint lines help you line things up.
+
 ## 2.80.0 — 2026-12-28
 
 Similar photos now go by the date, place, people and tags too, not only by how a photo looks.
