@@ -80,7 +80,7 @@ One or two words, and the same everywhere: the menu, the checklist, the heading 
 | Import | Phone photos, Drive photos, Names and tags |
 | Clean up | Long tasks, Screenshots, Duplicates, Blurry, Thumbnails, Dates, Archive, Deleted folder |
 | People and tags | People, Events, AI tags, AI suggestions, Speech |
-| Share and back up | Copy drive, Check copy, App on drive, Hidden photos |
+| Share and back up | Copy drive, Share people, Check copy, App on drive, Hidden photos |
 | Folders | Your folders, Sort photos, Original folders, Duplicate folders |
 | Settings and help | Progress, Help, Updates, Refresh, Product key, Switch drive, Desktop icon, Activity, Report problem, Library details, Video thumbnails, Old AI tags, File list, Open-source parts |
 
