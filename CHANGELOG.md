@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.89.1 — 2026-12-28
+
+Fixed: Progress could take half a minute to open on a big drive.
+
+- The page shows straight away, and each part fills in as soon as it's counted.
+- The app now gets these numbers ready in the background, and only while the computer has time for it.
+
 ## 2.89.0 — 2026-12-28
 
 You can now leave your pets and what was said in your videos out of a copy you give someone.
