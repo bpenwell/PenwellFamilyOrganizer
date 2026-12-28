@@ -335,7 +335,9 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
     `suggest.js` search suggestions, `organize.js` Sort photos page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` the Slideshow (full-screen random photos, themes) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
 * `.github/workflows/build.yml` tests, builds and releases for Windows and Linux; `mac.yml` does the same for Macs beside it and adds the .dmg files to the release
-  when they pass, because GitHub's Macs can keep a job waiting. `tools/build_app.py` makes the Mac and Linux downloads; `tests/smoke_app.py` and
+  when they pass, because GitHub's Macs can keep a job waiting for hours: one release at a time, then the newest that waits, so many releases never get Mac files. Never link to
+  `releases/latest` for a Mac file: the download page finds the newest release that has them (`macFiles`), and `tiers.json` names one that always works. A pull request gets a Mac only
+  for the files listed in mac.yml; a new file that is different on a Mac goes on that list. `tools/build_app.py` makes the Mac and Linux downloads; `tests/smoke_app.py` and
   `tests/smoke_update.py` open and update the finished download. Something new that depends on the system gets a check there.
 * `tools/third_party_notices.py` THIRD-PARTY-NOTICES.txt at build time (docs/open-source.md), shown by Manage › Open-source parts;
   a new bundled part that isn't a Python package needs an entry in `parts()` and its licence in `tools/licences/`.
