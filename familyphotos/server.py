@@ -9,6 +9,7 @@ from collections import OrderedDict
 import mimetypes
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import threading
@@ -3624,6 +3625,9 @@ class Handler(BaseHTTPRequestHandler):
             home = portable.home_drive(ds)
             return self._json({"drives": ds, "last_volume_id": paths.settings().get("last_volume_id"),
                                "home_volume_id": home["volume_id"] if home and not portable.is_system_drive(home["root"]) else None})
+        if path == "/api/drive-room":  # how full the open drive is now
+            u = shutil.disk_usage(STATE.require_lib().drive_root)
+            return self._json({"total": u.total, "free": u.free})
         if path == "/api/desktop-icon":
             return self._json(desktopicon.status())
         if path == "/api/portable":

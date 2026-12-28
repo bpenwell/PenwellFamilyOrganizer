@@ -26,7 +26,7 @@ from datetime import datetime
 from PIL import Image, ImageOps
 
 from . import diag, metadata, safety  # noqa: F401  (lets Pillow open HEIC photos from iPhones)
-from .catalog import Library, now
+from .catalog import Library, add_column, now
 
 try:  # where each photo came from, for matching an edited photo to its untouched master copy (lineage.py)
     from . import lineage
@@ -49,7 +49,7 @@ def ensure_schema(c) -> None:
               " backup TEXT, box TEXT, made TEXT, undone INTEGER NOT NULL DEFAULT 0, orig_filename TEXT,"
               " orig_size INTEGER, orig_sha1 TEXT, orig_content_key TEXT, new_path TEXT)")
     if "new_path" not in {r[1] for r in c.execute("PRAGMA table_info(crops)")}:  # where the changed photo was saved
-        c.execute("ALTER TABLE crops ADD COLUMN new_path TEXT")
+        add_column(c, "crops", "new_path TEXT")
     c.commit()
 
 

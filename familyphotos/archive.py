@@ -25,7 +25,7 @@ import shutil
 import sys
 
 from . import diag, livephotos, safety
-from .catalog import Library, now
+from .catalog import Library, add_column, now
 
 FOLDER = "Archive"
 
@@ -37,9 +37,9 @@ class CantArchive(Exception):
 def ensure_schema(c) -> None:
     cols = {r[1] for r in c.execute("PRAGMA table_info(photos)")}
     if "archived_from" not in cols:
-        c.execute("ALTER TABLE photos ADD COLUMN archived_from TEXT")
+        add_column(c, "photos", "archived_from TEXT")
     if "archived_at" not in cols:
-        c.execute("ALTER TABLE photos ADD COLUMN archived_at TEXT")
+        add_column(c, "photos", "archived_at TEXT")
     c.execute("CREATE INDEX IF NOT EXISTS ix_photos_archived ON photos(archived_at) WHERE status='archived'")
     c.commit()
 

@@ -26,7 +26,7 @@ import threading
 import unicodedata
 
 from . import jobs, lineage
-from .catalog import Library
+from .catalog import Library, add_column
 
 RULES = 1  # photos.shot_v: pictures judged by older rules are judged again when the drive opens
 SURE, MAYBE = 2, 1
@@ -121,8 +121,8 @@ def ensure_schema(c) -> None:
     for name, kind in (("shot", "INTEGER"), ("shot_why", "TEXT"), ("shot_ok", "INTEGER NOT NULL DEFAULT 0"),
                        ("shot_v", "INTEGER"), ("shot_note", "INTEGER")):  # shot_note: NULL = the file wasn't asked yet
         if name not in cols:
-            c.execute(f"ALTER TABLE photos ADD COLUMN {name} {kind}")
-            if name == "shot_ok" and c.execute("SELECT 1 FROM sqlite_master WHERE name='thumb_kept'").fetchone():
+            added = add_column(c, "photos", f"{name} {kind}")
+            if added and name == "shot_ok" and c.execute("SELECT 1 FROM sqlite_master WHERE name='thumb_kept'").fetchone():
                 # kept on the Thumbnails page before screenshots had a page of their own: not asked again
                 c.execute("UPDATE photos SET shot_ok=1 WHERE id IN (SELECT photo_id FROM thumb_kept)")
     c.execute("CREATE INDEX IF NOT EXISTS ix_photos_shot ON photos(shot) WHERE shot > 0")

@@ -248,6 +248,18 @@ def _file_facts(db_path: str) -> str:
 
 
 _schema_lock = threading.Lock()
+
+
+def add_column(c: sqlite3.Connection, table: str, column: str) -> bool:
+    """Add a column ("v INTEGER") an older catalog doesn't have yet. False when another thread or another copy of the app added it
+    since the caller looked: SQLite has no "IF NOT EXISTS" for columns, so whoever comes second gets an error."""
+    try:
+        c.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+    except sqlite3.OperationalError as e:
+        if "duplicate column name" not in str(e).lower():
+            raise
+        return False
+    return True
 _indexed: set[str] = set()  # catalogs whose indexes were checked by this process
 
 
@@ -357,7 +369,7 @@ class Library:
                     c.commit()
                 cols = {r[1] for r in c.execute("PRAGMA table_info(photos)")}
                 if "sha1" not in cols:  # catalogs made by v0.1.0
-                    c.execute("ALTER TABLE photos ADD COLUMN sha1 TEXT")
+                    add_column(c, "photos", "sha1 TEXT")
                     c.commit()
                 c.execute("CREATE INDEX IF NOT EXISTS ix_photos_sha1 ON photos(sha1)")
                 if not {"faces", "face_scans", "person_refs"} <= have:  # catalogs made before faces, or before shared pictures of people
@@ -399,10 +411,10 @@ class Library:
 
                 _people_schema(c)
                 if "dhash" not in cols:  # look-alike hash for duplicates (v0.7.0)
-                    c.execute("ALTER TABLE photos ADD COLUMN dhash TEXT")
+                    add_column(c, "photos", "dhash TEXT")
                     c.commit()
                 if "content_key" not in cols:  # picture identity that survives date writes and renames (v1.0.0)
-                    c.execute("ALTER TABLE photos ADD COLUMN content_key TEXT")
+                    add_column(c, "photos", "content_key TEXT")
                     c.execute("CREATE INDEX IF NOT EXISTS ix_photos_ckey ON photos(content_key)")
                     c.commit()
                 if "look" not in cols:  # finer look-alike check (v2.3)
@@ -422,10 +434,10 @@ class Library:
 
                     _speech_schema(c)
                 if "view_turns" not in cols:  # a photo turned for viewing only, file untouched (v2.3)
-                    c.execute("ALTER TABLE photos ADD COLUMN view_turns INTEGER NOT NULL DEFAULT 0")
+                    add_column(c, "photos", "view_turns INTEGER NOT NULL DEFAULT 0")
                     c.commit()
                 if "priority" not in cols:  # favorites (1) and low priority (-1) for searches (v2.6)
-                    c.execute("ALTER TABLE photos ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
+                    add_column(c, "photos", "priority INTEGER NOT NULL DEFAULT 0")
                     c.commit()
                 if "live" not in cols:  # iPhone Live Photos: the photo has a short clip beside it (v2.7)
                     from .livephotos import ensure_schema as _live_schema

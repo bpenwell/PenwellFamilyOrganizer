@@ -96,7 +96,9 @@ def test_scan_box_adds_folders_and_never_takes_any_out(page):  # noqa: F811
     old.click()
     page.locator(".tree input[value='Old PC/c']").uncheck()
     _shot(page, "scan-folders.png")
-    page.click("text=Start looking")
+    # the scans above are "done" as well: only ask how it stands once this one has begun
+    with page.expect_response(lambda r: r.url.endswith("/api/scan") and r.request.method == "POST"):
+        page.click("text=Start looking")
     until(page, "(await api('/api/scan')).state === 'done'")
     assert page.evaluate("async () => (await api('/api/folders?volume_id=' + S.drive.volume_id)).picked") == {"take": [], "skip": ["Old PC/c"]}
     assert not asked and not page.errors
