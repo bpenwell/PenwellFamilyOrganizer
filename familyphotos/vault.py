@@ -803,8 +803,9 @@ def put_back(lib: Library, key: bytes, entry: str) -> dict:
         p["mtime"] = st.st_mtime
         if p.get("event_id") and not c.execute("SELECT 1 FROM events WHERE id=?", (p["event_id"],)).fetchone():
             p["event_id"] = None
-        if c.execute("SELECT 1 FROM photos WHERE id=?", (old_id,)).fetchone():
-            p.pop("id")
+        # taken since, also by one that was deleted: what is kept about that one isn't about this photo
+        if any(c.execute(f"SELECT 1 FROM {t} WHERE {k}=?", (old_id,)).fetchone() for t, k in (("photos", "id"), ("origins", "photo_id"), ("file_changes", "photo_id"))):
+            p["id"] = c.execute(f"SELECT {lineage.NEW_ID}").fetchone()[0]
         cols = {r[1] for r in c.execute("PRAGMA table_info(photos)")}
         row = {k: v for k, v in p.items() if k in cols}
         new_id = c.execute(f'INSERT INTO photos ({",".join(row)}) VALUES ({",".join("?" * len(row))})',

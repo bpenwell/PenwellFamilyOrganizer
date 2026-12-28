@@ -246,7 +246,9 @@ def sharpen_photo(lib: Library, pid: int) -> dict:
     keep = ("taken_at", "date_source", "camera_make", "camera_model", "lat", "lon", "event_id")
     vals = {"path": new_rel, "folder": folder, "filename": filename, "ext": ".jpg", "kind": "photo",
             "status": "ok", "added_at": now(), **{k: r[k] for k in keep}}
-    new_id = c.execute(f"INSERT INTO photos({', '.join(vals)}) VALUES ({', '.join('?' * len(vals))})",
+    from . import lineage
+
+    new_id = c.execute(f"INSERT INTO photos(id, {', '.join(vals)}) VALUES ({lineage.NEW_ID}, {', '.join('?' * len(vals))})",
                        list(vals.values())).lastrowid
     c.execute("INSERT INTO photo_tags (photo_id, tag_id, source, confidence, status, note, updated_at)"
               " SELECT ?, tag_id, source, confidence, status, note, ? FROM photo_tags WHERE photo_id=? AND status!='rejected'",
@@ -254,8 +256,6 @@ def sharpen_photo(lib: Library, pid: int) -> dict:
     c.execute("INSERT INTO enhanced (photo_id, source_id, kind, model, made) VALUES (?,?,?,?,?)",
               (new_id, pid, "sharpen", MODEL, now()))
     # the copy's original is the source photo's original, so it can be matched to the master drive too
-    from . import lineage
-
     lineage.record(lib, pid, "sharpen-copy", new_path=new_rel, commit=False)
     cols = ("orig_path, orig_filename, orig_folder, content_key, sha1, quick_hash, dhash, taken_at, size, volume_id,"
             " recorded_at")
