@@ -8,6 +8,7 @@ import re
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 from . import ai_prompt
 from .open_models import OpenModel
@@ -28,14 +29,18 @@ def clean(text):
     return re.sub(r"\d{12}", "…", re.sub(r"arn:aws\S*?:([\w-]+/)", r"\1", " ".join(str(text).split())))
 
 
-def compare(model, ask=None, photo=_photo, clock=time.monotonic):
+def question(photo):
     with ThreadPoolExecutor(6) as pool:
         images = [{"n": n, "media_type": "image/jpeg", "data": d} for n, d in enumerate(pool.map(photo, PHOTOS), 1)]
-    ctx = {"event_id": 1, "mode": "event", "folder": "Pictures", "photo_count": len(images),
-           "photos": [{"n": im["n"], "path": f"Pictures/{im['n']}.jpg", "date_source": "file"} for im in images]}
+    return {"event_id": 1, "mode": "event", "folder": "Pictures", "photo_count": len(images),
+            "photos": [{"n": im["n"], "path": f"Pictures/{im['n']}.jpg", "date_source": "file"} for im in images]}, images
+
+
+def compare(model, ask=None, photo=_photo, clock=time.monotonic):
+    ctx, images = question(photo)
     began = clock()
     try:
-        answer, spent = (ask or OpenModel(model, timeout=PATIENCE).ask)(ctx, images)
+        answer, spent = (ask or partial(OpenModel(model).once, timeout=PATIENCE))(ctx, images)
         took, used = clock() - began, answer["usage"]
         head = f"{took:.0f} s, {used['input_tokens']} in, {used['output_tokens']} out, ${spent / 1e6:.4f}"
     except Exception as e:   # noqa: BLE001  a test never breaks the deploy
@@ -49,8 +54,30 @@ def compare(model, ask=None, photo=_photo, clock=time.monotonic):
     return clean(f"{head} | " + " | ".join(said))[:ROOM]
 
 
+def steady(model, times, ask=None, photo=_photo, clock=time.monotonic):
+    """The same question `times` times at once, plain and held to the schema: how many answers can be used, and how long they take."""
+    ctx, images = question(photo)
+
+    def once(strict):
+        began = clock()
+        try:
+            answer, _ = (ask or partial(OpenModel(model, strict=strict).once, timeout=PATIENCE))(ctx, images)
+            photos = ai_prompt.to_tag_file(ai_prompt.read_reply(answer), ctx)["photos"]
+            return clock() - began, "" if len(photos) == len(images) else f"{len(photos)} photos", answer["usage"]["output_tokens"]
+        except Exception as e:   # noqa: BLE001
+            return clock() - began, clean(e)[:120], 0
+    said = []
+    for word, strict in (("plain", False), ("schema", True)):
+        with ThreadPoolExecutor(times) as pool:
+            got = list(pool.map(once, [strict] * times))
+        took = sorted(t for t, _, _ in got)
+        said.append(f"{word}: {sum(not why for _, why, _ in got)} of {times} good, {took[0]:.0f} to {took[-1]:.0f} s, "
+                    f"{max(n for _, _, n in got)} out at most" + "".join("; " + w for w in sorted({why for _, why, _ in got if why})[:3]))
+    return " | ".join(said)
+
+
 def handler(event, context):
-    model = event["ResourceProperties"]["Model"]
-    said = "" if event["RequestType"] == "Delete" else compare(model)
+    model, times = event["ResourceProperties"]["Model"], int(event["ResourceProperties"].get("Times") or 0)
+    said = "" if event["RequestType"] == "Delete" else steady(model, times) if times else compare(model)
     print("AI COMPARE", model, said, flush=True)
     return {"PhysicalResourceId": "compare-" + re.sub(r"\W", "-", model), "Data": {"Says": said or "-"}}
