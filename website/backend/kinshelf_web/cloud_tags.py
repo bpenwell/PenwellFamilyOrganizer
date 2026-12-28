@@ -2,7 +2,7 @@
 
   POST /api/tag         {context, images} -> {tags, used, limit, left}   Authorization: Bearer <product key>
   POST /api/tag/left    {} -> {open, used, limit, left}                  the same header: what the app says before anything is sent
-  GET  /api/tag/check   {open, works, at, why}                           does the AI answer? Tries one made-up picture now and then
+  GET  /api/tag/check   {open, works, asks, at, why}                           does the AI answer? Tries one made-up picture now and then
 
 A plan comes with a number of photos (tiers.json `ai_photos`), shared by everybody on it. The photos of a request are set aside
 before the AI is asked and given back when it fails. Behind that number stands an amount of money for each plan and for the whole service,
@@ -184,4 +184,5 @@ class CloudTags:
             last = {"at": now, "works": not why, "why": why, "micros": spent}
             self.store.put_counters("AICLOUD", "CHECK", last)
         works = bool(last.get("works")) if self.ai else self.s.dev
-        return {"open": self._open(), "works": works, "at": last.get("at", 0), "why": last.get("why", "") if self.ai else "NotSetUp"}
+        asks = "anthropic" if isinstance(self.ai, Anthropic) else "bedrock" if self.ai else ""   # the privacy page has to say the same
+        return {"open": self._open(), "works": works, "asks": asks, "at": last.get("at", 0), "why": last.get("why", "") if self.ai else "NotSetUp"}

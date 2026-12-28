@@ -142,7 +142,7 @@ def test_without_the_project_nothing_is_sent_or_made_up():
     app = site()
     app.cloud.ai = None
     assert call(app, app.ann)[0] == 423
-    assert call(app, method="GET", path="/api/tag/check")[1] == {"open": False, "works": False, "at": 0, "why": "NotSetUp"}
+    assert call(app, method="GET", path="/api/tag/check")[1] == {"open": False, "works": False, "asks": "", "at": 0, "why": "NotSetUp"}
 
 
 def test_a_failed_try_gives_the_photos_back_but_its_cost_counts(capsys):
@@ -280,7 +280,7 @@ def test_the_words_dynamodb_gets():
 
 
 # ---- straight to Anthropic ----
-def test_a_saved_key_is_found_without_a_deploy_and_goes_before_bedrock(capsys):
+def test_a_saved_key_is_found_without_a_deploy_and_goes_before_bedrock(capsys, monkeypatch):
     kept, now = {}, [0]
     app = site()
     app.cloud._key = anthropic_api.KeyInSSM("/p", get=lambda name: kept.get(name, ""), clock=lambda: now[0])
@@ -290,6 +290,8 @@ def test_a_saved_key_is_found_without_a_deploy_and_goes_before_bedrock(capsys):
     assert isinstance(app.cloud.ai, AI)            # not asked for on every request
     now[0] = 61
     assert app.cloud.ai.key == "sk-ant-1"
+    monkeypatch.setattr(anthropic_api.Anthropic, "ask", lambda self, ctx, images: AI().ask(ctx, images))
+    assert call(app, method="GET", path="/api/tag/check")[1]["asks"] == "anthropic"
     app.cloud._key.get = lambda name: 1 / 0        # a look that fails keeps the one from before
     now[0] = 130
     assert app.cloud.ai.key == "sk-ant-1" and "sk-ant" not in capsys.readouterr().out

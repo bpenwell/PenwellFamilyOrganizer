@@ -94,7 +94,7 @@ prompt for your own AI agent.
 | --- | --- |
 | `POST /api/tag` | `{context, images}` with the product key as `Authorization: Bearer`; answers `{tags, used, limit, left}` |
 | `POST /api/tag/left` | `{open, used, limit, left}`: what the app says before anything is sent |
-| `GET /api/tag/check` | `{open, works, at, why}`: does the AI answer? It tries one drawing of a sailboat, at most every 6 hours |
+| `GET /api/tag/check` | `{open, works, asks, at, why}`: does the AI answer, and is it asked at `anthropic` or `bedrock`? It tries one drawing of a sailboat, at most every 6 hours |
 
 * **How much somebody has**: `ai_photos` in `tiers.json` (20,000 Personal, 40,000 Family) for each plan, counted for everybody on it
   together (`AIUSE#<email>` / `TOTAL`). One preview is one photo. They are set aside before the AI is asked, in one step, so two computers
