@@ -1761,6 +1761,9 @@ def share_post(path: str, body: dict) -> dict:
         if path == "/api/share/tell":
             return sharefile.tell(body.get("to"), body.get("people"), str(body.get("from") or ""))
         if path == "/api/share/answer":
+            if body.get("yes") is True and body.get("check") is True:
+                sharefile.check_email(body.get("email"))
+                return {"ok": True}
             sharefile.answer(str(body.get("id") or ""), body.get("yes") is True, str(body.get("email") or ""))
             return {"ok": True}
         if path != "/api/share/open":
