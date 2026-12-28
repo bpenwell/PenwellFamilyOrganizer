@@ -92,7 +92,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     lock (every POST not in `FREE_POSTS` answers 402, apart from naming the first `FREE_NAMES` people), admin override `auto` (unlocked while `KEYS_REQUIRED` is False) / `off` / `on` (from source only); `web/licence.js` Manage › Product key, and without one the Unlock everything page; work the app starts by itself asks `unlocked_for(lib)`; `count_computer` tells the website which computers use a key (2 each, any drives; no answer never locks)
   * `onecopy.py` one copy of the app at a time and one for each library: `claim`/`let_go` (a named mutex on Windows, a lock in the temp folder elsewhere, nothing on the
     drive), taken before the app starts and in `_open_library`; a second start brings the first forward (`first_copy`)
-  * `progress.py` Manage › Progress (`web/progress.js`, "See your progress" on the Next up card): who can be found now, then what was done, counted from what the catalog keeps anyway, so work from before it existed counts.
+  * `progress.py` Manage › Progress (`web/progress.js`, "See your progress" on the Next up card): first `story`, at the start + added - cleared = now (the family asked for the original number up front; it must always add up,
+    so all four come from the same rows), then who can be found now, what was done, counted from what the catalog keeps anyway, so work from before it existed counts, and a bar for each year.
     Done and left are never one fraction or a percentage (the family asked for this). `progress_marks` keeps the start and every import, never a total of the library (it would tell that a photo was hidden); a copy handed down begins its own.
     "That's enough" (meta `progress_enough`) finishes a step: `stepTodo` in manage.js, not `stepLeft`, is what is still offered
   * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
@@ -153,6 +154,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     from `how="fill"` (copies missing files over, new files only, read back). Private and hidden files are only ever a number; `forget` when a photo is hidden
   * `lineage.py` original path/name/fingerprint of every photo the app changes (`lineage.record` before,
     `lineage.after` after); used by date writes, deletes, scan-found moves, crops, merges
+    a new row in `photos` takes its id from `lineage.NEW_ID`, or it gets the id of a deleted photo and with it that one's original name
   * `datefix.py` writes fixed dates into files (EXIF + file name) with backups and undo; `parse_typed_date` reads typed dates;
     `date_fixes.prev_*` keeps the date a fix replaced so `forget` can undo it before it's written
     several dates on one photo or video (an album page, a sheet of stills): the first is `photos.taken_at`, the others are in `photo_dates` (`other_days`, `set_other_days`), and search, the years,

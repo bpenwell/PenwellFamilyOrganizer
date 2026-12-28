@@ -15,7 +15,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import ahead, diag, drives, jobs, knownsums, livephotos, metadata, ownfolders, reading, safety
+from . import ahead, diag, drives, jobs, knownsums, lineage, livephotos, metadata, ownfolders, reading, safety
 from .catalog import Library, now
 
 SKIP_DIRS = {
@@ -758,8 +758,6 @@ class ScanJob:
         rel, _, _, mtime = item
         old = cands.pop(0)
         folder, filename = (rel.rsplit("/", 1) if "/" in rel else ("", rel))
-        from . import lineage
-
         c = self.lib.conn()
         moved_id = c.execute("SELECT id FROM photos WHERE path=?", (old,)).fetchone()
         if moved_id:  # moved or renamed outside the app: remember where it was
@@ -831,7 +829,7 @@ class ScanJob:
             vals["added_at"] = now()
             cols = ", ".join(vals)
             q = ", ".join("?" for _ in vals)
-            pid = c.execute(f"INSERT INTO photos({cols}) VALUES ({q})", list(vals.values())).lastrowid
+            pid = c.execute(f"INSERT INTO photos(id, {cols}) VALUES ({lineage.NEW_ID}, {q})", list(vals.values())).lastrowid
             self.new += 1
         for grp, name in info["tags"]:
             self.lib.set_tag(pid, grp, name, source="file")

@@ -35,6 +35,11 @@ CREATE TABLE IF NOT EXISTS file_changes (
 CREATE INDEX IF NOT EXISTS ix_changes_photo ON file_changes(photo_id);
 """
 
+# The id of a photo that comes in, for its INSERT. SQLite would give it the id of the last photo again once that one was deleted, and with it
+# that one's original name, folder and history, which stay here for good.
+NEW_ID = ("(SELECT 1 + MAX(COALESCE((SELECT MAX(id) FROM photos), 0), COALESCE((SELECT MAX(photo_id) FROM origins), 0),"
+          " COALESCE((SELECT MAX(photo_id) FROM file_changes), 0)))")
+
 
 def ensure_schema(c) -> None:
     c.executescript(SCHEMA)

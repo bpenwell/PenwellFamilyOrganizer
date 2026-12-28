@@ -1,32 +1,75 @@
-/* Manage › Progress (progress.js): the photos first, then the numbers */
-.prog { max-width: 1040px; display: grid; gap: 26px; }
-.prog h3 { margin: 0; font-family: var(--serif); font-size: 26px; line-height: 1.2; text-wrap: balance; }
+/* Manage › Progress (progress.js): one page of the album. The photos at the start and now, prints of the family, a bar for every year, then done and left */
+.prog { display: grid; gap: 34px; --soft: color-mix(in srgb, var(--muted) 65%, var(--ink)); }
+.prog h3 { margin: 0; font-family: var(--serif); font-size: 21px; line-height: 1.25; text-wrap: balance; }
 .prog p { margin: 6px 0 0; }
-.prog-prints { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
-.prog-prints button { padding: 0; aspect-ratio: 1; overflow: hidden; border: 7px solid var(--print); border-radius: 2px; background: var(--chip); box-shadow: var(--shadow); }
-.prog-prints button:hover { box-shadow: var(--shadow-lift); }
+.prog-soft { color: var(--soft); }
+
+/* the start, what became of it, and now */
+.prog-story { display: grid; grid-template-columns: auto minmax(180px, 1fr) auto; gap: 14px 30px; align-items: center; padding-top: 4px; }
+.prog-story.one { grid-template-columns: auto; }
+.prog-end > span { display: flex; align-items: center; gap: 6px; color: var(--soft); font-size: 15px; }
+.prog-end > b { display: block; font: 700 clamp(38px, 5vw, 66px)/1.08 var(--serif); color: var(--accent-deep); font-variant-numeric: tabular-nums; }
+.prog-thread { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 34px; min-height: 26px; margin: 0; padding: 0 14px 12px; list-style: none;
+  border-bottom: 2px solid var(--line-strong); font-size: 16px; }
+.prog-thread::after { content: ""; position: absolute; right: 0; bottom: -6px; width: 8px; height: 8px; border: solid var(--line-strong); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.prog-thread li { display: flex; align-items: center; gap: 7px; }
+.prog-thread b { font: 700 22px/1.2 var(--serif); font-variant-numeric: tabular-nums; }
+
+/* prints of one person, and who to look at */
+.prog-prints { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.prog-prints > * { padding: 0; aspect-ratio: 1; overflow: hidden; border: 7px solid var(--print); border-radius: 2px; background: var(--chip); box-shadow: var(--shadow); }
+.prog-prints > :nth-child(n+7) { display: none; }
+.prog-prints button:hover { border-color: var(--print); box-shadow: var(--shadow-lift); }
 .prog img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.prog-faces { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 16px; }
-.prog-faces button { display: grid; justify-items: center; gap: 5px; width: 82px; padding: 4px; border: 0; background: none; box-shadow: none; color: var(--ink); }
+.prog-faces { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 14px; }
+.prog-faces button { display: grid; justify-items: center; gap: 6px; width: 84px; padding: 5px 4px; border: 0; background: none; box-shadow: none; color: var(--ink); }
 .prog-faces span { width: 58px; height: 58px; border-radius: 50%; overflow: hidden; border: 3px solid var(--print); box-shadow: var(--shadow); }
-.prog-faces .on span { border-color: var(--accent); }
+.prog-faces .on span { outline: 3px solid var(--accent); outline-offset: 1px; }
 .prog-faces b { font-size: 14px; max-width: 100%; overflow-wrap: anywhere; }
-.prog-prints button:focus-visible, .prog-faces button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.prog-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 20px 26px; margin: 0; padding-top: 22px; border-top: 1px solid var(--line-strong); }
-.prog-facts > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
-.prog-facts dd { margin: 0; font: 700 32px/1.15 var(--serif); color: var(--accent-deep); }
-.prog-facts dt span { display: block; }
-.prog-next { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
-.prog-next .primary { font-size: 17px; padding: 10px 24px; }
-.prog-left h3 { font-size: 20px; }
+.prog-prints button:focus-visible, .prog-faces button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* a bar for every year */
+.prog-bars { display: flex; align-items: stretch; height: 96px; margin: 34px 0 24px; border-bottom: 1px solid var(--line-strong); }
+.prog-year { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.prog-year i { display: block; width: 100%; max-width: 30px; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--accent); opacity: .82; }
+.prog-year:hover i, .prog-year:focus-visible i { opacity: 1; background: var(--accent-deep); }
+.prog-year:active:not(:disabled) { transform: none; }
+.prog-year:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.prog-year small { position: absolute; top: calc(100% + 5px); left: 50%; transform: translateX(-50%); color: var(--soft); font-size: 13px; font-weight: 400; }
+.prog-year[data-tip]:hover::after, .prog-year[data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; z-index: 5; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+  padding: 4px 9px; border-radius: 5px; background: var(--ink); color: var(--panel); font-size: 14px; white-space: nowrap; pointer-events: none; }
+.prog-year.left:hover::after, .prog-year.left:focus-visible::after { left: 0; transform: none; }
+.prog-year.right:hover::after, .prog-year.right:focus-visible::after { left: auto; right: 0; transform: none; }
+
+/* done, and what's left */
+.prog-two { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 34px 64px; align-items: start; }
+.prog-two > :only-child { grid-column: 1 / -1; max-width: 860px; }
+.prog-done dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); margin: 10px 0 0; }
+.prog-done dl > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: 16px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--line); }
+.prog-done dd { order: -1; margin: 0; text-align: right; font: 700 26px/1.2 var(--serif); color: var(--accent-deep); font-variant-numeric: tabular-nums; }
+.prog-left-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; }
+.prog-left-head h3 { display: flex; align-items: center; gap: 8px; }
 .prog-left ul { list-style: none; margin: 10px 0 0; padding: 0; }
-.prog-left li { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }
+.prog-left li { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 2px 16px; align-items: center; min-height: 46px; padding: 5px 0; border-top: 1px solid var(--line); }
 .prog-left .prog-step { justify-self: start; padding: 0; text-align: left; font-size: 16px; }
+.prog-left .prog-enough { min-height: 34px; padding: 0 2px; color: var(--soft); font-weight: 500; }
+.prog-left .prog-enough:hover { color: var(--accent-deep); }
+
+@media (min-width: 1360px) {
+  .prog-prints { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .prog-prints > :nth-child(n+7) { display: block; }
+}
+@media (max-width: 860px) { .prog-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) {
+  .prog { gap: 28px; }
+  .prog-story { grid-template-columns: 1fr 1fr; gap: 16px 14px; align-items: start; }
+  .prog-story.one { grid-template-columns: 1fr; }
+  .prog-story:not(.one) .prog-now { grid-column: 2; grid-row: 1; }
+  .prog-thread { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; padding: 0 0 12px; }
+  .prog-thread::after { display: none; }
   .prog-prints { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
-  .prog-prints button { border-width: 4px; }
-  .prog-prints button:nth-child(n+4) { display: none; }
-  .prog-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prog-prints > * { border-width: 4px; }
   .prog-left li { grid-template-columns: minmax(0, 1fr) auto; }
-  .prog-left li > .muted { grid-row: 2; }
+  .prog-left li > .prog-soft { grid-row: 2; }
+  .prog-left .prog-enough { grid-row: 1 / span 2; grid-column: 2; }
 }

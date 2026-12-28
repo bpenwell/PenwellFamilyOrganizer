@@ -3708,6 +3708,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/progress":  # Manage › Progress (progress.py)
             lib = STATE.require_lib()
             return self._json({**_cached(lib, "progress", "page", lambda: progress.page(lib)), "enough": progress.enough(lib)})
+        if path == "/api/progress/people":
+            lib = STATE.require_lib()
+            return self._json(_cached(lib, "progress", "people", lambda: progress.people(lib)))
         if path in ("/api/growing", "/api/growing/age", "/api/growing/people"):  # Growing up (growing.py)
             from . import growing
 
