@@ -11,8 +11,8 @@ run Immich's own photo server at home. Hand-Down Drive answers the phone app its
 ## What to know
 
 * The app must stay open on an iPhone to send steadily. In the background iOS lets it work only now and then, and the import has to be on.
-* The first time it sends everything in the chosen albums. Photos that are on the drive already are recognised once they arrive and aren't saved twice.
-* If the computer gets another address on the network, the phone has to sign in again.
+* Photos that are on the drive already aren't sent (below). A few are only recognised once they arrive; they aren't saved twice.
+* A phone that signed in with the computer's number (`192.168.1.20`) has to sign in again when that number changes. One that signed in with the drive's name doesn't.
 * Photos can't be looked at in Immich: the album is Hand-Down Drive on the computer.
 * The app doesn't tell us how many are coming, so our page counts up and the phone shows what is left.
 * When the phone leaves Immich, it stops sending and goes on once Immich is open again. After 25 seconds without anything the import page and the bottom bar say
@@ -20,6 +20,28 @@ run Immich's own photo server at home. Hand-Down Drive answers the phone app its
 
 * It also stops when the phone is full: Immich downloads originals that are only in iCloud to the phone before it sends them (seen with a real iPhone, "asset not found on
   iCloud"). We can only guess that from the timing (below), so the ⓘ beside "Open Immich on your phone to continue" says to check the free space.
+
+## What a phone doesn't have to send
+
+The app makes a fingerprint (SHA-1) of each whole file on the phone, gets our list when it opens or comes back, and sends what isn't on it. "Remainder" in Immich is that difference.
+
+* **What we control: the list** (`familyphotos/knownsums.py`). Until 2.80 it held only what Immich had sent to this one computer, so another computer, or photos that
+  came by cable, LocalSend or an old backup, meant sending everything again. Now it is made from the drive. New photos get their fingerprint in the scan. For a library from
+  before, the app reads the photos and videos that may be from a phone once ("Finding photos your phone can skip", about 100 MB a second), and keeps the answer on the drive.
+* A photo is on the list only while its file is on the drive. One that was changed here (a date saved in it, a crop) counts under the file it was before, which is what the phone has.
+* **What Immich decides**: we can't make it look at the list. If the list grew after the phone got it, the import page says to close Immich and open it again. It makes the fingerprints
+  on the phone, and for a photo that is only in iCloud it has to download it for that. A photo whose file differs (edited on the phone, turned into a JPG by a cable) is sent once and known from then on.
+* A photo that was deleted from the drive is never on the list, and is refused when it is sent.
+
+## The same sign-in on every computer
+
+* **The account** goes with the drive (`phone_logins` in the catalog): name, account id and a fingerprint of the phone's key, which lets nobody in. Whichever computer has the drive knows the phone.
+  A phone that is removed or signs out is out everywhere. Copies made with Copy drive start without phones.
+* What a phone was told is noted on each computer, so when it comes from another one the list starts over: a few seconds, no photos are sent.
+* **The address** (`familyphotos/homename.py`): `http://handdown-xxxx.local:53319`, a name made from the library's id that this computer answers for on the home network, as printers do.
+  It is the same on every computer and network. The number is still shown first, because not every phone and router knows such names. The page behind the code tries the name on the phone and gives it
+  when it works. Not tried with a real iPhone yet.
+* Phone and computer still have to be on the same Wi-Fi.
 
 ## Each phone signs in for itself
 
@@ -59,7 +81,7 @@ Immich can send without the import page, and the 10 and 30 minute stops don't ap
 * Kept for each library on this computer, never on the drive: opening somebody else's drive doesn't bring this phone's photos into it.
 * Only Immich is answered while the import page is closed. This computer isn't announced to LocalSend then.
 * Finish keeps it on (it listens again 20 seconds later). Cancel, and Stop in Activity, turn it off.
-* Another network: it moves to this computer's new address by itself, and the phone has to sign in there once.
+* Another network: it moves to this computer's new address by itself. A phone that signed in with the number has to sign in there once.
 * It needs a key, as every import. Turning it off never does.
 * Starting with the computer isn't built (see the GitHub issues).
 

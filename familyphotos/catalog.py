@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS photos (
     size INTEGER,
     mtime REAL,
     quick_hash TEXT,                    -- size + first/last 64KB; for duplicate hints
-    sha1 TEXT,                          -- full-file SHA1 when known (imported from a survey inventory)
+    sha1 TEXT,                          -- full-file SHA1 when known: what phones compare (knownsums.py)
     width INTEGER, height INTEGER,
     taken_at TEXT,                      -- ISO local time
     date_source TEXT,                   -- exif|xmp|video|filename|phone|claude|user|folder|file

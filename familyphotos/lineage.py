@@ -66,6 +66,8 @@ def record(lib: Library, photo_id: int, reason: str, new_path: str | None = None
          row["dhash"] if "dhash" in keys else None, row["taken_at"], row["size"],
          (lib.info or {}).get("volume_id"), now()),
     )
+    if row["sha1"]:  # worked out after its first move: still the same file
+        c.execute("UPDATE origins SET sha1=? WHERE photo_id=? AND sha1 IS NULL AND size IS ? AND quick_hash IS ?", (row["sha1"], photo_id, row["size"], row["quick_hash"]))
     c.execute(
         "INSERT INTO file_changes (photo_id, reason, from_path, to_path, content_key_before, at) VALUES (?,?,?,?,?,?)",
         (photo_id, reason, row["path"], new_path or row["path"], ck, now()),

@@ -1519,6 +1519,8 @@ class WifiReceiver:
         self.last_upload = 0.0
         self.lock = threading.Lock()
         self.localsend = None  # what the LocalSend app sends to (localsend.py), once started
+        self.list_known = None  # starts `knownsums.Listing`, which photos here a phone can skip (set by the app)
+        self.listing = None
         self.immich = None     # what the Immich app sends to (immich.py), once the import page asked for it
         handler = type("PhoneHandler", (_PhoneHandler,), {"rx": self})
         for p in ([port] if port else [8766, 8767, 8768, 0]):
@@ -1559,6 +1561,8 @@ class WifiReceiver:
             if self.immich is None and self.on and not self.closing:
                 try:
                     self.immich = Immich(self).start()
+                    if self.list_known:
+                        self.listing = self.list_known(False)
                 except (OSError, sqlite3.Error) as e:
                     diag.record("Import with Immich", e)
                     raise CantImport("Hand-Down Drive couldn't get ready for Immich. Choose Hand-picked, or restart the app and try again.") from None
@@ -2542,6 +2546,7 @@ def login_page(rx: WifiReceiver, password: str) -> str:
         body = ("<h1>This sign-in was used</h1><p>If this phone is signed in to Immich, you're done here. If not, look at the computer: "
                 "it shows a new code.</p>")
     else:
+        by_name = st.get("home_url") or ""
         rows = "".join(f'<div class="card row"><div><span class="small muted">{k}</span><code id="v{i}">{html.escape(v)}</code></div>'
                        f'<button class="copy" data-for="v{i}">Copy</button></div>'
                        for i, (k, v) in enumerate((("Server Endpoint URL", one["url"]), ("Email", one["email"]), ("Password", one["password"]))))
@@ -2550,7 +2555,8 @@ def login_page(rx: WifiReceiver, password: str) -> str:
                 '<p class="muted">Not on the phone yet? It\'s free:</p>'
                 '<a class="second" href="https://apps.apple.com/app/id1613945652" target="_blank" rel="noopener">Get Immich for iPhone or iPad</a>'
                 '<a class="second" href="https://play.google.com/store/apps/details?id=app.alextran.immich" target="_blank" rel="noopener">Get Immich for Android</a>'
-                '<p class="small muted">This sign-in is for one phone. Every phone gets its own on the computer.</p>')
+                '<p class="small muted">This sign-in is for one phone. Every phone gets its own on the computer.</p>'
+                + (HOME_NAME_SCRIPT.replace("__URL__", json.dumps(by_name)) if by_name else ""))
     return ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
             f'<meta name="robots" content="noindex"><title>Sign in to Immich</title>{style}{LOGIN_STYLE}</head><body>'
             f'<div class="brand">Hand-Down Drive</div>{body}{LOGIN_SCRIPT}</body></html>')
@@ -2562,6 +2568,10 @@ LOGIN_STYLE = """<style>
 .copy { min-width:92px; min-height:48px; border:0; border-radius:12px; background:var(--accent); color:var(--accent-ink); font-weight:600; }
 .copy.did { background:var(--ok); } .second { box-sizing:border-box; text-align:center; text-decoration:none; font-weight:600; }
 </style>"""
+# Can this phone find the computer by its name? Then it gets that address, which stays the same on every computer with this drive.
+HOME_NAME_SCRIPT = """<script>
+fetch(__URL__ + '/api/server/ping', { mode: 'no-cors', cache: 'no-store' }).then(function () { document.getElementById('v0').textContent = __URL__; }, function () {});
+</script>"""
 # (a page without https can't use the clipboard any other way)
 LOGIN_SCRIPT = """<script>
 document.querySelectorAll('.copy').forEach(function (b) { b.onclick = function () {

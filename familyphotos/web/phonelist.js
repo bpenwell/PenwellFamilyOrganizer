@@ -28,6 +28,7 @@ function phSignIn() {
   const say = (label) => { const v = h('code', { class: 'ph-type' }, '\u00a0'); return [h('div', { class: 'small muted' }, label), v]; };
   const url = say('Server Endpoint URL'), email = say('Email'), pass = say('Password');
   const name = h('input', { type: 'text', class: 'ph-whose', maxlength: 40, placeholder: 'For example, Mom', autocomplete: 'off', spellcheck: 'false' });
+  const byName = h('b'), also = h('div', { class: 'small muted ph-home-url', hidden: true }, 'To stay signed in on other computers with this drive, type ', byName, ' instead.');
   const whose = h('label', { class: 'ph-whose-row' }, h('span', {}, 'Whose phone?'), name);
   const qr = h('img', { class: 'ph-in-qr', alt: 'QR code to open this sign-in on the phone', width: 132, height: 132 });
   const save = async () => {
@@ -40,12 +41,14 @@ function phSignIn() {
   name.oninput = () => { clearTimeout(timer); timer = setTimeout(save, 500); };
   name.onchange = save;
   name.onkeydown = (e) => { if (e.key === 'Enter') { e.stopPropagation(); save(); } };
-  const el = h('div', { class: 'ph-sign-in' }, whose, h('b', { class: 'ph-type-head' }, 'Sign in to Immich'), url, email, pass,
+  const el = h('div', { class: 'ph-sign-in' }, whose, h('b', { class: 'ph-type-head' }, 'Sign in to Immich'), url, also, email, pass,
     h('div', { class: 'ph-in-code' }, qr, h('div', { class: 'small muted' }, 'Or scan to copy them')));
   return { el, name, draw(im, one) {
     const x = one || im;
     if (!x.password) return;
     whose.hidden = !!one;
+    also.hidden = !im.home_url;
+    setText(byName, im.home_url || '');
     if (x.password !== password) {
       password = x.password;
       qr.src = `/api/phones/qr.svg?in=${password}`;
@@ -104,10 +107,21 @@ function phRemovePhone(p, redraw) {
     } }, 'Remove')], 'click-only');
 }
 
+// Photos that are on the drive don't have to be sent: how far the app is with finding them (knownsums.py). null: nothing to say
+function phKnown(im) {
+  const k = im.known || {};
+  if (['working', 'waiting', 'paused'].includes(k.state)) {
+    const how = k.state === 'paused' ? 'paused' : [k.percent ? `${k.percent}%` : '', k.state === 'working' && k.eta != null ? fmtEta(k.eta) : ''].filter(Boolean).join(', ');
+    return { text: `Finding photos your phone can skip${how ? `: ${how}` : ''}`, tip: 'These are on your drive already. Turn on Enable Backup when this is done, or Immich sends some of them again.' };
+  }
+  return k.untold ? { text: 'Close Immich on your phone and open it again. Then it skips the photos your drive already has.', now: true } : null;
+}
+
 // Redrawn only when something on it changed, so nothing moves under the pointer
 function phPhoneList(host, w, redraw) {
   const list = (w.immich || {}).phones || [];
-  const key = JSON.stringify(list.map((p) => [p.id, p.name, p.named, phState(p), p.sent]));
+  const known = phKnown(w.immich || {});
+  const key = JSON.stringify([known, list.map((p) => [p.id, p.name, p.named, phState(p), p.sent])]);
   if (host.dataset.key === key) return;
   host.dataset.key = key;
   put(host, h('b', { class: 'ph-type-head' }, list.length > 1 ? 'Your phones' : 'Your phone'),
@@ -115,5 +129,6 @@ function phPhoneList(host, w, redraw) {
       h('div', { class: 'ph-phone-row' }, h('b', {}, p.name), h('span', { class: 'small muted ph-phone-state' }, `${phState(p)}${p.sent ? ` · ${plural(p.sent, 'photo')} saved` : ''}`)),
       h('div', { class: 'ph-phone-do small' }, h('button', { class: 'link', onclick: () => phNamePhone(p, redraw) }, p.named ? 'Rename' : 'Name it'),
         h('button', { class: 'link', onclick: () => phAddPhone(p) }, 'Sign in again'), h('button', { class: 'link', onclick: () => phRemovePhone(p, redraw) }, 'Remove'))))),
+    known ? h('div', { class: 'ph-known small' + (known.now ? ' now' : ''), role: 'status' }, known.text, known.tip ? [' ', infoTip(known.tip)] : null) : null,
     h('button', { class: 'ph-add-phone', onclick: () => phAddPhone() }, 'Add another phone'));
 }
