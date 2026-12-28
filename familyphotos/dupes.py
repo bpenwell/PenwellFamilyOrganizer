@@ -32,8 +32,8 @@ from collections import defaultdict
 
 from PIL import Image
 
-from . import diag, jobs, safety
-from .catalog import Library, now
+from . import diag, jobs, ownfolders, safety
+from .catalog import Library, add_column, now
 from .metadata import UNCERTAIN_SOURCES
 
 TRASH = "Deleted"
@@ -142,13 +142,13 @@ def looks_alike(a: str, b: str) -> bool:
 def ensure_schema(c) -> None:
     cols = {r[1] for r in c.execute("PRAGMA table_info(photos)")}
     if "dhash" not in cols:
-        c.execute("ALTER TABLE photos ADD COLUMN dhash TEXT")
+        add_column(c, "photos", "dhash TEXT")
     if "content_key" not in cols:
-        c.execute("ALTER TABLE photos ADD COLUMN content_key TEXT")
+        add_column(c, "photos", "content_key TEXT")
     if "sharpness" not in cols:
-        c.execute("ALTER TABLE photos ADD COLUMN sharpness REAL")
+        add_column(c, "photos", "sharpness REAL")
     if "look" not in cols:  # 16x16 grey picture for the finer look-alike check (2.3)
-        c.execute("ALTER TABLE photos ADD COLUMN look BLOB")
+        add_column(c, "photos", "look BLOB")
     c.execute("CREATE TABLE IF NOT EXISTS dupe_keep_all (key TEXT PRIMARY KEY, at TEXT)")
     c.execute(
         "CREATE TABLE IF NOT EXISTS deleted_files (id INTEGER PRIMARY KEY, photo_id INTEGER, orig_path TEXT,"
@@ -654,11 +654,13 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
         "SELECT photo_id, COUNT(*) FROM photo_tags WHERE source='user' AND status!='rejected' GROUP BY photo_id"))
 
     aside, chosen = kept_before(c)
+    places = ownfolders.Places(lib)
 
     def score(i):  # one in a folder of the family's comes before one in an Apple photo library, a saved page or a disc; of
         # pictures of the same size, the one the family kept before
         pixels, *rest = _keeper_score(by_id[i], user_tags.get(i, 0))
-        return (not safety.in_set(by_id[i]["folder"] or ""), pixels, i in chosen, *rest)
+        # a copy in a folder with the label Family goes on to the family; the one in the house folder doesn't
+        return (not safety.in_set(by_id[i]["folder"] or ""), pixels, i in chosen, not places.rows or places.goes(i, by_id[i]["folder"] or "", None, ["Family"]), *rest)
 
     def clusters(ids, keyfuncs):
         parent = {i: i for i in ids}
@@ -1460,8 +1462,8 @@ def _row_back(c, row: dict, tags_json: str | None, **changes) -> int:
     if c.execute("SELECT 1 FROM photos WHERE id=?", (row["id"],)).fetchone() or c.execute(
         "SELECT 1 FROM photos WHERE path=?", (row["path"],)
     ).fetchone():
-        row.pop("id")
         c.execute("DELETE FROM photos WHERE path=?", (row["path"],))
+        row["id"] = c.execute(f"SELECT {lineage.NEW_ID}").fetchone()[0]
     c.execute(f"INSERT INTO photos ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
     pid = c.execute("SELECT id FROM photos WHERE path=?", (row["path"],)).fetchone()[0]
     for t in json.loads(tags_json or "[]"):

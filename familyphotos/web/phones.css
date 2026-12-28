@@ -78,6 +78,7 @@ main.manage-tool:has(.ph-page) > .tool-head { max-width: 1080px; margin: 0 auto 
 .ph-pick > h3 { margin-bottom: 14px; }
 .ph-found button { font-size: inherit; }
 p.ph-tight { margin: 16px 0 0; }
+p.ph-later { margin: 0 0 14px; }
 p.ph-lead { margin: 2px 0 18px; }
 .ph-card-head { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
 @media (prefers-reduced-motion: reduce) {
@@ -140,10 +141,9 @@ header.top button.phones-btn { white-space: nowrap; display: inline-flex; align-
 /* what to leave alone until it's done, and the way out: one line under the bar */
 .ph-focus-foot { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: center; max-width: 860px; margin: 16px auto 0; }
 .ph-focus-foot[hidden] { display: none; }
-.ph-focus-foot .ph-restart { flex-basis: 100%; margin: 0; text-align: center; }
 .ph-stay { display: flex; gap: 10px; align-items: center; justify-content: center; line-height: 1.4; }
 .ph-stay[hidden] { display: none; }
-.ph-stay > .svg-icon { flex: none; width: 20px; height: 20px; color: var(--accent); }
+.ph-stay > .icon { width: 20px; height: 20px; color: var(--accent); }
 .ph-card-row { justify-content: center; }
 .ph-card-note { text-align: center; }
 .ph-qr-again { display: block; margin: 12px auto 0; background: #fff; padding: 5px; border-radius: 6px; image-rendering: pixelated; }
@@ -183,6 +183,8 @@ main.manage-tool:has(.ph-finale) > .tool-head, .tool-body:has(.ph-finale) .ph-he
 div.ph-check { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; font-size: 44px; font-weight: 700; line-height: 1;
   background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 9px color-mix(in srgb, var(--accent) 16%, transparent); animation: ph-pop .45s cubic-bezier(.2, 1.4, .4, 1) both; }
 .ph-finale.partly div.ph-check { background: none; color: var(--warn); border: 3px solid var(--warn); box-shadow: none; }
+div.ph-check.ph-waits { background: var(--card); color: var(--accent); }
+.ph-waits .icon { width: 44px; height: 44px; }
 .ph-finale .ph-done-title { font-size: clamp(26px, 4vw, 40px); line-height: 1.2; margin-top: 10px; text-wrap: balance; }
 .ph-finale .ph-done-title:focus { outline: none; }
 .ph-finale-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
@@ -200,17 +202,20 @@ div.ph-check { width: 84px; height: 84px; border-radius: 50%; display: grid; pla
 .ph-finale .ph-adding:has(.bar) { display: block; width: 100%; max-width: 460px; box-sizing: border-box; margin: 0 auto; text-align: center; }
 .ph-behind-line { margin: 0 0 8px; font-variant-numeric: tabular-nums; }
 .ph-adding .bar.big { height: 8px; }
-p.ph-behind { text-align: center; }
 .ph-next { width: 100%; max-width: 560px; box-sizing: border-box; padding: 18px 22px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); }
-.ph-next > b { font-size: 19px; }
+.ph-next b { font-size: 19px; }
+.ph-next-head { display: flex; align-items: center; justify-content: center; gap: 10px; }
 .ph-next p { margin: 6px 0 0; }
 .ph-times[hidden] { display: none; }
-/* how long it took: one bar in up to three pieces, and what each piece was */
+/* how long it took: one bar in up to three pieces, what each piece was, and what makes the next one faster */
 .ph-finale .ph-times { width: 100%; max-width: 460px; margin: 18px auto 0; }
 .ph-times-bar { display: flex; gap: 3px; height: 14px; margin: 10px 0 9px; border-radius: 99px; overflow: hidden; }
 .ph-times-bar i { flex-basis: 0; min-width: 6px; }
-.ph-times-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; font-variant-numeric: tabular-nums; }
-.ph-times-key i { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; }
+.ph-times-key { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.ph-times-key li { display: flex; align-items: baseline; }
+.ph-times-key li > .muted { margin-left: auto; }
+.ph-times-key i { flex: none; width: 10px; height: 10px; margin-right: 9px; border-radius: 50%; }
+.ph-times-tip { margin: 14px 0 0; }
 .ph-times i[data-who=phone], .ph-times [data-who=phone] > i { background: var(--accent); }
 .ph-times i[data-who=wifi], .ph-times [data-who=wifi] > i { background: color-mix(in srgb, var(--accent) 45%, var(--panel)); }
 .ph-times i[data-who=drive], .ph-times [data-who=drive] > i { background: color-mix(in srgb, var(--ink) 65%, var(--panel)); }
@@ -263,12 +268,6 @@ button.ph-this-drive { justify-content: flex-start; box-shadow: none; background
 .ph-pick-tree h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
 .ph-pick-tree .row { margin: 14px 0 6px; align-items: center; }
 
-/* the tick for whole albums (always.js) */
-.ph-always { margin: 0 0 14px; }
-.ph-always-head { display: flex; align-items: center; gap: 6px; }
-.ph-always label { margin: 0; font-weight: 600; cursor: pointer; }
-.ph-always-say:not(:empty) { margin-top: 4px; }
-.ph-phones-foot .ph-always { margin: 16px 0 0; }
 /* each phone's own sign-in (phonelist.js) */
 .ph-sign-in { display: grid; gap: 4px; }
 .ph-sign-in[hidden], .ph-whose-row[hidden] { display: none; }
@@ -279,8 +278,14 @@ button.ph-this-drive { justify-content: flex-start; box-shadow: none; background
 .ph-phones { list-style: none; margin: 8px 0 14px; padding: 0; }
 .ph-phones li { padding: 10px 0; border-top: 1px solid var(--line); }
 .ph-phone-row { display: grid; gap: 1px; }
-.ph-phones li[data-state="here"] .ph-phone-state, .ph-phones li[data-state="sending"] .ph-phone-state { color: var(--accent-deep); }
-.ph-phones li[data-state="away"] .ph-phone-state, .ph-phones li[data-state="icloud"] .ph-phone-state { color: var(--ink); font-weight: 600; }
+/* a dot and a word: filled while the phone is connected, glowing while it sends, a ring when it isn't here */
+.ph-phone-state { display: flex; align-items: baseline; gap: 8px; }
+.ph-phone-state i { flex: none; box-sizing: border-box; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--muted); }
+.ph-phones li[data-state="here"] .ph-phone-state i, .ph-phones li[data-state="sending"] .ph-phone-state i { border-color: var(--accent); background: var(--accent); }
+.ph-phones li[data-state="sending"] .ph-phone-state i { animation: breathe .9s steps(8) infinite alternate; }
+.ph-phones li:is([data-state="paused"], [data-state="away"], [data-state="icloud"], [data-state="moved"]) .ph-phone-state { font-weight: 600; }
+.ph-phones li:is([data-state="paused"], [data-state="away"], [data-state="icloud"], [data-state="moved"]) .ph-phone-state i { border-color: var(--warn); background: var(--warn); }
+@media (prefers-reduced-motion: reduce) { .ph-phones li[data-state="sending"] .ph-phone-state i { animation: none; } }
 .ph-phone-do { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
 .ph-phone-do button { padding: 0; font-size: inherit; }
 .ph-phones-foot { max-width: var(--ph-wide); box-sizing: border-box; margin: 28px auto 0; padding: 16px 32px; text-align: left; }

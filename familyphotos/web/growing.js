@@ -33,7 +33,7 @@
     const p = list[idx];
     const label = `${d.name}, ${ageWords(p, d.about)}, ${fmtDate(p.taken_at)}`;
     const el = h('button', { class: 'home-tile grow-tile', title: label, 'aria-label': label, style: { '--r': String(cellRatio(p)) }, onclick: () => openTile(el) },
-      picture(p), p.kind === 'video' ? h('span', { class: 'home-play', 'aria-hidden': 'true' }, '▶') : null);
+      picture(p), p.kind === 'video' ? h('span', { class: 'home-play', 'aria-hidden': 'true' }, icon('play')) : null);
     el._photo = p;
     return el;
   }
@@ -88,7 +88,7 @@
       h('div', { class: 'row' }, box, save));
   }
 
-  const seePhotos = (name) => { resetFilterOnly(); S.mode = 'search'; S.q = name; S.view = 'photos'; window.scrollTo(0, 0); showLibrary(); };
+  const seePhotos = (name) => { resetFilterOnly(); S.mode = 'search'; S.q = ''; S.f.person = name; S.view = 'photos'; window.scrollTo(0, 0); showLibrary(); };
 
   function notes(d) {
     const many = (n, one, more) => (n === 1 ? one : `${n.toLocaleString()} ${more}`);

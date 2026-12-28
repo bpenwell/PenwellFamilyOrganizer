@@ -11,7 +11,7 @@
     const r = typeof cellRatio === 'function' ? cellRatio(p) : 1;   // the photo's own shape, as in the gallery
     const el = h('button', { class: 'home-tile', title: label, 'aria-label': label, style: { '--r': String(r) }, onclick: () => openTile(el) },
       h('img', { src: thumbSrc(p.id, p.thumb), alt: '', loading: 'lazy', decoding: 'async' }),
-      p.kind === 'video' ? h('span', { class: 'home-play', 'aria-hidden': 'true' }, '▶') : null);
+      p.kind === 'video' ? h('span', { class: 'home-play', 'aria-hidden': 'true' }, icon('play')) : null);
     el._photo = p;
     return el;
   }
@@ -75,7 +75,7 @@
         if (!st || st.has_key || !st.how_url || !box.isConnected) return;
         const note = h('div', { class: 'home-note handed-note' },
           h('span', {}, 'Have photos of your own to add? ', h('a', { href: st.how_url, target: '_blank', rel: 'noopener' }, 'See how')),
-          h('button', { class: 'link', 'aria-label': 'Don\'t show this again', title: 'Don\'t show this again', onclick: () => { PREF.set(off, true); note.remove(); } }, '✕'));
+          h('button', { class: 'link', 'aria-label': 'Don\'t show this again', title: 'Don\'t show this again', onclick: () => { PREF.set(off, true); note.remove(); } }, icon('close')));
         add(box, note);
       });
     }

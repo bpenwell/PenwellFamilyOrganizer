@@ -1,4 +1,4 @@
-"""Browser test for Manage › Folders: pick how folders look, preview, move, undo."""
+"""Browser test for Manage › Folders › Sort photos: pick how folders look, preview, move, undo."""
 import os
 import threading
 
@@ -52,14 +52,14 @@ def page(env, monkeypatch):  # noqa: F811
 
 
 def test_organize_preview_move_and_undo(page, env):  # noqa: F811
-    page.click(".box-card[data-box=clean]")
+    page.click(".box-card[data-box=folders]")
     card = page.locator(".box-row[data-tool=organize]")
     card.wait_for()
-    assert "Folders" in card.inner_text()
+    assert "Sort photos" in card.inner_text()
     assert "Pick how folders look" in card.inner_text()
     card.click()
     page.wait_for_selector(".org-layout")
-    assert page.locator(".org-layout").count() == 6
+    assert page.locator(".org-layout").count() == 7
     page.click(".org-layout[data-layout=year]")
     page.click(".org-more > summary")
     page.fill(".org-dest", "Family Photos")

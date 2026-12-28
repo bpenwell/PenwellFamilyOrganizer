@@ -98,3 +98,24 @@ def test_plain_sky_is_not_blurry_and_a_dim_crisp_picture_beats_a_blurred_one():
 
     crisp, soft = blur.sharpness(_jpeg(dusk)), blur.sharpness(_jpeg(dusk.filter(ImageFilter.GaussianBlur(3))))
     assert crisp > blur.BLURRY_BELOW * 0.5 and soft is not None and soft < crisp / 4 and blur.is_blurry(soft)
+
+
+def test_two_threads_get_the_table_ready_at_once():
+    """The app's own check and a page can both find a column missing; the second one to add it used to fail."""
+    import sqlite3
+
+    class LookedBefore:  # still sees the table as it was before the other thread added its columns
+        def __init__(self, c):
+            self.c = c
+
+        def execute(self, sql):
+            rows = self.c.execute(sql)
+            return [r for r in rows if r[1] in ("photo_id", "faces", "checked_at")] if sql.startswith("PRAGMA") else rows
+
+        def commit(self):
+            self.c.commit()
+
+    c = sqlite3.connect(":memory:")
+    bestshot.ensure_schema(c)
+    bestshot.ensure_schema(LookedBefore(c))
+    assert {"body", "face", "v"} <= {r[1] for r in c.execute("PRAGMA table_info(people_hint)")}

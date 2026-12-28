@@ -30,7 +30,7 @@ import time
 from PIL import Image
 
 from . import blur, jobs, metadata, thumbcache  # noqa: F401  (metadata lets Pillow open HEIC photos)
-from .catalog import Library, now
+from .catalog import Library, add_column, now
 
 VERSION = 1
 SAVE_EVERY = 2.0   # seconds between saves: each one makes the page's kept answers old
@@ -52,7 +52,7 @@ def ensure_schema(c) -> None:
     have = {r[1] for r in c.execute("PRAGMA table_info(people_hint)")}
     for col in ("body REAL", "face REAL", "v INTEGER"):
         if col.split()[0] not in have:
-            c.execute(f"ALTER TABLE people_hint ADD COLUMN {col}")
+            add_column(c, "people_hint", col)
     c.commit()
 
 
@@ -374,6 +374,31 @@ class Rater:
                     break
         finally:
             save()
+
+
+class Look(Rater):
+    """Look for people in these photos: somebody asked for the ones without anybody in them, and these weren't looked at yet."""
+
+    def __init__(self, lib: Library, ids: list[int]):
+        super().__init__(lib)
+        self.ids, self.people = ids, {"done": 0, "total": len(ids), "waiting": False}
+        self.ctl = jobs.Job("peoplelook", "Looking for people in photos", stop=self.stop)
+
+    def _run(self) -> None:
+        self.state = "working"
+        try:
+            c = self.lib.conn()
+            ensure_schema(c)
+            self._look_all(c, self.ids)
+            self.state = "stopped" if self.stop.is_set() else "done"
+        except Exception as e:  # noqa: BLE001
+            from . import diag
+
+            diag.record("Looking for people in photos", e)
+            self.state = "failed"
+        finally:
+            self.ctl.finish(self.state)
+            self.lib.close()
 
 
 # ------------------------------------------------------------------ choosing the keeper

@@ -58,10 +58,10 @@
           ['archive', 'delete'].map((m) => h('button', { class: 'sw-m sw-m-' + m + (mode === m ? ' on' : ''), 'aria-pressed': String(mode === m),
             onclick: () => setMode(m) }, m === 'archive' ? 'Archive' : 'Delete'))),
         h('button', { disabled: si === 0, onclick: () => go(si - 1), title: 'Back to the set before' }, '‹ Back'),
-        h('button', { disabled: !history.length, onclick: undo, title: 'Undo the last choice (Z)' }, '↶ Undo'),
+        h('button', { disabled: !history.length, onclick: undo, title: 'Undo the last choice (Z)' }, withIcon('undo', 'Undo')),
         s ? h('button', { onclick: skip, title: 'Leave this set as it is and go on (S)' }, 'Skip set') : null,
         h('button', { class: 'primary', onclick: finish, title: 'See what will happen, then confirm' }, 'Done…'),
-        h('button', { class: 'sw-close', onclick: finish, 'aria-label': 'Close' }, '×'));
+        h('button', { class: 'sw-close', onclick: finish, 'aria-label': 'Close' }, icon('close')));
     }
 
     function card(x, i, s) {
@@ -81,7 +81,7 @@
         onclick: () => { focus = i; render(); } },
       h('div', { class: 'sw-img' }, img,
         call ? h('div', { class: `sw-stamp sw-stamp-${call}` }, WORD[call]) : null,
-        s.suggest === x.id ? h('span', { class: 'sw-star', title: 'The app suggests keeping this one' }, '★ Suggested') : null,
+        s.suggest === x.id ? h('span', { class: 'sw-star', title: 'The app suggests keeping this one' }, withIcon('star', 'Suggested')) : null,
         s.items.length > 1 && i < 9 ? h('span', { class: 'sw-num', title: `Press ${i + 1} to keep this one and ${mode} the rest` }, String(i + 1)) : null),
       h('div', { class: 'sw-info small' },
         h('div', { class: 'sw-name', title: x.path || x.filename }, x.filename),
@@ -92,7 +92,7 @@
           x.blur_pct != null ? `${x.blur_pct}% blurry` : '',
         ].filter(Boolean).join(' · ')),
         x.why && x.why.length ? h('div', { class: 'sw-why' }, x.why.join(' · ')) : null),
-      h('div', { class: 'sw-btns' }, btn('delete', '✕ Delete', '←'), btn('archive', '↓ Archive', '↓'), btn('keep', '✓ Keep', '→'),
+      h('div', { class: 'sw-btns' }, btn('delete', withIcon('close', 'Delete'), '←'), btn('archive', withIcon('arrowdown', 'Archive'), '↓'), btn('keep', withIcon('check', 'Keep'), '→'),
         s.items.length > 1 ? h('button', { class: 'sw-b sw-b-only', title: `Keep this one and ${mode} the others (${i < 9 ? i + 1 : 'click'})`,
           onclick: (e) => { e.stopPropagation(); focus = i; keepOne(x.id); } }, `Keep only this${i < 9 ? ` (${i + 1})` : ''}`) : null));
       dragToDecide(el, x.id);
@@ -107,7 +107,7 @@
         put(stage, h('div', { class: 'sw-end' }, h('h2', {}, 'Nothing has changed yet'),
           h('p', {}, 'Press Done to see what will happen, then confirm.'),
           h('div', { class: 'row', style: { justifyContent: 'center' } },
-            h('button', { onclick: undo, disabled: !history.length }, '↶ Undo the last choice'),
+            h('button', { onclick: undo, disabled: !history.length }, withIcon('undo', 'Undo the last choice')),
             h('button', { class: 'primary', onclick: finish }, 'Done…'))));
         return;
       }

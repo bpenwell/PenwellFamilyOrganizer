@@ -113,8 +113,18 @@ def test_details_and_map(page):
     _toast(page, "Saved Alex")
     page.wait_for_selector("tr[data-person='Alex'] .small:has-text('Brother')")
     page.click(".seg.sub button:has-text('People map')")
-    page.wait_for_selector(".map-svg .map-node")
-    assert page.locator(".map-svg .map-node").count() >= 2
+    card = page.locator(".kin-tree .kin-card.family:has([data-who='Alex'])")
+    card.wait_for()
+    assert card.locator(".kin").count() == 2 and card.locator("[data-who='Sam']").count() == 1  # one home
+    # who somebody is to the one pointed at, and a search that lights up only them
+    card.locator("[data-who='Alex'] .kin-open").hover()
+    assert card.locator("[data-who='Sam'] .kin-said").inner_text() == "brother or sister"
+    page.locator(".kin-bar input[type=search]").fill("ale")
+    page.mouse.move(2, 2)
+    page.wait_for_function("[...document.querySelectorAll('.kin.on')].map((x) => x.dataset.who).join() === 'Alex'")
+    page.locator(".kin-bar input[type=search]").fill("")
+    card.locator("[data-who='Alex'] .kin-open").click()
+    page.wait_for_selector(".modal:has(.person-details)")
     assert not page.errors
 
 
@@ -457,6 +467,8 @@ def test_asked_before_looking_for_faces_and_all_of_it_can_be_deleted(page, monke
     page.click("nav.tabs button:has-text('Manage')")
     open_tool(page, "people")
     page.click(".face-status button:text-is('Look for faces')")
+    why, dialog = page.locator(".modal .face-ask").bounding_box(), page.locator(".modal").bounding_box()
+    assert dialog["y"] < why["y"] and why["y"] + why["height"] < dialog["y"] + dialog["height"]  # the words are in the dialog
     page.click(".modal button.face-yes")
     page.locator(".modal").wait_for(state="detached")
     assert started == [1] and faces.agreed(lib)

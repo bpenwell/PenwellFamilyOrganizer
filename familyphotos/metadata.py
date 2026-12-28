@@ -88,6 +88,11 @@ SCAN_SOFTWARE = re.compile(
 )
 
 
+# Of those, the programs of a scanner or a photo lab: what they write is the day a print was scanned. The others edit photos, and mostly
+# keep the date that was in the file.
+SCANNER = re.compile(r"scan|epson|hp |hewlett|silverfast|frontier|noritsu", re.I)
+
+
 def is_camera_default(iso: str) -> bool:
     y, m, d = int(iso[:4]), int(iso[5:7]), int(iso[8:10])
     return (y, m, d) in CAMERA_DEFAULT_DAYS
@@ -403,7 +408,131 @@ def _dms(vals, ref) -> float | None:
     return out
 
 
+# ---------------------------------------------------------------- other dates inside a photo
+
+
+def _from_exif(exif, info: dict, candidates: dict) -> str | None:
+    """Date, camera and place from a photo's EXIF block. Returns why its date is in doubt (`embedded`), or None."""
+    doubt = None
+    info["camera_make"] = (str(exif.get(271) or "").strip("\x00 ") or None)
+    info["camera_model"] = (str(exif.get(272) or "").strip("\x00 ") or None)
+    info["orientation"] = exif.get(274)
+    sub = exif.get_ifd(0x8769)
+    dt = next((d for d in map(parse_exif_datetime, (sub.get(36867), sub.get(36868), exif.get(306))) if d), None)
+    software = str(exif.get(305) or "")
+    if dt:
+        no_camera = not info["camera_make"] and not info["camera_model"]
+        if is_camera_default(dt):
+            candidates["suspect"], doubt = dt, "clock"  # clock was reset
+        elif no_camera and (SCAN_SOFTWARE.search(software) or not parse_exif_datetime(sub.get(36867))):
+            candidates["suspect"] = dt  # scanned print / edited copy: date is the scan date
+            doubt = "scan" if SCANNER.search(software) else "edit"
+        else:
+            candidates["exif"] = dt
+    gps = exif.get_ifd(0x8825)
+    if gps and 2 in gps and 4 in gps:
+        lat = _dms(gps[2], gps.get(1))
+        lon = _dms(gps[4], gps.get(3))
+        if lat is not None and lon is not None and (abs(lat) > 1e-6 or abs(lon) > 1e-6):
+            info["lat"], info["lon"] = round(lat, 6), round(lon, 6)
+    return doubt
+
+
+def _raw_exif(abs_path: str):
+    """The EXIF block of a photo the reader can't open (a newer kind of iPhone photo): its date is readable all the same."""
+    with open(abs_path, "rb") as f:
+        data = f.read(64_000_000)
+    at = -1
+    while (at := data.find(b"Exif\x00\x00", at + 1)) >= 0:
+        if data[at + 6:at + 10] in (b"II*\x00", b"MM\x00*"):
+            exif = Image.Exif()
+            exif.load(data[at:at + 200_000])
+            return exif
+    return None
+
+
+def _iptc_date(img) -> str | None:
+    """The day a photo was taken, as older photo programs wrote it (IPTC)."""
+    from PIL import IptcImagePlugin
+
+    try:
+        d = (IptcImagePlugin.getiptcinfo(img) or {}).get((2, 55))
+        d = (d[0] if isinstance(d, list) else d or b"").decode("ascii", "ignore")
+        return parse_exif_datetime(f"{d[:4]}:{d[4:6]}:{d[6:8]} 00:00:00") if re.fullmatch(r"\d{8}", d) else None
+    except Exception:  # noqa: BLE001 - a damaged block says nothing
+        return None
+
+
 # ---------------------------------------------------------------- video
+
+
+def _atoms(b: bytes, at: int = 0, end: int | None = None):
+    """(name, start, end) of what is in each part of an MP4/MOV block."""
+    end = len(b) if end is None else end
+    while at + 8 <= end:
+        size, typ = struct.unpack_from(">I4s", b, at)
+        if size < 8 or at + size > end:
+            return
+        yield typ, at + 8, at + size
+        at += size
+
+
+def _day_and_time(raw: bytes) -> str | None:
+    """"2014-06-02T10:00:00-0500" as the clock said where it was filmed. A year alone isn't a date."""
+    s = raw.decode("utf-8", "ignore").strip("\x00 ")
+    return parse_exif_datetime(s[:19]) or (parse_exif_datetime(s + " 00:00:00") if len(s) == 10 else None)
+
+
+def _filmed(meta: bytes) -> str | None:
+    """The date in a 'meta' block's com.apple.quicktime.creationdate."""
+    parts = {t: (a, z) for t, a, z in _atoms(meta)} or {t: (a, z) for t, a, z in _atoms(meta, 4)}
+    if b"keys" not in parts or b"ilst" not in parts:
+        parts = {t: (a, z) for t, a, z in _atoms(meta, 4)}
+    if b"keys" not in parts or b"ilst" not in parts:
+        return None
+    a, z = parts[b"keys"]
+    names = [meta[x:y] for _, x, y in _atoms(meta, a + 8, z)]
+    for n, x, y in _atoms(meta, *parts[b"ilst"]):
+        i = int.from_bytes(n, "big")
+        if 1 <= i <= len(names) and names[i - 1] == b"com.apple.quicktime.creationdate":
+            for t, u, v in _atoms(meta, x, y):
+                if t == b"data":
+                    return _day_and_time(meta[u + 8:v])
+    return None
+
+
+def quicktime_date(path: str) -> str | None:
+    """When an iPhone filmed this. The other date in the file (`mp4_creation_time`) becomes the day of the export when a video is
+    trimmed, shared or saved again; this one stays."""
+    try:
+        with open(path, "rb") as f:
+            total = os.fstat(f.fileno()).st_size
+
+            def find(want: bytes, pos: int, end: int):
+                while pos + 8 <= end:
+                    f.seek(pos)
+                    size, typ = struct.unpack(">I4s", f.read(8))
+                    head = 8
+                    if size == 1:
+                        size, head = struct.unpack(">Q", f.read(8))[0], 16
+                    elif size == 0:
+                        size = end - pos
+                    if size < head:
+                        return
+                    if typ == want:
+                        yield pos + head, min(pos + size, end)
+                    pos += size
+
+            for a, z in find(b"moov", 0, total):
+                # an iPhone puts it straight into "moov", other programs one level down
+                for x, y in [*find(b"meta", a, z), *(m for u, v in find(b"udta", a, z) for m in find(b"meta", u, v))]:
+                    f.seek(x)
+                    d = _filmed(f.read(min(y - x, 4_000_000)))
+                    if d:
+                        return d
+    except (OSError, struct.error):
+        pass
+    return None
 
 
 _MAC_EPOCH = datetime(1904, 1, 1, tzinfo=timezone.utc)
@@ -512,7 +641,8 @@ def mp4_duration_ms(path: str) -> int | None:
 
 def read_metadata(abs_path: str, rel_path: str) -> dict:
     """Collect everything we can learn about one file without changing it."""
-    kind = kind_for(abs_path)
+    # by the name it will have: an import reads a file while it still has a made-up one without an ending
+    kind = kind_for(rel_path) or kind_for(abs_path)
     info: dict = {
         "kind": kind,
         "width": None,
@@ -526,10 +656,12 @@ def read_metadata(abs_path: str, rel_path: str) -> dict:
         "orientation": None,
         "tags": [],
         "shot_note": None,  # the phone says it's a screenshot (screenshots.py)
+        "embedded": None,   # (date, source, doubt) the file itself carries, whatever its name and folder say. doubt: "clock" (it was
+                            # reset), "scan" or "edit" (may be the day it was scanned or edited), None: sure
         "error": None,
     }
     candidates: dict[str, str] = {}
-    xmp = comment = None
+    xmp = comment = doubt = None
 
     if kind == "photo":
         try:
@@ -537,34 +669,23 @@ def read_metadata(abs_path: str, rel_path: str) -> dict:
                 info["width"], info["height"] = img.size
                 exif = img.getexif()
                 if exif:
-                    info["camera_make"] = (str(exif.get(271) or "").strip("\x00 ") or None)
-                    info["camera_model"] = (str(exif.get(272) or "").strip("\x00 ") or None)
-                    info["orientation"] = exif.get(274)
+                    doubt = _from_exif(exif, info, candidates)
                     if info["orientation"] in (5, 6, 7, 8):
                         info["width"], info["height"] = info["height"], info["width"]
-                    sub = exif.get_ifd(0x8769)
-                    comment = sub.get(37510)
-                    dt = parse_exif_datetime(sub.get(36867) or sub.get(36868) or exif.get(306))
-                    software = str(exif.get(305) or "")
-                    if dt:
-                        no_camera = not info["camera_make"] and not info["camera_model"]
-                        if is_camera_default(dt):
-                            candidates["suspect"] = dt  # clock was reset
-                        elif no_camera and (SCAN_SOFTWARE.search(software) or not sub.get(36867)):
-                            candidates["suspect"] = dt  # scanned print / edited copy: date is the scan date
-                        else:
-                            candidates["exif"] = dt
-                    gps = exif.get_ifd(0x8825)
-                    if gps and 2 in gps and 4 in gps:
-                        lat = _dms(gps[2], gps.get(1))
-                        lon = _dms(gps[4], gps.get(3))
-                        if lat is not None and lon is not None and (abs(lat) > 1e-6 or abs(lon) > 1e-6):
-                            info["lat"], info["lon"] = round(lat, 6), round(lon, 6)
+                    comment = exif.get_ifd(0x8769).get(37510)
                 raw_xmp = img.info.get("xmp") or img.info.get("XML:com.adobe.xmp")
                 if raw_xmp:
                     xmp = raw_xmp.decode("utf-8", "replace") if isinstance(raw_xmp, bytes) else str(raw_xmp)
+                if "exif" not in candidates and (dt := _iptc_date(img)):
+                    candidates["xmp"] = dt
         except Exception as e:  # unreadable/damaged file
             info["error"] = f"{type(e).__name__}: {e}"[:200]
+            if not candidates:
+                try:
+                    exif = _raw_exif(abs_path)
+                    doubt = _from_exif(exif, info, candidates) if exif else None
+                except Exception:  # noqa: BLE001 - nothing to be learned from it
+                    pass
         if xmp is None:
             try:
                 with open(abs_path, "rb") as f:
@@ -576,11 +697,13 @@ def read_metadata(abs_path: str, rel_path: str) -> dict:
 
             info["shot_note"] = int(note_in(comment, xmp))
     elif kind == "video":
-        dt = mp4_creation_time(abs_path) if abs_path.lower().endswith((".mp4", ".m4v", ".mov", ".3gp", ".3g2")) else None
+        dt = None
+        if (rel_path if kind_for(rel_path) else abs_path).lower().endswith((".mp4", ".m4v", ".mov", ".3gp", ".3g2")):
+            dt = quicktime_date(abs_path) or mp4_creation_time(abs_path)
         if abs_path.lower().endswith((".mod", ".tod")):
             dt = moi_date(abs_path)
             if dt and is_camera_default(dt):  # its clock was never set
-                candidates["suspect"], dt = dt, None
+                candidates["suspect"], dt, doubt = dt, None, "clock"
         if dt:
             candidates["video"] = dt
 
@@ -607,6 +730,10 @@ def read_metadata(abs_path: str, rel_path: str) -> dict:
     # a camera whose clock ran ahead: nobody took a photo in 2099 (two days' leeway for time zones)
     latest = (datetime.now() + timedelta(days=2)).isoformat(timespec="seconds")
     candidates = {k: v for k, v in candidates.items() if v <= latest}
+    for src in ("exif", "xmp", "video", "suspect"):
+        if src in candidates:
+            info["embedded"] = (candidates[src], src, doubt if src == "suspect" else None)
+            break
     for src in DATE_SOURCES:
         if src in candidates:
             info["taken_at"], info["date_source"] = candidates[src], src

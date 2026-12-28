@@ -2,6 +2,132 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.83.0 — 2026-12-28
+
+The app has its own icons now: bold, clear and drawn to match the logo, in place of emoji and thin symbols.
+
+- They look the same on every computer, in the light and the dark look.
+- Drive photos on the Import page shows a real drive.
+
+Progress now opens with how many photos you had at the start, how many were added and cleared since, and how many you have now.
+
+- Below it: who you can find, everything done so far, what's left, and your photos year by year. Click a year to see its photos.
+- Fixed: a photo that came in right after you deleted the newest one could get that one's old name and folder in Original folders.
+
+## 2.82.3 — 2026-12-28
+
+The top of the window now says which drive your photos are on, with its name and not only a letter.
+
+- Press it to see how much room is left, or to switch to another drive.
+
+Fixed: opening a library from an older version could, rarely, show an error the first time.
+
+## 2.82.2 — 2026-12-28
+
+Importing from a phone is calmer and clearer to read.
+
+- A phone says "Sending" the whole time it sends, instead of jumping back and forth.
+- When your phone pauses, the page waits for it. Open Immich again and the import goes on.
+- After a longer import you see what took the most time, and one tip for a faster one.
+
+## 2.82.1 — 2026-12-28
+
+Fixed: the computer could go to sleep in the middle of an import from a phone.
+
+- "Import new photos automatically" is gone: an iPhone rarely lets Immich send while it's closed.
+- To bring in new photos, open Import here and then Immich on your phone.
+
+## 2.82.0 — 2026-12-28
+
+The People map now shows each family and circle of friends as its own group, with pictures in frames.
+
+- Partners, parents and children you add in someone's Details stay close together, like in a family tree.
+- Everyone with a name is on it now, grouped by the photos they share. A bigger picture means more photos.
+- Point at someone to see who belongs with them, or type a name in "Find someone".
+
+## 2.81.0 — 2026-12-28
+
+You can now press Undo right after you archive photos, and they go back where they were.
+
+- When you archive or delete a photo and one that looks the same stays in your library, the question says so.
+- Deleting for good still can't be undone.
+
+The arrows, turn and crop buttons on a photo's own page are clearer and easier to press.
+
+- Crop… is now beside the turn buttons, at the top left of the photo.
+- When you crop, the corners are easier to grab, and faint lines help you line things up.
+
+## 2.80.0 — 2026-12-28
+
+Similar photos now go by the date, place, people and tags too, not only by how a photo looks.
+
+- Archived photos come last.
+- Point at a similar photo to see what the two have in common.
+- "Move these to a folder" only ticks photos that clearly belong together.
+
+You can now label a folder and carry on right away. If its photos weren't in your library yet, they are added in the background.
+
+- The bar at the bottom shows how far it is. The line at the top of the page is gone.
+- Fixed: Stop could hang at "Reading 0 of" when you added a big folder.
+- A label never opens a folder that is private or left out. To add one, press its label, then "Add its photos to your library".
+
+## 2.79.0 — 2026-12-28
+
+You can now see every long task in one list, with how long it takes before you start it.
+
+- Open Manage, then Clean up, then Long tasks. Tick some or all, and press Start.
+- Tasks you paused are ticked already, also after an update or a restart. Manage and the bar at the bottom show them too.
+
+## 2.78.0 — 2026-12-28
+
+You can now copy your drive into a folder on the other drive, and start right away instead of waiting for "Checking this drive first".
+
+- The Copy drive page says which drive you're on, and so does the top of the app.
+- "Include archive" brings everything in your archive along.
+- There's much less to read on the page.
+
+You can now label folders, such as Family or Property, and copy only the ones you choose to a drive for your family.
+
+- Pick any photos, or everything a search finds, and press "Move to folder…". Undo puts them back.
+- Your folders (Manage, then Folders) opens right away and works like File Explorer.
+- Copy drive starts with only Family ticked. Photos you leave out don't show on the copy.
+
+## 2.77.0 — 2026-12-28
+
+You can now have the app fix photos that are in the wrong year, from the date saved inside each photo and video.
+
+- Open Manage › Clean up › Dates and press "Check the dates".
+- You see the new dates first, and you can undo them. Your photos are only moved, never changed.
+- Fixed: photos from a phone could all get the day they were imported or put on that phone.
+
+Search now finds a word wherever it is, so typing "email" also finds your tags "Email to Alex" and "Email to Sam".
+
+- Just type. You no longer need to pick a tag from the list first.
+- It looks in tags, names, places, events, dates, stories, and folder and file names.
+- "Found in" under the search box shows where the word turned up. Press a tag there to see only its photos.
+
+## 2.76.1 — 2026-12-28
+
+Fixed: the "Is this them?" question after Find face could be partly hidden behind the progress bar at the bottom.
+
+- The words of "Look for faces in your photos?" are back inside its box, too.
+
+## 2.76.0 — 2026-12-28
+
+You can now copy your drive into a folder on the other drive, and start right away instead of waiting for "Checking this drive first".
+
+- The Copy drive page says which drive you're on, and so does the top of the app.
+- "Include archive" brings everything in your archive along.
+- There's much less to read on the page.
+
+## 2.75.0 — 2026-12-28
+
+Hands, tires and other things are much less often taken for a face.
+
+- Each unsure face gets a second look, and a poor one is only ever a question, never named by itself.
+- Faces found earlier are checked again by themselves. Names you gave stay.
+- Press "Not a face" beside a photo to remove one yourself, with Undo.
+
 ## 2.74.0 — 2026-12-28
 
 You can now mark a face as a stranger, and the app won't ask who it is again.

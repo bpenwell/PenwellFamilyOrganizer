@@ -59,8 +59,10 @@ FREE_POSTS = {
     "/api/other-copies/close", "/api/focus", "/api/quit", "/api/update/install", "/api/desktop-icon",
     "/api/scan", "/api/scan/cancel", "/api/scan/carry-on", "/api/faces/scan", "/api/faces/cancel",
     "/api/faces/answer", "/api/faces/delete",  # nobody needs a key to say no to face data, or to have it deleted
+    "/api/people-look",  # only looks which photos have somebody in them, for the filter
     "/api/pets/scan", "/api/pets/cancel", "/api/view-turn",
     "/api/printed/scan", "/api/printed/cancel", "/api/printed/read",  # only reads the photos; saving a date is locked
+    "/api/file-dates/scan",  # the same: it only reads
     "/api/vault/unlock", "/api/vault/lock",
     "/api/clone/finish",
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer
@@ -74,7 +76,6 @@ FREE_POSTS = {
     "/api/same-folders/compare",  # only reads two folders; taking copies out is locked
     "/api/phones/pick",  # only looks what's new in folders on another drive; bringing them over is locked
     "/api/phones/airdrop",  # only looks what an iPhone sent to this Mac; bringing it over is locked
-    "/api/phones/always/off",
     "/api/phones/wifi/stop",  # like the jobs: something running can always be stopped, key or no key
 }
 FREE_PREFIXES = ("/api/jobs/",)

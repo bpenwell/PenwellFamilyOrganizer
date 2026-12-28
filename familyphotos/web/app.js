@@ -204,7 +204,7 @@ function renderWorkbar() {
     bar = h('div', { id: 'workbar', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'wb-row' }, h('span', { class: 'wb-verb', 'aria-hidden': 'true', hidden: true }), h('div', { class: 'wb-segs' }), h('span', { class: 'wb-slow', 'aria-hidden': 'true', hidden: true }),
       h('span', { class: 'wb-failed', hidden: true }), h('button', { class: 'link wb-retry', hidden: true, onclick: retrySaves }, 'Try again'),
       h('button', { class: 'link wb-dismiss', hidden: true, title: 'Leave these as they were', onclick: () => { SAVES.failed = []; renderWorkbar(); } }, 'Dismiss'),
-      h('span', { class: 'spin wb-loading', role: 'img' }), h('button', { class: 'link wb-import', hidden: true, onclick: () => window.openPhones() }, 'Open import'), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
+      h('span', { class: 'spin wb-loading', role: 'img' }), h('button', { class: 'link wb-new', hidden: true, onclick: () => window.showNewPhotos() }), h('button', { class: 'link wb-import', hidden: true, onclick: () => window.openPhones() }, 'Open import'), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
     document.body.appendChild(bar);
   }
   const saves = SAVES.total, saving = savesOn(), left = savesWaiting(), failed = SAVES.failed;
@@ -218,6 +218,11 @@ function renderWorkbar() {
   else if (loading.length && !jobs.length) segs.push({ text: `${loading[loading.length - 1]}…`, pct: null });
   const room = Math.max(saving ? 0 : 1, segmentsThatFit() - segs.length);
   segs.push(...jobs.slice(0, room).map(jobSegment));
+  const fresh = window.newPhotos();  // photos that came in while somebody looks at a page of photos: shown when they ask
+  if (fresh && !segs.length) segs.push({ text: fresh.done ? 'Your new photos are in.' : 'New photos are coming in.', pct: fresh.done ? 100 : null, still: fresh.done });
+  const news = bar.querySelector('.wb-new');
+  news.hidden = !fresh;
+  setText(news, !fresh ? '' : fresh.done ? 'Show them' : `Show ${plural(fresh.n, 'new one')}`);
   const on = segs.length > 0 || failed.length > 0;
   bar.classList.toggle('on', on);
   document.body.classList.toggle('working', on);
@@ -260,9 +265,9 @@ const PHONE_JOBS = ['phone_import', 'phone_wifi'];
 const onPhonesPage = () => S.view === 'manage' && S.tool === 'phones';
 // a button that shows it's working until the action finishes
 async function busy(btn, label, fn) {
-  const old = btn ? btn.textContent : '';
+  const old = btn ? [...btn.childNodes] : [];  // its words and its icon
   if (btn) { btn.disabled = true; btn.classList.add('busy'); if (label) btn.textContent = label; }
-  try { return await fn(); } finally { if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.textContent = old; } }
+  try { return await fn(); } finally { if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.replaceChildren(...old); } }
 }
 
 // a small button that saves something: a spinner stands in its place until `fn` is done
@@ -459,7 +464,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 // ---------------------------------------------------------------- state
 const S = {
   lib: null, drive: null, view: 'photos', q: '', mode: 'search', tool: null,
-  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null },
+  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, person: null, label: null, somebody: null },
   order: 'desc', seed: 1, items: [], shifted: 0, total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
@@ -468,7 +473,7 @@ function queryString(extra = {}) {
   const p = new URLSearchParams();
   if (S.q) p.set('q', S.q);
   for (const t of S.f.tag) p.append('tag', t);
-  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place']) if (S.f[k] != null) p.set(k, S.f[k]);
+  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'label', 'somebody']) if (S.f[k] != null) p.set(k, S.f[k]);
   for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots']) if (S.f[k]) p.set(k, '1');
   p.set('order', S.order);
   if (S.order === 'shuffle') p.set('seed', S.seed);
@@ -480,7 +485,7 @@ const organizeOn = () => !!S.lib;
 // Videos have their own tab, so browsing the Photos tab leaves them out unless "Show videos here too" is on.
 // A search finds every photo and video that matches. Documents are only in their own tab; a search says how many match (documentNote).
 const withVideos = () => PREF.get('withVideos', false);
-const photoQuery = (extra = {}) => queryString({ nodocs: '1', ...(withVideos() || S.q || S.f.place ? {} : { novideo: '1' }), ...extra });
+const photoQuery = (extra = {}) => queryString({ nodocs: '1', ...(withVideos() || S.q || S.f.place || S.f.person ? {} : { novideo: '1' }), ...extra });
 
 // ---------------------------------------------------------------- boot
 async function boot() {
@@ -488,8 +493,9 @@ async function boot() {
   S.support = st.support_email;
   S.os = st.os; S.inBrowser = st.in_browser;
   if (st.match_later) matchFacesSoon();  // the app was closed before that was done
-  if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) {
-    if (!(st.library && window.lookingAround())) return showScan(st.drive, st.library && st.library.name);
+  if (st.scan && (st.scan.waiting || ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state))) {
+    // only somebody who has no photos to look at yet sees the page that waits for them
+    if (!(st.library && (window.lookingAround() || st.scan.waiting || await window.enoughToSee(st.scan)))) return showScan(st.drive, st.library && st.library.name);
     window.followScan();  // they were looking around already
   }
   if (st.library) {
@@ -532,13 +538,13 @@ async function showPicker(fromRoute) {
     const libName = (d.library_info && d.library_info.name) || 'Family Photos';
     return h('div', { class: 'drive lib' + (last || home ? ' last' : '') },
       home ? homeBadge()
-        : last ? h('div', {}, h('span', { class: 'badge ok' }, '✓ Opened last time')) : null,
+        : last ? h('div', {}, h('span', { class: 'badge ok' }, withIcon('check', 'Opened last time'))) : null,
       d.library_info && d.library_info.cloned_from ? h('div', {}, h('span', { class: 'badge copy-badge' }, `A copy${d.library_info.cloned_at ? `, made ${fmtDate(d.library_info.cloned_at)}` : ''}`)) : null,
       h('div', { class: 'libname' }, libName),
       h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter})${d.library_on === 'computer' ? ' · tags kept on this computer' : ''}`),
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: (e) => openDrive(d, e.currentTarget) }, 'Open')));
   };
-  const homeBadge = () => h('div', {}, h('span', { class: 'badge ok', title: 'Hand-Down Drive was started from this drive.' }, '✓ The app runs from this drive'));
+  const homeBadge = () => h('div', {}, h('span', { class: 'badge ok', title: 'Hand-Down Drive was started from this drive.' }, withIcon('check', 'The app runs from this drive')));
   const freshCard = (d) => h('div', { class: 'drive lib last fresh' }, homeBadge(),
     h('div', { class: 'libname' }, d.new_name || 'Family Photos'),
     h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter}). Set it up once, then add your photos.`),
@@ -592,7 +598,7 @@ function desktopOffer() {
     put(box, h('span', {}, `Want to open Hand-Down Drive from your ${st.menu ? 'list of apps' : 'desktop'} next time? `, desktopTip(st)),
       h('span', { class: 'row' },
         h('button', { class: 'desktop-add', onclick: async (e) => {
-          if (await desktopIcon('add', e.currentTarget, 'Adding…')) put(box, h('span', { role: 'status' }, `✓ Hand-Down Drive is ${st.menu ? 'in your list of apps' : 'on your desktop'}. Next time, plug in your drive and open the app there.`));
+          if (await desktopIcon('add', e.currentTarget, 'Adding…')) put(box, h('span', { role: 'status' }, withIcon('check', `Hand-Down Drive is ${st.menu ? 'in your list of apps' : 'on your desktop'}. Next time, plug in your drive and open the app there.`)));
         } }, st.menu ? 'Add it to my apps' : 'Put it on my desktop'),
         h('button', { class: 'link', onclick: async (e) => { if (await desktopIcon('no', e.currentTarget, 'No thanks')) box.remove(); } }, 'No thanks')));
   };
@@ -614,7 +620,7 @@ function opened(d, r) {
   resetFilters();
   showLibrary();
   if (r.rescued) toast(`${plural(r.rescued, 'photo')} came back from your earlier library.`);
-  if (r.carrying_on) {  // the bar at the top says how far it is
+  if (r.carrying_on) {  // the bar at the bottom says how far it is
     window.followScan();
     if (!r.rescued) toast('The app is reading the rest of your photos.');
   }
@@ -859,7 +865,7 @@ function folderTree(volumeId, { first, picked, all, keep, here } = {}) {
     r.box = h('input', { type: 'checkbox', value: path, onchange: () => set(path, r.box.checked) });
     r.kids = h('ul', { hidden: true });
     const note = h('span', { class: 'small muted' });
-    const turn = h('button', { type: 'button', class: 'tree-turn', 'aria-expanded': 'false', 'aria-label': `Folders in ${f0.name}`, onclick: () => open() }, '▸');
+    const turn = h('button', { type: 'button', class: 'tree-turn', 'aria-expanded': 'false', 'aria-label': `Folders in ${f0.name}`, onclick: () => open() }, icon('right'));
     const open = async () => {
       if (!r.inside) {
         const a = await busy(turn, '…', () => guard(() => api(`/api/folders/quick?volume_id=${encodeURIComponent(volumeId)}&path=${encodeURIComponent(path)}`)));
@@ -869,7 +875,7 @@ function folderTree(volumeId, { first, picked, all, keep, here } = {}) {
       }
       if (!r.kids.children.length) { fill(r.kids, r.inside); draw(); }
       r.kids.hidden = !r.kids.hidden || !r.inside.length;
-      turn.textContent = r.kids.hidden ? '▸' : '▾';
+      put(turn, icon(r.kids.hidden ? 'right' : 'down'));
       turn.setAttribute('aria-expanded', String(!r.kids.hidden));
     };
     r.show = (f) => {
@@ -877,10 +883,10 @@ function folderTree(volumeId, { first, picked, all, keep, here } = {}) {
       r.box.disabled = f.label === 'private' || locked(f);
       turn.classList.toggle('none', !f.more && !f.reading);
       turn.classList.toggle('soft', !!f.reading);  // not known yet if there's anything to open
-      const words = f.label === 'private' ? '🔒 private' : f.label === 'work' && !on(path) ? 'work' : locked(f) ? 'in your library' : '';
+      const words = f.label === 'private' ? withIcon('lock', 'private') : f.label === 'work' && !on(path) ? 'work' : locked(f) ? 'in your library' : '';
       const count = f.closed ? 'won\'t open' : f.media ? plural(f.media, 'photo') + (f.counting ? ' so far…' : '') : f.counting ? 'counting…' : '';
       note.className = 'small ' + (f.closed ? 'warn' : 'muted');
-      note.textContent = [words, count].filter(Boolean).join(' · ');
+      put(note, words, words && count ? ' · ' : '', count);
     };
     r.line = h('div', { class: 'tree-row' }, turn, h('label', {}, r.box, h('span', {}, f0.name), note));
     r.line.treeRow = r;
@@ -923,7 +929,7 @@ async function scanDialog(d, rescan = false) {
     tree.el,
     h('p', { class: 'small muted' }, inside ? 'Tick a folder to add it. The app also looks for new photos in the folders you already have.'
       : 'Untick a folder to leave it out, or open it to pick the ones inside.'),
-    inside ? h('p', { class: 'small muted' }, 'To take a folder out, go to ', h('button', { class: 'link', onclick: () => { shut(); openTool('labels'); } }, 'Family folders')) : null,
+    inside ? h('p', { class: 'small muted' }, 'To take a folder out, go to ', h('button', { class: 'link', onclick: () => { shut(); openTool('labels'); } }, 'Your folders')) : null,
     h('label', { style: { fontWeight: 400 } }, docs, ' Include documents, such as PDF and Word files', rescan ? infoTip('Documents that are already in your library stay in it.') : null),
     rescan ? null : h('p', { class: 'small muted' }, 'A big drive can take a while the first time.'));
   const shut = modal(rescan ? `Refresh ${d.label || d.letter}` : `Look for photos on ${d.label || d.letter}`, body, (close) => [
@@ -932,7 +938,9 @@ async function scanDialog(d, rescan = false) {
       const p = tree.picked();
       if (!p.take.length) return toast('Pick at least one folder.');
       const r = await guard(() => api('/api/scan', { volume_id: d.volume_id, name: nameIn.value, store: onPc.checked ? 'computer' : 'drive', folders: p.take.length === 1 && !p.take[0] ? [] : p.take, skip: p.skip, include_documents: docs.checked }));
-      if (r) { close(); showScan(d, rescan ? null : nameIn.value); }
+      if (!r) return;
+      close();
+      if (rescan && S.lib && !emptyLibrary()) { toast('Looking for new photos in the background.'); window.followScan(); } else showScan(d, rescan ? null : nameIn.value);
     } }, 'Start looking')]);
 }
 
@@ -964,7 +972,7 @@ function showScan(d, libName) {
   };
   let left = false;  // they went to their photos: the note at the top follows the scan from there
   const prints = h('div', { class: 'scan-prints', 'aria-hidden': 'true', hidden: true });
-  const stop = h('button', { onclick: () => api('/api/scan/cancel', {}) }, 'Stop');
+  const stop = h('button', { onclick: async () => { if (await guard(() => api('/api/scan/cancel', {}))) { stop.disabled = true; stop.textContent = 'Stopping…'; } } }, 'Stop');
   const pause = h('button', { onclick: async () => { const s = await api('/api/scan').catch(() => null); if (s) await api(`/api/jobs/scan/${s.paused ? 'resume' : 'pause'}`, {}).catch(() => null); } }, 'Pause');
   put(app(), h('div', { class: 'picker' },
     h('h1', {}, `Looking through ${libName || (d && d.library_info && d.library_info.name) || (d ? (d.label || d.letter) : 'drive')}`),
@@ -1057,6 +1065,7 @@ const JOB_TIPS = {
   tones: 'Looks for pictures that are almost one color, such as a black frame. They show up in Manage › Clean up › Thumbnails.',
   bestshot: 'Works out which of several photos that look alike came out best.',
   faces: 'So you can put names to them. It happens on this computer.',
+  filedates: 'Finds photos that are in the wrong year. You see the new dates before anything changes, in Manage › Clean up › Dates.',
   pets: 'Looks for dogs and cats, so you can name them. It happens on this computer.',
   transcribe: 'Writes down what people say, so you can search for it. It happens on this computer.',
 };
@@ -1262,7 +1271,7 @@ async function watchJobs() {
   const st = await api('/api/jobs').catch(() => null);
   if (!st) { jobsTimer = setTimeout(watchJobs, 5000); return; }  // no answer: keep what's shown, ask again
   jobsKeep(st);
-  const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && (j.total || j.note));
+  const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && (j.total || j.note || j.state === 'paused'));  // one that was paused before a restart hasn't counted yet
   if (live.length) {
     // an import from a phone comes first: someone is holding that phone. Then a check of a second copy, which somebody started by hand
     const main = live.find((j) => PHONE_JOBS.includes(j.key)) || live.find((j) => j.key === 'secondcheck' && j.state === 'working') || live.find((j) => j.key === 'compare' && j.state === 'working') || live.find((j) => j.state === 'working') || live[0];
@@ -1278,7 +1287,7 @@ async function watchJobs() {
 }
 function openJobs() {
   const box = h('div', { class: 'jobs' });
-  modal('Activity', box, (close) => [h('button', { onclick: close }, 'Close')]);
+  modal('Activity', box, (close) => [h('button', { onclick: close }, 'Close'), h('button', { onclick: () => { close(); closeViewerQuiet(); openTool('longtasks'); } }, 'See all tasks')]);
   jobsPanel(box);
 }
 
@@ -1385,18 +1394,9 @@ const PREF = {
 };
 // The look: a three-way switch in the top bar, light on the left, Match this computer in the middle, dark on the right
 const THEMES = [['light', 'Light'], ['auto', 'Match this computer'], ['dark', 'Dark']];
-const ICON = {
-  light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
-  auto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16v4"/></svg>',
-  dark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>',
-  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6 8.5 12l6 6"/></svg>',
-  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11M7.5 10.500 12 15l4.500-4.500M4 16.500v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
-  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
-};
-function svgIcon(name) { const s = h('span', { class: 'svg-icon', 'aria-hidden': 'true' }); s.innerHTML = ICON[name]; return s; }
 function themeSwitch() {
   return h('div', { id: 'theme-switch', class: 'theme-switch', role: 'radiogroup', 'aria-label': 'Light or dark look' },
-    THEMES.map(([k, label]) => h('button', { 'data-theme': k, role: 'radio', title: label, 'aria-label': label, onclick: () => setTheme(k) }, svgIcon(k))));
+    THEMES.map(([k, label]) => h('button', { 'data-theme': k, role: 'radio', title: label, 'aria-label': label, onclick: () => setTheme(k) }, icon(k))));
 }
 function applyTheme(t = PREF.get('theme', 'auto')) {
   document.documentElement.dataset.theme = t;
@@ -1461,6 +1461,35 @@ function runSearch(text) {
   renderView();
   if (fromHero && top && S.q) { top.focus(); top.setSelectionRange(top.value.length, top.value.length); }
 }
+// Which drive is open, under the library's name: "Seagate (H:)", or "Drive H:" for a drive without a name of its own
+// or with the library's. Pressed, it says what that drive is, how much room is left and how to open another one.
+const isLetter = (d) => /^[A-Z]:$/i.test(d.letter || '');
+function driveName(d) {
+  const label = (d.label || '').trim();
+  if (!isLetter(d)) return [label || d.letter, ''];
+  return label && label.toLowerCase() !== ((S.lib && S.lib.name) || '').trim().toLowerCase() ? [label, `(${d.letter})`] : ['Drive', d.letter];
+}
+function driveChip() {
+  const d = S.drive;
+  if (!d || !(d.letter || d.label)) return null;
+  const [name, letter] = driveName(d);
+  const b = h('button', { class: 'drive-chip', title: `Your photos are on ${name} ${letter}`.trim(), 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => driveMenu(b) },
+    icon('drive'), h('span', { class: 'drive-label' }, name), letter ? h('span', { class: 'drive-letter' }, `\u00a0${letter}`) : null, h('span', { class: 'drive-more', 'aria-hidden': 'true' }, icon('down')));
+  return b;
+}
+function driveMenu(btn) {
+  const d = S.drive;
+  const room = h('div', { class: 'drive-room' });
+  const show = ({ total, free }) => put(room, total ? [h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round((total - free) / total * 100)}%` } })),
+    h('div', { class: 'small muted' }, `${fmtBytes(free)} free of ${fmtBytes(total)}`)] : null);
+  show(d);
+  api('/api/drive-room').then(show).catch(() => {});  // an import may have filled it since it was opened
+  popMenu(btn, [
+    h('div', { class: 'drive-card' }, h('div', { class: 'drive-card-name' }, icon('drive'), h('b', {}, driveName(d).join(' ').trim())),
+      h('div', { class: 'small' }, d.label === 'Home folder' ? 'Your photos are in this folder on your computer.' : 'Your photos are on this drive. Keep it plugged in while you use the app.'), room),
+    ['Switch drive', switchDrive]]);
+}
+async function switchDrive() { await api('/api/close', {}); showPicker(); }
 function showLibrary() {
   const search = h('input', { type: 'search', placeholder: SEARCH_HINT, value: S.q, 'aria-label': 'Search photos' });
   search.addEventListener('input', debounce(() => runSearch(search.value), 350));
@@ -1470,7 +1499,9 @@ function showLibrary() {
     h('header', { class: 'top' },
       h('button', { class: 'logo-btn', title: 'Search home', 'aria-label': 'Search home', onclick: goHome },
         h('img', { class: 'logo', src: '/favicon.svg', alt: '', width: 24, height: 24 })),
-      h('button', { class: 'title', title: 'Search home', onclick: goHome }, S.lib.name || 'Family Photos'),
+      h('div', { class: 'lib-id' },
+        h('button', { class: 'title', title: 'Search home', onclick: goHome }, S.lib.name || 'Family Photos'),
+        driveChip()),
       h('div', { class: 'search' }, search, searchTip()),
       h('nav', { class: 'tabs', id: 'tabs' }, shownTabs().map(([k, label]) =>
         h('button', { class: (tabOf(S.view) === k ? 'on' : '') + (k === 'manage' && updateReady() ? ' shine' : ''), 'data-tab': k, onclick: () => openTab(k) },
@@ -1478,12 +1509,11 @@ function showLibrary() {
       h('span', { class: 'spacer' }),
       typeof window.freeBadge === 'function' ? window.freeBadge() : null,
       typeof window.luckyButton === 'function' ? window.luckyButton() : null,
-      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, svgIcon('download'), 'Import'),
+      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, icon('import'), 'Import'),
       themeSwitch()),
-    h('div', { id: 'arriving', role: 'status', hidden: true }),
     h('div', { id: 'view' }));
   applyTheme();
-  window.drawArriving();
+  renderWorkbar();
   renderView();
   watchJobs();  // the bottom bar follows running jobs from the start, not only after a tab is pressed
   if (typeof window.askForKey === 'function') window.askForKey();
@@ -1519,7 +1549,7 @@ function drawView() {
   const v = $('#view');
   if (!v) return;
   document.body.dataset.view = S.view;
-  if (WORK.jobs.length) renderWorkbar();  // the import page shows an import's progress itself
+  renderWorkbar();  // the import page shows an import's progress itself
   const box = $('header.top input[type=search]');
   const boxQ = S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.view === 'documents' ? DOC.q : S.q;
   if (box && ['photos', 'videos', 'documents'].includes(S.view) && box.value.trim() !== boxQ) box.value = boxQ;
@@ -1556,6 +1586,7 @@ function setSide(open) {
   const b = $('#filters-btn');
   if (b) b.classList.toggle('on', open);
 }
+const SOMEBODY = { no: 'No people', yes: 'With people', maybe: 'Maybe people' };
 // every filter that is on, as [label, take it off]
 function activeFilters() {
   const list = [];
@@ -1572,10 +1603,13 @@ function activeFilters() {
   one('since', 'Just imported');
   one('folder', `Folder: ${S.f.folder}`);
   one('place', `Place: ${S.f.place}`);
+  one('person', `Photos of ${S.f.person}`);
+  one('label', `Label: ${S.f.label}`);
+  one('somebody', SOMEBODY[S.f.somebody] || 'People in it');
   return list;
 }
 function activeFilterCount() {
-  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots'].filter((k) => S.f[k]).length;
+  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'label', 'somebody', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots'].filter((k) => S.f[k]).length;
 }
 
 function rememberSearch(q) {
@@ -1613,11 +1647,11 @@ async function searchHome(v) {
       : ['Every photo here is archived or can\'t be found right now. Look in Manage, or ',
         h('button', { class: 'link', onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'choose another drive'), '.']),
     typeof window.homeNotes === 'function' ? window.homeNotes() : null,
-    h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, '⌕'), box, searchTip()),
+    h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, icon('search')), box, searchTip()),
     h('div', { class: 'hero-actions' },
       h('button', { class: 'primary', onclick: () => box.value.trim() && go(box.value) }, 'Search'),
       h('button', { onclick: () => { S.mode = 'gallery'; renderView(); } }, 'See every photo'),
-      typeof window.openLucky === 'function' ? h('button', { class: 'hero-lucky', title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, '🎲 Surprise me') : null),
+      typeof window.openLucky === 'function' ? h('button', { class: 'hero-lucky', title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, withIcon('dice', 'Surprise me')) : null),
     recent.length ? h('div', { class: 'hero-row' }, h('span', { class: 'muted small' }, 'Recent'),
       recent.map((q) => h('button', { class: 'pill', onclick: () => go(q) }, q)),
       h('button', { class: 'link small', onclick: () => { PREF.set('recent', []); renderView(); } }, 'Clear')) : null,
@@ -1638,7 +1672,7 @@ async function searchHome(v) {
 function viewPhotos(v) {
   if (onSearchHome()) return searchHome(v);
   const fb = h('button', { id: 'filters-btn', class: 'filters-btn' + (sideOpen() ? ' on' : ''), 'aria-label': 'Show or hide filters', onclick: () => setSide(!sideOpen()) },
-    '☰ Filters', h('span', { id: 'filter-count', class: 'count' }, activeFilterCount() ? String(activeFilterCount()) : ''));
+    withIcon('filter', 'Filters'), h('span', { id: 'filter-count', class: 'count' }, activeFilterCount() ? String(activeFilterCount()) : ''));
   put(v, h('div', { class: 'layout' + (sideOpen() ? '' : ' side-closed') },
     h('aside', { class: 'side', id: 'side' }, h('div', { class: 'muted small' }, 'Loading…')),
     h('main', { class: 'content' },
@@ -1693,7 +1727,7 @@ async function loadFacets(attempt = 0) {
     facet('Photos', kinds.photo || 0, () => S.f.kind === 'photo', () => toggle('kind', 'photo')),
     facet('Videos', kinds.video || 0, () => S.f.kind === 'video', () => toggle('kind', 'video')),
     kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => openDocumentsFor(S.q, S.f.year), 'Documents have their own tab') : null,
-    kinds.video && !S.q && !S.f.place ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
+    kinds.video && !S.q && !S.f.place && !S.f.person ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
       'Videos have their own tab. Turn this on to see them mixed in with the photos as well.') : null].filter(Boolean), 'kind');
   videoNote(kinds.video || 0, f.videos_hidden, !S.q || S.f.kind || !kinds.photo);
   documentNote(kinds.document || 0, f.documents_hidden);
@@ -1708,13 +1742,15 @@ async function loadFacets(attempt = 0) {
     }));
     section(g, rows, g);
   }
+  section('People in it', Object.entries(SOMEBODY).map(([k, label]) => facet(label, null, () => S.f.somebody === k, () => toggle('somebody', k))), 'somebody');
+  section('Folder label', (f.labels || []).map((x) => facet(x, null, () => S.f.label === x, () => toggle('label', x))), 'label');
   const pr = f.priority || {};
   section('Priority', [
-    pr.favorite || S.f.priority === 'favorite' ? facet('★ Favorites', pr.favorite || 0, () => S.f.priority === 'favorite', () => toggle('priority', 'favorite'),
+    pr.favorite || S.f.priority === 'favorite' ? facet(withIcon('star', 'Favorites'), pr.favorite || 0, () => S.f.priority === 'favorite', () => toggle('priority', 'favorite'),
       'Photos you starred. Searches show them first.') : null,
     pr.low || S.f.priority === 'low' ? facet('Low priority', pr.low || 0, () => S.f.priority === 'low', () => toggle('priority', 'low'),
       'Photos you set to low priority. Searches show them last.') : null].filter(Boolean), 'priority');
-  section('Hidden', [facet('🔒 Hidden photos', null, () => false, () => window.openHidden(), 'Photos only you can open. See, filter and put them back on their own page.')], 'hidden');
+  section('Hidden', [facet(withIcon('lock', 'Hidden photos'), null, () => false, () => window.openHidden(), 'Photos only you can open. See, filter and put them back on their own page.')], 'hidden');
   section('Camera', f.cameras.filter((c) => c.cam).map((c) => facet(c.cam, c.n, () => S.f.camera === c.cam, () => toggle('camera', c.cam))), 'cam', 6);
   const flag = (k, label, title) => facet(label, null, () => !!S.f[k], () => { S.f[k] = !S.f[k]; refreshPhotos(); }, title);
   section('Check', [
@@ -1726,7 +1762,7 @@ async function loadFacets(attempt = 0) {
     flag('shots', 'Screenshots', 'Pictures of a phone or computer screen. See Manage › Clean up › Screenshots to go through them.')], 'check');
 }
 
-// Over the years: somebody stopped the app before it had read every photo, so years can be missing. (While it reads, arriving.js says how far it is.)
+// Over the years: somebody stopped the app before it had read every photo, so years can be missing. (While it reads, the bar at the bottom says how far it is.)
 function unreadNote() {
   return h('div', { class: 'counts-note small', id: 'unread-note' }, 'The app hasn\'t read all your photos yet, so some years may be missing. ',
     h('button', { class: 'link', onclick: (e) => busy(e.currentTarget, 'Starting…', async () => {
@@ -1801,7 +1837,22 @@ function countsNote(q, filters, what, showAll) {
     h('button', { onclick: showAll }, `Show all ${what}`));
 }
 
-function renderChips(chips, dym, people) {
+// "Found in": where the word that was searched turned up. A search looks everywhere; this is how to narrow it down to one tag.
+function foundNote(f) {
+  if (!f) return null;
+  const n = (k) => Number(k).toLocaleString();
+  const parts = f.tags.map((t) => h('button', { class: 'link', title: 'Only show the photos with this tag', onclick: () => {
+    const id = String(t.id);
+    S.tagNames[id] = t.name;
+    if (!S.f.tag.includes(id)) S.f.tag.push(id);
+    refreshPhotos();
+  } }, `${t.name.split('/').pop()} (${n(t.n)})`));
+  for (const [k, label] of [['names', 'folder and file names'], ['events', 'events'], ['stories', 'stories'], ['said', 'what is said in videos'], ['camera', 'camera']]) {
+    if (f[k]) parts.push(h('span', {}, `${label} (${n(f[k])})`));
+  }
+  return h('div', { class: 'found-note small muted' }, h('span', {}, 'Found in:'), parts);
+}
+function renderChips(chips, dym, people, found) {
   const box = $('#chips');
   if (!box) return;
   put(box);
@@ -1815,14 +1866,15 @@ function renderChips(chips, dym, people) {
       ` (${dym.total.toLocaleString()} ${dym.total === 1 ? 'item' : 'items'})?`));
   }
   for (const c of chips) {
-    const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' || c.type === 'shots' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
+    const kind = c.type === 'tag' ? 'words' : c.type === 'years' || c.type === 'date' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' || c.type === 'shots' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
     add(box, h('span', { class: 'chip word' + (c.missing_birth_date ? ' warn' : ''), title: !c.missing_birth_date ? null : c.type === 'birthday' ? 'Add the full birth date (month, day and year) on the People page to find birthdays' : 'Add a birth date on the People page to search by age' },
       h('b', {}, kind), c.label, chipX(c, (q) => { S.q = q; const b = $('header.top input[type=search]'); if (b) b.value = q; refreshPhotos(); })));
   }
   // one person's photos: their Growing up page is a click away
   const who = chips.filter((c) => c.type === 'tag' && c.group === 'person');
-  if (who.length === 1 && chips.length === 1 && typeof window.openGrowing === 'function') {
-    add(box, h('button', { class: 'link grow-link', onclick: () => window.openGrowing(who[0].label) }, `${who[0].label} growing up ›`));
+  const one = who.length === 1 && chips.length === 1 ? who[0].label : !chips.length ? S.f.person : null;
+  if (one && typeof window.openGrowing === 'function') {
+    add(box, h('button', { class: 'link grow-link', onclick: () => window.openGrowing(one) }, `${one} growing up ›`));
   }
   for (const [label, clear] of activeFilters()) {
     add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label,
@@ -1841,7 +1893,7 @@ function renderChips(chips, dym, people) {
     loadPhotos(true);
   });
   const again = S.order === 'shuffle' ? h('button', { class: 'link shuffle-again', title: 'Deal the photos out in a new random order',
-    onclick: () => { S.seed = newSeed(); loadPhotos(true); } }, '🔀 Shuffle again') : null;
+    onclick: () => { S.seed = newSeed(); loadPhotos(true); } }, withIcon('shuffle', 'Shuffle again')) : null;
   if (S.q || anyFilter()) {
     add(box, h('button', { class: 'link', onclick: () => {
       if (S.f.place) return openPlaces();  // a place's photos were opened from the list of places: back to it
@@ -1851,6 +1903,26 @@ function renderChips(chips, dym, people) {
   }
   add(box, h('span', { class: 'spacer' }), total, order, again,
     infoTip('This time of year shows photos from around today\'s date, in any year.'));
+  const where = foundNote(found);
+  if (where) add(box, where);
+}
+// "No people" and the like: photos nobody looked at yet are looked at now, and join the list when that's done
+const LOOK = { timer: 0, q: '', seen: 0 };  // `seen`: how many were looked at when the list was last filled
+async function lookForPeople(start) {
+  clearTimeout(LOOK.timer);
+  const q = photoQuery(), r = await (start ? apiRaw('/api/people-look', Object.fromEntries(new URLSearchParams(q))) : apiRaw(`/api/people-look?${q}`)).catch(() => null);
+  if (!r || S.view !== 'photos' || !S.f.somebody || q !== photoQuery()) return;
+  if (LOOK.q !== q) { LOOK.q = q; LOOK.seen = r.done; }
+  let el = $('#looknote');
+  if (r.going) {
+    if (!el) { el = h('div', { class: 'vidnote small', id: 'looknote', role: 'status' }); const g = $('#grid'); if (!g) return; g.before(el); }
+    el.textContent = `Looking for people in ${plural(r.left, 'more photo')}. The list fills in as it goes.`;
+    const none = $('#grid .empty');
+    if (none && !S.items.length) none.textContent = 'Looking for people…';
+    const fill = r.done - LOOK.seen >= (S.items.length ? 500 : 20) && !S.selected.size && !$('.viewer') && scrollY < 400;  // not while somebody is picking or reading on
+    LOOK.timer = setTimeout(() => lookForPeople(false), 1500);
+    if (fill) { LOOK.seen = r.done; loadPhotos(true); }
+  } else if (el) { el.remove(); if (!S.selected.size) refreshPhotos(); }
 }
 // The Photos tab's sort menu: [value, label, what it does]. The server knows the same values (search.PHOTO_SORTS).
 const PHOTO_SORTS = [
@@ -1864,7 +1936,7 @@ const PHOTO_SORTS = [
 ];
 const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first', small: 'Smallest first' };
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
-function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null }; }
+function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, person: null, label: null, somebody: null }; }
 
 let loading = 0;      // the request number of the page load in flight, 0 when idle
 let observer;
@@ -1905,8 +1977,10 @@ async function fetchPhotos(reset, attempt) {
   }
   S.items.push(...r.items);
   S.total = r.total;
+  S.someOf = !!(r.people && r.people.mode === 'some');  // a search for several people that shows photos with some of them
   if (reset) {
-    renderChips(r.chips, r.did_you_mean, r.people);
+    if (S.f.somebody) lookForPeople(true);
+    renderChips(r.chips, r.did_you_mean, r.people, r.found);
     const q = S.q;
     if (q && r.total) setTimeout(() => { if (S.q === q) rememberSearch(q); }, 2500);
   }
@@ -1931,7 +2005,7 @@ function renderGrid(from = 0) {
   }
   box.classList.toggle('selecting', S.selected.size > 0);
   if (!S.items.length) {
-    add(box, h('div', { class: 'empty' }, S.f.place && !S.q && activeFilterCount() === 1 ? emptyPlace(S.f.place) : S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.',
+    add(box, h('div', { class: 'empty' }, S.f.place && !S.q && activeFilterCount() === 1 ? emptyPlace(S.f.place) : S.f.somebody && $('#looknote') ? 'Looking for people…' : S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.',
       window.stillArriving() ? h('p', {}, 'The app is still reading your drive, so the ones you want may not be here yet.') : null));
     renderActionBar();
     return;
@@ -1976,9 +2050,9 @@ function cell(it, idx) {
   const sel = S.selected.has(it.id);
   const c = h('div', { class: 'cell' + (sel ? ' selected' : ''), tabindex: 0, 'data-idx': idx, title: `${it.filename}\n${fmtDate(it.taken_at, true)}`,
     style: { '--r': String(cellRatio(it)) } },
-    it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb), loading: 'lazy', decoding: 'async', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? '▶ ' + it.filename : it.kind === 'document' ? ['📄', h('br'), it.filename] : it.filename),
-    it.kind === 'video' ? h('span', { class: 'vid' }, '▶ video') : null,
-    it.priority > 0 ? h('span', { class: 'fav-badge', title: 'Favorite' }, '★') : null,
+    it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb), loading: 'lazy', decoding: 'async', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? withIcon('play', it.filename) : it.kind === 'document' ? [icon('document'), it.filename] : it.filename),
+    it.kind === 'video' ? h('span', { class: 'vid' }, withIcon('play', 'video')) : null,
+    it.priority > 0 ? h('span', { class: 'fav-badge', title: 'Favorite' }, icon('star')) : null,
     it.live ? h('span', { class: 'live-badge', title: 'Live Photo: open it to play the moment' }, 'LIVE') : null,
     h('span', { class: 'sel', onclick: (e) => { e.stopPropagation(); toggleSelect(it.id, at(), e.shiftKey); } }));
   const at = () => Number(c.dataset.idx);  // photos before it may have gone since (gridDrop)
@@ -1994,7 +2068,7 @@ function gridDrop(ids) {
   const gone = new Set(ids), box = $('#grid');
   const n = S.items.filter((x) => gone.has(x.id)).length;
   S.selected.clear(); S.lastClicked = null;
-  if (!box || onSearchHome() || n === S.items.length || loading) { refreshPhotos(); return; }
+  if (!box || onSearchHome() || n === S.items.length || n < gone.size || loading) { refreshPhotos(); return; }
   const cells = [...box.querySelectorAll('.cell')], touched = new Set();
   cells.forEach((c) => { if (gone.has(S.items[Number(c.dataset.idx)].id)) { touched.add(c.parentElement); c.remove(); } });
   const kept = S.items.filter((x) => !gone.has(x.id));
@@ -2030,8 +2104,9 @@ function toggleSelect(id, idx, range) {
 
 // ---------------------------------------------------------------- priority: favorite, normal, low
 // Where a photo comes in search results: favorites first, low priority last (browsing by date isn't changed).
-const PRIORITY_LABEL = { favorite: '★ Favorites', low: 'Low priority', normal: 'Normal' };
-const PRIORITY_LEVELS = [['favorite', '★ Favorite', 'Comes first in searches'], ['normal', 'Normal', 'As it was'], ['low', 'Low priority', 'Comes last in searches, but everyone still sees it']];
+const PRIORITY_LABEL = { favorite: 'Favorites', low: 'Low priority', normal: 'Normal' };
+const PRIORITY_LEVELS = [['favorite', 'Favorite', 'Comes first in searches'], ['normal', 'Normal', 'As it was'], ['low', 'Low priority', 'Comes last in searches, but everyone still sees it']];
+const levelWords = (k, label) => (k === 'favorite' ? withIcon('star', label) : label);
 const levelOf = (p) => (p > 0 ? 'favorite' : p < 0 ? 'low' : 'normal');
 async function setPriority(ids, level) {
   const r = await apiQuiet('/api/priority', { ids, level });
@@ -2047,7 +2122,7 @@ function priorityPicker(it, d) {
       onclick: async () => {
         if (cur === k) return;
         if (await setPriority([it.id], k)) { d.priority = { favorite: 1, normal: 0, low: -1 }[k]; it.priority = d.priority; draw(k); toast(k === 'favorite' ? 'Favorite: it comes first in searches.' : k === 'low' ? 'Low priority: it comes last in searches.' : 'Back to normal.'); }
-      } }, label)));
+      } }, levelWords(k, label))));
   draw(levelOf(d.priority || 0));
   return box;
 }
@@ -2059,10 +2134,23 @@ function priorityDialog(ids, after) {
       const ok = await busy(e.currentTarget, 'Saving…', () => setPriority(ids, k));
       if (!ok) return;
       close();
-      toast(`${plural(ids.length, 'photo')} set to ${label.replace('★ ', '').toLowerCase()}.`);
+      toast(`${plural(ids.length, 'photo')} set to ${label.toLowerCase()}.`);
       if (after) after();
-    } }, label))], 'click-only');
+    } }, levelWords(k, label)))], 'click-only');
 }
+
+// Everything this search found, also the photos further down that aren't loaded yet
+async function pickAllShown(btn) {
+  if (!S.someOf && S.items.length < S.total) {
+    const was = photoSeq, r = await busy(btn, 'Picking…', () => guard(() => api('/api/photos?' + photoQuery({ ids: '1' }))));
+    if (!r || was !== photoSeq) return;
+    r.ids.forEach((i) => S.selected.add(i));
+  }
+  S.items.forEach((i) => S.selected.add(i.id));
+  refreshSelection();
+}
+// photos went to another folder: a list that goes by folder changed
+const movedPhotos = () => { if (S.view === 'photos' && !S.selected.size && !$('.viewer') && (S.f.folder || S.f.label)) refreshPhotos(); };
 
 function renderActionBar() {
   const old = $('.actionbar');
@@ -2075,12 +2163,13 @@ function renderActionBar() {
     h('button', { onclick: needOrg(() => thisIsDialog(ids)) }, 'This is…'),
     h('button', { onclick: needOrg(() => addTagDialog(ids)) }, 'Add tag'),
     h('button', { onclick: needOrg(() => fixDateDialog(ids, () => refreshPhotos())) }, 'Fix date'),
+    h('button', { title: 'Put the files into another folder on your drive', onclick: needOrg(() => window.moveToFolder({ ids }, { sent: () => { S.selected.clear(); refreshSelection(); }, after: movedPhotos })) }, 'Move to folder…'),
     h('button', { title: 'Favorite, normal or low priority: where they come in search results', onclick: () => priorityDialog(ids, () => {
       S.selected.clear(); refreshSelection(); refreshPhotos();
-    }) }, '★ Priority…'),
-    typeof window.hideFlow === 'function' ? h('button', { title: 'Lock these photos so only you can open them', onclick: () => window.hideFlow(ids, gridDrop, { done: gridBack() }) }, '🔒 Hide…') : null,
+    }) }, withIcon('star', 'Priority…')),
+    typeof window.hideFlow === 'function' ? h('button', { title: 'Lock these photos so only you can open them', onclick: () => window.hideFlow(ids, gridDrop, { done: gridBack() }) }, withIcon('lock', 'Hide…')) : null,
     h('button', { class: 'danger', title: 'Set the picked photos aside, or delete them for good', onclick: () => deleteFlow([{ ids, keep_id: null }], () => gridDrop(ids), { done: gridBack() }) }, 'Archive or delete…'),
-    h('button', { onclick: () => { S.items.forEach((i) => S.selected.add(i.id)); refreshSelection(); } }, 'Pick all shown'),
+    h('button', { onclick: (e) => pickAllShown(e.currentTarget) }, S.someOf || S.items.length >= S.total ? 'Pick all shown' : `Pick all ${S.total.toLocaleString()}`),
     h('button', { class: 'link', onclick: () => { S.selected.clear(); refreshSelection(); } }, 'Clear')));
   bottomSizes.observe($('.actionbar'));
   stackBottom();
@@ -2434,12 +2523,12 @@ async function renderViewer(quick) {
   v.livePlay = null; v._turn = null;
   // the arrows stay where they are while the photo between them changes
   if (!v._main) {
-    v._prev = h('button', { class: 'nav prev', onclick: () => step(-1), 'aria-label': 'Previous' }, '‹');
-    v._next = h('button', { class: 'nav next', onclick: () => step(1), 'aria-label': 'Next' }, '›');
+    v._prev = h('button', { class: 'nav prev', onclick: () => step(-1), 'aria-label': 'Previous', title: 'Previous (←)' }, icon('left'));
+    v._next = h('button', { class: 'nav next', onclick: () => step(1), 'aria-label': 'Next', title: 'Next (→)' }, icon('right'));
     v._count = h('div', { class: 'vcount', 'aria-live': 'polite' });
     v._stage = h('div', { class: 'stage' });
     v._main = h('div', { class: 'vmain' }, v._stage, v._prev, v._next, v._count,
-      h('button', { class: 'close m-only', onclick: closeViewer, 'aria-label': 'Close' }, '✕'));
+      h('button', { class: 'close m-only', onclick: closeViewer, 'aria-label': 'Close' }, icon('close')));
     v._info = h('div', { class: 'info' });
     put(v, v._main, v._info);
   }
@@ -2498,7 +2587,7 @@ async function renderViewer(quick) {
   dropPictures([viewerFull]);
   dropSimilar();
   viewerFull = null;
-  const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
+  const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, icon('close'));
   // the same photo drawn again (a name or tag changed): its details stay, and stay scrolled where they were, until the new ones are here
   const again = v._infoFor === it.id;
   const info = again ? v._info : h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
@@ -2572,12 +2661,9 @@ async function renderViewer(quick) {
     org ? h('div', { class: 'row', style: { marginTop: '12px' } },
       h('button', { onclick: () => addTagDialog([it.id], renderViewer) }, 'Add tag'),
       it.kind === 'document' ? null : h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
-      d.can_crop && d.status !== 'damaged' ? h('button', { onclick: () => {
-        if (d.view_turns) { toast('You turned this photo. Press Save the turn on the photo first, then crop it.'); return; }
-        cropDialog(it, d);
-      } }, 'Crop…') : null,
+      it.kind === 'document' || d.archived ? null : h('button', { onclick: () => window.moveToFolder({ ids: [it.id] }, { after: () => { if (vItems()[viewerIdx] === it && $('.viewer')) renderViewer(); } }) }, 'Move to folder…'),
       d.can_sharpen && d.status !== 'damaged' && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
-      typeof window.hideFlow === 'function' ? h('button', { title: `Lock this ${it.kind === 'document' ? 'document' : 'photo'} so only you can open it`, onclick: () => window.hideFlow([it.id], (ids) => viewerGone(it, ids), { done: gridBack() }) }, '🔒 Hide…') : null,
+      typeof window.hideFlow === 'function' ? h('button', { title: `Lock this ${it.kind === 'document' ? 'document' : 'photo'} so only you can open it`, onclick: () => window.hideFlow([it.id], (ids) => viewerGone(it, ids), { done: gridBack() }) }, withIcon('lock', 'Hide…')) : null,
       d.archived ? null : d.part_of ? h('span', { class: 'small muted' }, 'It can\'t be removed here. ', infoTip(`This is one file of ${d.part_of}, which stops working without it.${/DVD|disc/.test(d.part_of) ? ' When the whole DVD is on your drive twice, Duplicates offers to remove the extra one.' : ''}`))
         : h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Archive or delete…'))
       : null,
@@ -2629,24 +2715,39 @@ function infoPlace(info) {
   };
 }
 
-// Similar photos: the closest look-alikes in the whole library, from the fingerprints the duplicate finder keeps.
+// Similar photos: the ones with the most in common (date, place, people, tags, event and look; similar.py), archived ones last.
+const similarTitle = () => h('div', { class: 'small muted' }, 'Similar photos ', infoTip('These have the most in common with this photo: the date, place, people, tags and how they look. Archived photos come last.'));
+const similarWhy = (x) => (x.why || []).join(' · ');
 let similarAsk = null;  // only the photo on screen is asked about: the ones they already left would stand in its way
 function dropSimilar() { if (similarAsk) similarAsk.abort(); similarAsk = null; }
 async function similarPanel(it, info) {
   let box = info.querySelector('.similar');  // drawn again: the ones found before stay until the answer is here
-  if (!box) add(info, box = h('div', { class: 'similar' }, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'Looking…')));
+  if (!box) add(info, box = h('div', { class: 'similar' }, similarTitle(), h('div', { class: 'small muted' }, 'Looking…')));
   const ask = similarAsk = new AbortController();
   const r = await api(`/api/similar/${it.id}?n=10`, undefined, undefined, ask.signal).catch(() => null);
   if (!box.isConnected || similarAsk !== ask || vItems()[viewerIdx] !== it) return;
-  if (!r || !r.items.length) { put(box, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'None that look close.')); return; }
+  if (!r || !r.items.length) { put(box, similarTitle(), h('div', { class: 'small muted' }, 'No similar photos yet.')); return; }
   const list = r.items;
-  put(box, h('div', { class: 'small muted' }, 'Similar photos'),
+  put(box, similarTitle(),
+    organizeOn() && list.some((x) => !x.archived) ? h('button', { class: 'similar-move', onclick: () => pickSimilar(it, list) }, 'Move these to a folder…') : null,
     h('div', { class: 'similar-grid' }, list.map((x, k) => h('button', {
-      class: 'similar-tile', title: `${x.filename} · ${fmtDate(x.taken_at)} · ${x.closeness}% alike`,
+      class: 'similar-tile', title: `${x.filename} · ${fmtDate(x.taken_at)}${similarWhy(x) ? ` · ${similarWhy(x)}` : ''}`,
       onclick: () => openSimilar(it, list, k),
     }, x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy' }) : h('span', {}, x.filename),
     x.archived ? h('span', { class: 'similar-archived', title: 'In the Archive' }, 'Archived') : null,
     h('span', { class: 'similar-pct' }, `${x.closeness}%`)))));
+}
+
+// Photos that go into one folder together: the same day, the same event and look-alikes are ticked to begin with
+function pickSimilar(it, list) {
+  const all = [it, ...list.filter((x) => !x.archived && x.kind !== 'document')], on = new Set(all.filter((x) => x === it || x.together).map((x) => x.id));
+  let go;
+  const say = () => { go.textContent = `Pick a folder for ${on.size}…`; go.disabled = !on.size; };
+  modal('Which of these belong together?', h('div', { class: 'similar-pick' }, all.map((x) => h('label', {}, h('input', { type: 'checkbox', checked: on.has(x.id), 'aria-label': x.filename, onchange: (e) => { if (e.target.checked) on.add(x.id); else on.delete(x.id); say(); } }),
+    x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '' }) : h('span', {}, x.filename),
+    h('span', { class: 'small muted' }, x === it ? 'This photo' : similarWhy(x))))),
+  (close) => [h('button', { onclick: close }, 'Cancel'), go = h('button', { class: 'primary', onclick: () => { close(); window.moveToFolder({ ids: [...on] }); } })], 'wide');
+  say();
 }
 
 // Rotate: a turn is remembered straight away for viewing (2.3, the family asked for it): the catalog keeps it
@@ -2669,8 +2770,13 @@ function addRotate(v, it, media, d) {
     media.classList.toggle('turned', t % 2 === 1);
     const all = total();
     put(bar,
-      h('button', { title: 'Turn left (Shift+R)', 'aria-label': 'Turn left', onclick: () => turn(-1) }, '↺'),
-      h('button', { title: 'Turn right (R)', 'aria-label': 'Turn right', onclick: () => turn(1) }, '↻'),
+      h('div', { class: 'photo-tools' },
+        h('button', { title: 'Turn left (Shift+R)', 'aria-label': 'Turn left', onclick: () => turn(-1) }, icon('turnleft')),
+        h('button', { title: 'Turn right (R)', 'aria-label': 'Turn right', onclick: () => turn(1) }, icon('turnright')),
+        d.can_crop ? h('button', { class: 'tool-crop', title: 'Crop this photo', 'aria-label': 'Crop…', onclick: () => {
+          if (total()) { toast('You turned this photo. Press Save the turn first, then crop it.'); return; }
+          cropDialog(it, d);
+        } }, icon('crop'), h('span', {}, 'Crop…')) : null),
       all ? [h('span', { class: 'small rotate-note', title: 'The app remembers this turn. The photo\'s file hasn\'t changed.' }, 'Turned in this app'),
         d.can_crop ? h('button', { class: 'primary', title: 'Other apps then show the photo this way too', onclick: (e) => save(e.currentTarget, all) }, 'Save the turn') : null] : null);
   };
@@ -2777,7 +2883,7 @@ function cropDialog(it, d, start) {
   const img = h('img', { class: 'crop-img', alt: it.filename, draggable: 'false' });
   const rect = h('div', { class: 'crop-rect' }, ['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'].map((k) => h('span', { class: `crop-h ${k}`, 'data-h': k })));
   const stage = h('div', { class: 'crop-stage' }, img, rect);
-  const sizeNote = h('div', { class: 'small muted' });
+  const sizeNote = h('div', { class: 'small muted crop-size' });
   const place = () => {
     const [l, t, r, b] = box;
     Object.assign(rect.style, { left: `${l * 100}%`, top: `${t * 100}%`, width: `${(r - l) * 100}%`, height: `${(b - t) * 100}%` });
@@ -2798,6 +2904,7 @@ function cropDialog(it, d, start) {
     else if (e.target === rect && !fresh) drag = { mode: 'move', from: p, start: box.slice() };
     else { box = [p[0], p[1], p[0], p[1]]; drag = { mode: 'se', undo: box0 }; }
     stage.setPointerCapture(e.pointerId);
+    stage.classList.add('cropping');  // the lines that help to line things up
   });
   stage.addEventListener('pointermove', (e) => {
     if (!drag) return;
@@ -2819,6 +2926,7 @@ function cropDialog(it, d, start) {
   });
   const end = () => {
     if (!drag) return;
+    stage.classList.remove('cropping');
     // a click without a drag isn't a new box
     if (drag.undo && (box[2] - box[0] < 0.02 || box[3] - box[1] < 0.02)) { box = drag.undo; place(); } else fresh = false;
     drag = null;
@@ -2827,9 +2935,9 @@ function cropDialog(it, d, start) {
   stage.addEventListener('pointercancel', end);
   const close = modal('Crop this photo', h('div', { class: 'crop' },
     h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Draw a box around the part to keep, or pull its corners. The dark part is cut off.'),
-    stage, sizeNote),
-  (closeIt) => [h('button', { onclick: closeIt }, 'Cancel'),
-    h('button', { onclick: () => { box = [0, 0, 1, 1]; fresh = true; place(); } }, 'Reset'),
+    h('div', { class: 'crop-mat' }, stage), sizeNote),
+  (closeIt) => [h('button', { class: 'crop-reset', title: 'Back to the whole photo', onclick: () => { box = [0, 0, 1, 1]; fresh = true; place(); } }, icon('turnleft'), 'Reset'),
+    h('button', { onclick: closeIt }, 'Cancel'),
     h('button', { class: 'primary', onclick: () => {
       if (box[2] - box[0] > 0.995 && box[3] - box[1] > 0.995) { toast('Move a corner or edge in first.'); return; }
       closeIt(); confirmCrop(it, d, img, box);
@@ -2992,7 +3100,7 @@ function eventCard(e, reload) {
   }
   showView();
   return h('div', { class: 'event' },
-    e.cover_id ? h('img', { src: `/thumb/${e.cover_id}?s=l`, alt: '', onclick: open, loading: 'lazy' }) : h('div', { class: 'ev-nocover', onclick: open }, '📄'),
+    e.cover_id ? h('img', { src: `/thumb/${e.cover_id}?s=l`, alt: '', onclick: open, loading: 'lazy' }) : h('div', { class: 'ev-nocover', onclick: open }, icon('document')),
     body);
 }
 
@@ -3054,8 +3162,8 @@ async function viewReview(v) {
       const n = shownItems().length;
       countEl.textContent = left > n && n ? `Showing ${n.toLocaleString()} of ${plural(left, 'photo')}` : plural(left, 'photo');
       const these = n === 1 ? 'this photo' : `these ${n.toLocaleString()}`;
-      yesAll.textContent = isEvent ? (n === 1 ? '✓ It belongs' : `✓ All ${n.toLocaleString()} belong`) : `✓ Keep on ${these}`;
-      noAll.textContent = isEvent ? (n === 1 ? '✕ It doesn\'t belong' : `✕ None of these ${n.toLocaleString()}`) : `✕ Remove from ${these}`;
+      put(yesAll, withIcon('check', isEvent ? (n === 1 ? 'It belongs' : `All ${n.toLocaleString()} belong`) : `Keep on ${these}`));
+      put(noAll, withIcon('close', isEvent ? (n === 1 ? 'It doesn\'t belong' : `None of these ${n.toLocaleString()}`) : `Remove from ${these}`));
       yesAll.title = isEvent ? `Keep the ${plural(n, 'photo')} shown here in "${g.name}". Photos not shown yet aren't changed.`
         : `Keep "${short}" on the ${plural(n, 'photo')} shown here. Photos not shown yet aren't changed.`;
       noAll.title = isEvent ? `Take the ${plural(n, 'photo')} shown here out of "${g.name}". Photos not shown yet aren't changed.`
@@ -3089,9 +3197,9 @@ async function viewReview(v) {
         followUp = null;
         put(selBar,
           h('b', { class: 'rv-selcount', 'aria-live': 'polite' }, `${k.toLocaleString()} of ${shown.length.toLocaleString()} picked`),
-          sel(isEvent ? '✓ Picked ones belong' : '✓ Keep picked', (b) => batch(true, b, picked()), 'rv-yes small',
+          sel(withIcon('check', isEvent ? 'Picked ones belong' : 'Keep picked'), (b) => batch(true, b, picked()), 'rv-yes small',
             isEvent ? `Keep the picked photos in "${g.name}"` : `Keep "${short}" on the picked photos`),
-          sel(isEvent ? '✕ Picked ones don\'t belong' : '✕ Remove picked', (b) => batch(false, b, picked()), 'rv-no small',
+          sel(withIcon('close', isEvent ? 'Picked ones don\'t belong' : 'Remove picked'), (b) => batch(false, b, picked()), 'rv-no small',
             isEvent ? `Take the picked photos out of "${g.name}" (Delete key)` : `Remove "${short}" from the picked photos (Delete key)`),
           renameBtn,
           h('span', { class: 'spacer' }),
@@ -3106,8 +3214,8 @@ async function viewReview(v) {
         const fu = followUp;
         put(selBar,
           h('span', { class: 'rv-selcount' }, 'And the rest?'),
-          sel(fu.accept ? (isEvent ? `✕ The other ${m.toLocaleString()} don't belong` : `✕ Remove from the other ${m.toLocaleString()} here`)
-            : (isEvent ? `✓ The other ${m.toLocaleString()} belong` : `✓ Keep on the other ${m.toLocaleString()} here`),
+          sel(fu.accept ? withIcon('close', isEvent ? `The other ${m.toLocaleString()} don't belong` : `Remove from the other ${m.toLocaleString()} here`)
+            : withIcon('check', isEvent ? `The other ${m.toLocaleString()} belong` : `Keep on the other ${m.toLocaleString()} here`),
           (b) => batch(!fu.accept, b, shownItems()), fu.accept ? 'rv-no small rv-rest' : 'rv-yes small rv-rest',
           `Decide the opposite for the ${plural(m, 'photo')} still on this card`),
           sel('Not now', () => { followUp = null; syncSel(); }));
@@ -3189,8 +3297,8 @@ async function viewReview(v) {
         caption: (x) => h('div', {}, h('b', {}, isEvent ? `Does this belong to "${g.name}"?` : `Is "${short}" right for this photo?`),
           h('span', { class: 'muted' }, ` · ${Math.round(x.confidence * 100)}% sure · ${x.taken_at ? fmtDate(x.taken_at) : 'no date'}`)),
         actions: (x, done) => [
-          h('button', { class: 'rv-yes', title: 'Key K', onclick: async () => { if (await act(x, true)) done(true); } }, isEvent ? '✓ Belongs' : `✓ Keep "${short}"`),
-          h('button', { class: 'rv-no', title: 'Key X', onclick: async () => { if (await act(x, false)) done(true); } }, isEvent ? '✕ Doesn\'t belong' : `✕ Not "${short}"`),
+          h('button', { class: 'rv-yes', title: 'Key K', onclick: async () => { if (await act(x, true)) done(true); } }, withIcon('check', isEvent ? 'Belongs' : `Keep "${short}"`)),
+          h('button', { class: 'rv-no', title: 'Key X', onclick: async () => { if (await act(x, false)) done(true); } }, withIcon('close', isEvent ? 'Doesn\'t belong' : `Not "${short}"`)),
           h('button', { title: 'Open the photo with all its tags', onclick: () => {
             const all = g.items.map(asItem);
             document.querySelector('.ql-bg') && document.querySelector('.ql-bg').remove();
@@ -3217,15 +3325,15 @@ async function viewReview(v) {
             else look(it);
           } },
           it.thumb ? h('img', { src: thumbSrc(it.photo_id, it.thumb), alt: '', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'noimg' }, it.path.split('/').pop()),
-          h('span', { class: 'rv-zoom', 'aria-hidden': 'true' }, '⤢')),
+          h('span', { class: 'rv-zoom', 'aria-hidden': 'true' }, icon('expand'))),
         h('div', { class: 'rv-meta' },
           h('div', { class: 'rv-conf', title: `The AI was ${pct}% sure this tag fits` }, h('i', { style: { width: `${pct}%` } })),
           h('span', { class: 'small muted' }, `${pct}% sure · ${it.taken_at ? it.taken_at.slice(0, 4) : 'no date'}`)),
         h('div', { class: 'rv-ask', title: isEvent ? `Does it belong to "${g.name}"?` : `Is it ${short}?` },
           isEvent ? 'Belongs to this event?' : h('span', {}, 'Is it ', h('b', {}, short), '?')),
         h('div', { class: 'rv-actions' },
-          h('button', { class: 'rv-yes', title: isEvent ? `Keep it in "${g.name}"` : `Keep "${short}" on this photo`, onclick: () => act(it, true) }, isEvent ? '✓ Belongs' : '✓ Keep'),
-          h('button', { class: 'rv-no', title: isEvent ? `Take it out of "${g.name}"` : `Remove "${short}" from this photo`, onclick: () => act(it, false) }, '✕ Remove')));
+          h('button', { class: 'rv-yes', title: isEvent ? `Keep it in "${g.name}"` : `Keep "${short}" on this photo`, onclick: () => act(it, true) }, withIcon('check', isEvent ? 'Belongs' : 'Keep')),
+          h('button', { class: 'rv-no', title: isEvent ? `Take it out of "${g.name}"` : `Remove "${short}" from this photo`, onclick: () => act(it, false) }, withIcon('close', 'Remove'))));
       return el;
     };
     g.items.forEach((it) => add(tiles, tile(it)));
@@ -3357,13 +3465,13 @@ async function viewReview(v) {
 function reviewDone(r, showAll) {
   const box = h('div', { class: 'empty rv-done' });
   if (r.total) {
-    return add(box, h('h3', {}, `✓ ${reviewFilter} is done`),
+    return add(box, h('h3', {}, withIcon('check', `${reviewFilter} is done`)),
       h('button', { class: 'primary', onclick: showAll }, `Check the other ${plural(r.total, 'tag')} ›`));
   }
   const next = h('span', {});
-  add(box, h('h3', {}, '✓ All caught up'),
+  add(box, h('h3', {}, withIcon('check', 'All caught up')),
     h('div', { class: 'rv-done-go' }, next,
-      typeof window.openLucky === 'function' ? h('button', { title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, '🎲 Surprise me') : null));
+      typeof window.openLucky === 'function' ? h('button', { title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, withIcon('dice', 'Surprise me')) : null));
   loadManageSummary(4000).then((m) => {
     const st = stepAfter(stepOf('review'), m);
     put(next, st ? h('button', { class: 'primary', title: stepLine(st, m), onclick: () => goStep(st) }, `Next: ${st.title} ›`)
@@ -3474,88 +3582,90 @@ function videoPanel() {
 const plain = (fn) => (el) => put(el, fn());
 const panelOf = (name, cls = 'panel') => (el) => { const f = window[name]; if (typeof f === 'function') { const box = h('div', { class: cls }); put(el, box); f(box); } };
 // The way back at the top of a page: where it leads, with an arrow that's easy to hit
-const backButton = (label, onclick) => h('button', { class: 'back', onclick }, svgIcon('back'), label);
-// [group, key, icon, title, what it does, status line from the summary, render into element, available, tone, own heading]
+const backButton = (label, onclick) => h('button', { class: 'back', onclick }, icon('left'), label);
+// [group, key, icon (its name in icons.js), title, what it does, status line from the summary, render into element, available, tone, own heading]
 // group isn't shown any more: which box a tool is in is said in boxes.js. tone 'warn' and a count: it can have something waiting
 const n0 = (x) => (x || 0).toLocaleString();
 const TOOLS = [
-  ['act', 'screenshots', '▯', 'Screenshots', 'Pictures of a phone or computer screen.',
+  ['act', 'screenshots', 'screenshots', 'Screenshots', 'Pictures of a phone or computer screen.',
     (m) => m.screenshots == null ? 'Looking for screenshots…' : m.screenshots ? `${plural(m.screenshots, 'screenshot')} to check` : 'None found', panelOf('screenshotsPage', ''), null, 'warn', true],
-  ['act', 'dupes', '⧉', 'Duplicates', 'Extra copies, and photos that look alike. You choose which to keep.',
+  ['act', 'dupes', 'dupes', 'Duplicates', 'Extra copies, and photos that look alike. You choose which to keep.',
     (m) => m.dupes == null ? 'Comparing your photos…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
-  ['act', 'blurry', '◌', 'Blurry', 'Photos that look out of focus.',
+  ['act', 'blurry', 'blurry', 'Blurry', 'Photos that look out of focus.',
     (m) => m.blurry == null ? 'Looking for blurry photos…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
-  ['act', 'thumbs', '▫', 'Thumbnails', 'Small pictures that other programs left behind.',
+  ['act', 'thumbs', 'thumbs', 'Thumbnails', 'Small pictures that other programs left behind.',
     (m) => m.thumbs == null ? '' : m.thumbs ? `${plural(m.thumbs, 'thumbnail')} to check` : 'None found', (el) => window.viewThumbs(el), null, 'warn', true],
-  ['act', 'dates', '◷', 'Dates', 'Fix wrong dates, and read the ones printed on photos.',
-    (m) => m.early ? `${plural(m.early, 'date')} can't be right` : m.printed ? `${plural(m.printed, 'printed date')} to check` : m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
-  ['act', 'organize', '▦', 'Folders', 'Sort by year, event, person or place. You see every move first.',
+  ['act', 'dates', 'dates', 'Dates', 'Fix wrong dates, and read the ones printed on photos.',
+    (m) => m.file_dates ? `${plural(m.file_dates, 'photo')} with another date in the file` : m.early ? `${plural(m.early, 'date')} can't be right` : m.printed ? `${plural(m.printed, 'printed date')} to check` : m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
+  ['act', 'organize', 'organize', 'Sort photos', 'Into folders by year, event, person or place. You see every move first.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
     () => typeof window.organizePanel === 'function', 'warn'],
-  ['act', 'deleted', '⌫', 'Deleted folder', 'Photos that older versions of the app set aside.',
+  ['act', 'deleted', 'deleted', 'Deleted folder', 'Photos that older versions of the app set aside.',
     (m) => m.deleted == null ? '' : m.deleted ? `${plural(m.deleted, 'file')} waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
-  ['run', 'phones', '📱', 'Import', 'New photos from a phone, another drive or a memory card.',
+  ['run', 'phones', 'phone', 'Import', 'New photos from a phone, another drive or a memory card.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel', 'ph-page'),
     () => typeof window.phonesPanel === 'function', null, true],
-  ['run', 'clone', '⎘', 'Copy drive', 'Everything on another drive, for family or as your second copy.',
+  ['run', 'clone', 'clone', 'Copy drive', 'Your photos on another drive, for family or as your second copy.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
-  ['run', 'secondcheck', '✓', 'Check copy', 'Does your second copy have everything?',
+  ['run', 'secondcheck', 'secondcheck', 'Check copy', 'Does your second copy have everything?',
     (m) => (typeof window.secondCheckStatus === 'function' ? window.secondCheckStatus(m) : ''), panelOf('secondCheckPanel'),
     () => typeof window.secondCheckPanel === 'function', null, true],
-  ['run', 'merge', '⇄', 'Names and tags', 'Add the names a relative already gave to the photos you both have.',
+  ['run', 'merge', 'merge', 'Names and tags', 'Add the names a relative already gave to the photos you both have.',
     () => (typeof window.mergeCardStatus === 'function' ? window.mergeCardStatus() : ''), panelOf('mergePanel'),
     () => typeof window.mergePanel === 'function', null, true],
-  ['run', 'scan', '⟳', 'Refresh', 'Finds photos and videos you put on the drive yourself.',
+  ['run', 'scan', 'scan', 'Refresh', 'Finds photos and videos you put on the drive yourself.',
     () => S.lib.last_scan ? `Last looked ${fmtDate(S.lib.last_scan)}` : 'Not done yet', plain(scanPanel)],
-  ['run', 'original', '▤', 'Original folders', 'Open a folder by the name it had before it was sorted.',
+  ['run', 'original', 'original', 'Original folders', 'Open a folder by the name it had before it was sorted.',
      () => '', panelOf('originalPanel'), () => typeof window.originalPanel === 'function'],
-  ['run', 'samefolders', '⧉', 'Duplicate folders', 'Folders with the same photos in them.',
+  ['run', 'samefolders', 'samefolders', 'Duplicate folders', 'Folders with the same photos in them.',
      () => '', panelOf('sameFoldersPanel'), () => typeof window.sameFoldersPanel === 'function'],
-  ['run', 'labels', '⌂', 'Family folders', 'Choose which folders belong in your library.',
+  ['run', 'labels', 'labels', 'Your folders', 'Open your drive\'s folders, move photos and say what each folder is for.',
     () => '', panelOf('labelsPanel'), () => typeof window.labelsPanel === 'function'],
-  ['run', 'tagging', '✦', 'AI tags', 'AI suggests places, events and things to search for.',
+  ['run', 'tagging', 'tagging', 'AI tags', 'AI suggests places, events and things to search for.',
     () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} without tags` : 'Every event has tags', panelOf('aiTagsPanel'),
     () => typeof window.aiTagsPanel === 'function'],
-  ['run', 'transcribe', '♪', 'Speech', 'Search what people say in your home videos.',
+  ['run', 'transcribe', 'transcribe', 'Speech', 'Search what people say in your home videos.',
     (m) => (m.speech ? `${window.speechHours(m.speech.hours)} of long videos to do` : ''), panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
-  ['more', 'jobs', '≡', 'Activity', 'See what the app is working on, or pause it.',
+  ['run', 'longtasks', 'longtasks', 'Long tasks', 'Everything that takes a while, and how long. Start or resume it here.',
+    (m) => (m.paused ? `${m.paused.toLocaleString()} paused` : ''), panelOf('longTasksPanel'), () => typeof window.longTasksPanel === 'function'],
+  ['more', 'jobs', 'jobs', 'Activity', 'See what the app is working on, or pause it.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
-  ['more', 'videos', '▶', 'Video thumbnails', 'The small picture you see for each video.',
+  ['more', 'videos', 'videos', 'Video thumbnails', 'The small picture you see for each video.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
-  ['more', 'tidy', '✎', 'Old AI tags', 'Tidy tags that earlier versions of AI tags added.', () => '', plain(cleanupPanel)],
-  ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, and how much room they take.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
-  ['more', 'carry', '⛁', 'App on drive', 'Put the app on the drive, so it opens on another computer too.',
+  ['more', 'tidy', 'tidy', 'Old AI tags', 'Tidy tags that earlier versions of AI tags added.', () => '', plain(cleanupPanel)],
+  ['more', 'library', 'info', 'Library details', 'How many photos you have, and how much room they take.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
+  ['more', 'carry', 'carry', 'App on drive', 'Put the app on the drive, so it opens on another computer too.',
     () => '', plain(carryPanel)],
-  ['more', 'progress', '★', 'Progress', 'What was done on this drive so far, and who you can find now.',
+  ['more', 'progress', 'progress', 'Progress', 'How many photos you started with, and what was done since.',
     () => '', panelOf('progressPanel'), () => typeof window.progressPanel === 'function'],
-  ['more', 'help', '?', 'Help', 'Answers, keyboard shortcuts and how to reach us.', () => '', panelOf('helpPanel'),
+  ['more', 'help', 'help', 'Help', 'Answers, keyboard shortcuts and how to reach us.', () => '', panelOf('helpPanel'),
     () => typeof window.helpPanel === 'function'],
-  ['more', 'desktop', '▣', 'Desktop icon', 'Open the app from an icon on your desktop.',
+  ['more', 'desktop', 'desktop', 'Desktop icon', 'Open the app from an icon on your desktop.',
     () => '', plain(desktopPanel)],
-  ['more', 'quit', '⏻', 'Close app', 'Closing this browser tab doesn\'t end the app. Close it before you unplug your drive.',
+  ['more', 'quit', 'quit', 'Close app', 'Closing this browser tab doesn\'t end the app. Close it before you unplug your drive.',
     () => '', plain(quitPanel), () => S.inBrowser],
-  ['more', 'updates', '↑', 'Updates', 'Get the newest version, and see what changed.',
+  ['more', 'updates', 'updates', 'Updates', 'Get the newest version, and see what changed.',
     () => (UPD.status && UPD.status.available ? 'A new version is ready' : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
-  ['more', 'licence', '⚿', 'Product key', 'Your key and what it unlocks.',
+  ['more', 'licence', 'licence', 'Product key', 'Your key and what it unlocks.',
     () => (typeof window.licenceCardStatus === 'function' ? window.licenceCardStatus() : ''), panelOf('licencePanel'),
     () => typeof window.licencePanel === 'function', undefined, true],
-  ['more', 'diagnostics', '⚕', 'Report problem', 'Something went wrong? Tell us.', () => '', plain(diagnosticsPanel)],
-  ['more', 'opensource', '§', 'Open-source parts', 'The free software that Hand-Down Drive is built with, and its licenses.', () => '', plain(openSourcePanel)],
-  ['more', 'fingerprints', '#', 'File list', 'Only if you once made a list of your files with a survey tool (inventory.csv).', () => '', plain(inventoryPanel)],
-  ['more', 'drives', '⏏', 'Switch drive', 'Close this drive\'s photos and open another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],
+  ['more', 'diagnostics', 'diagnostics', 'Report problem', 'Something went wrong? Tell us.', () => '', plain(diagnosticsPanel)],
+  ['more', 'opensource', 'opensource', 'Open-source parts', 'The free software that Hand-Down Drive is built with, and its licenses.', () => '', plain(openSourcePanel)],
+  ['more', 'fingerprints', 'document', 'File list', 'Only if you once made a list of your files with a survey tool (inventory.csv).', () => '', plain(inventoryPanel)],
+  ['more', 'drives', 'drives', 'Switch drive', 'Close this drive\'s photos and open another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],
 ].map(([group, key, icon, title, blurb, status, render, available, tone, ownHead]) => ({ group, key, icon, title, blurb, status, render, available, tone, ownHead }));
 
 // the pages that used to be tabs, as the first row of Manage
 const PLACES = [
-  ['events', '❖', 'Events', 'Photos taken around the same time, grouped together.',
+  ['events', 'events', 'Events', 'Photos taken around the same time, grouped together.',
     () => `${n0(S.lib.stats.events)} events${S.lib.stats.events_untagged ? ` · ${n0(S.lib.stats.events_untagged)} without a name` : ''}`, () => 0],
-  ['people', '☺', 'People', 'Name people. Add birth dates, nicknames and places.', () => 'Names, faces and places', () => 0],
-  ['review', '?', 'AI suggestions', 'Tags the AI wasn\'t sure about. Say which are right.',
+  ['people', 'people', 'People', 'Name people. Add birth dates, nicknames and places.', () => 'Names, faces and places', () => 0],
+  ['review', 'review', 'AI suggestions', 'Tags the AI wasn\'t sure about. Say which are right.',
     () => S.lib.stats.review ? `${n0(S.lib.stats.review)} to check` : 'Nothing to check', () => S.lib.stats.review || 0],
-  ['archive', '▤', 'Archive', 'Photos you set aside. Put them back, or delete them for good.',
+  ['archive', 'archive', 'Archive', 'Photos you set aside. Put them back, or delete them for good.',
     () => S.lib.stats.archived ? `${n0(S.lib.stats.archived)} archived` : 'Nothing archived', () => 0],
-  ['vault', '🔒', 'Hidden photos', 'Photos only you can open, with a passcode.',
+  ['vault', 'lock', 'Hidden photos', 'Photos only you can open, with a passcode.',
     () => (typeof window.vaultCardStatus === 'function' ? window.vaultCardStatus() : ''), () => 0],
 ];
 
@@ -3606,7 +3716,7 @@ async function fixDateDialog(ids, after) {
   // a date it can't read is shown in red right under the box, and the box itself turns red (2.9.1: the note
   // at the bottom of the screen was easy to miss)
   const bad = (msg) => {
-    put(saysAs, '⚠ ', msg);
+    put(saysAs, withIcon('warn', msg));
     saysAs.className = 'fd-says fd-bad';
     saysAs.setAttribute('role', 'alert');
     typed.classList.add('fd-bad-input');
@@ -3642,7 +3752,7 @@ async function fixDateDialog(ids, after) {
     if (after) after();
     if (r.moving && ids.length === 1) showMoved(ids[0]);
     toastAction((ids.length > 1 ? `Date fixed for ${plural(ids.length, 'photo')}.` : 'Date fixed.') + (r.moving ? ` ${ids.length > 1 ? 'They\'re' : 'It\'s'} moving to the right folder.` : '')
-      + (r.waits ? ` ${ids.length > 1 ? 'The files stay' : 'The file stays'} where ${ids.length > 1 ? 'they are' : 'it is'} until you move ${ids.length > 1 ? 'them' : 'it'} in Manage › Clean up › Folders.` : ''), 'Undo', async () => {
+      + (r.waits ? ` ${ids.length > 1 ? 'The files stay' : 'The file stays'} where ${ids.length > 1 ? 'they are' : 'it is'} until you move ${ids.length > 1 ? 'them' : 'it'} in Manage › Folders › Sort photos.` : ''), 'Undo', async () => {
       const u = await guard(() => api('/api/datefix/forget', { ids }));
       if (u) { toast('Put the old date back.'); if (after) after(); }
     });
@@ -3695,10 +3805,24 @@ function deleteFlow(sets, after, opts = {}) {
     h('p', {}, h('b', {}, 'Archive'), ` sets ${n === 1 ? 'it' : 'them'} aside on this drive. You can put ${n === 1 ? 'it' : 'them'} back any time. `,
         kept ? infoTip('Either way, their tags, stories and best date go to the photo you keep.') : null),
     h('p', {}, h('b', {}, 'Delete for good'), ` removes ${n === 1 ? 'it' : 'them'} from the drive. That can't be undone.`),
-    last || copyLine(sets.flatMap((s) => s.ids))),
+    last || copyLine(sets.flatMap((s) => s.ids)),
+    n === 1 && !kept ? alikeStays(sets[0].ids[0]) : null),
   (close) => { shut = close; return [h('button', { onclick: close }, 'Cancel'), del, h('button', { class: 'primary', onclick: async (e) => {
       if (await archiveJob('archive', sets, n, after, e.currentTarget, false, { done: opts.done })) close();
     } }, n === 1 ? 'Archive it' : `Archive ${n.toLocaleString()} files`)]; });
+}
+// One photo goes while another that looks the same stays: said before, or the one that stays looks like a delete that didn't work.
+function alikeStays(id) {
+  const el = h('div', { class: 'alike-stays', hidden: true });
+  const say = (text, x) => {
+    put(el, x && x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '' }) : null, h('p', {}, text));
+    el.hidden = false;
+  };
+  Promise.all([api(`/api/photo/${id}`), api(`/api/similar/${id}?same=1`)]).then(([d, r]) => {
+    if (d.dupes.some((x) => !GOING.has(x.id))) { say('An exact copy of this photo stays in your library, so you will still find it.'); return; }
+    if (r.same) say('This photo looks almost the same and stays in your library.', r.same);
+  }).catch(() => {});  // only a hint: the question works without it
+  return el;
 }
 // Says when the last copy of a photo on this drive would go. The button waits for that answer and, for many photos (`tick`), for a tick.
 // Returns the lines for the dialog; `el.lastOk()` is true once somebody was told (or ticked it).
@@ -3825,8 +3949,21 @@ function sayWent() {
   }).filter(Boolean).join(' ');
   if (!said) return;
   if (went.some((x) => x.tier)) toastAction(said, 'See how it went', () => { location.hash = '#/manage'; openTool('dupes'); });
-  else toast(said);
+  else {
+    const sets = went.filter((x) => x.action === 'archive' && x.archived).flatMap((x) => x.sets.map((s) => ({ ids: s.ids.filter((i) => i !== s.keep_id), keep_id: null })));
+    if (sets.length) toastAction(said, 'Undo', () => archiveJob('restore', sets, sets.length, null, null, false, { done: showBack }));
+    else toast(said);
+  }
   if (went.some((x) => x.failed)) { clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 15000); }  // time to read why
+}
+// Photos came back with Undo: the page shows them again, unless somebody has picked photos on it meanwhile. An open photo stays open.
+function showBack() {
+  const again = () => {
+    if (S.view === 'photos') { if (!S.selected.size) refreshPhotos(); }
+    else if (!(S.view === 'manage' && S.tool === 'dupes') && !$('.picked')) keepScroll(renderView);  // Duplicates loads itself again (followGoing)
+  };
+  if (!$('.viewer')) again();
+  else if (!viewerOnClose) viewerOnClose = again;
 }
 // A DVD that is on the drive twice: the whole extra one goes, never one of its files (discs.py). Opens at once, then says what goes.
 function discFlow(x, kept, after) {
@@ -3897,7 +4034,7 @@ document.documentElement.style.setProperty('--rv-tile', rvTile(PREF.get('rvTile'
 function reviewSizer() {
   const r = h('input', { type: 'range', min: RV_MIN, max: RV_MAX, step: 20, value: rvTile(PREF.get('rvTile', 300)), 'aria-label': 'Picture size', title: 'Picture size' });
   r.addEventListener('input', () => { const px = rvTile(r.value); document.documentElement.style.setProperty('--rv-tile', px + 'px'); PREF.set('rvTile', px); });
-  return h('label', { class: 'rv-size small' }, '▪', r, '■');
+  return h('label', { class: 'rv-size small' }, icon('photo', 'size-small'), r, icon('photo', 'size-big'));
 }
 // Duplicates sets and blurry photos for Swipe review (swipe.js)
 const swipeable = (g) => !g.items.some((x) => x.part_of);
@@ -4021,9 +4158,9 @@ async function viewDuplicates(v, again) {
   const cards = {};
   const goPage = (p) => { DUP.page = p; DUP.picked.clear(); viewDuplicates(v, true).then(() => { const b = v.querySelector('.dup-list'); if (b) window.scrollTo(0, Math.max(0, b.offsetTop - 120)); }); };
   const pager = () => (pages > 1 ? h('span', { class: 'pager' },
-    h('button', { disabled: DUP.page === 0, onclick: () => goPage(DUP.page - 1), 'aria-label': 'Previous page' }, '‹'),
+    h('button', { disabled: DUP.page === 0, onclick: () => goPage(DUP.page - 1), 'aria-label': 'Previous page' }, icon('left')),
     h('span', { class: 'small' }, `Page ${DUP.page + 1} of ${pages}`),
-    h('button', { disabled: DUP.page >= pages - 1, onclick: () => goPage(DUP.page + 1), 'aria-label': 'Next page' }, '›')) : null);
+    h('button', { disabled: DUP.page >= pages - 1, onclick: () => goPage(DUP.page + 1), 'aria-label': 'Next page' }, icon('right'))) : null);
   const safe = onPage.filter((g) => g.safe);
   const renderBar = () => {
     headHeight();
@@ -4141,6 +4278,7 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
         g.kind === 'exact' || g.items.some((x) => x.part_of) ? null : h('button', { title: 'Not duplicates, but they belong together? Give them all the same tags, date, event or story.', onclick: () => tagTogether(g, {
           hide: hideForGood, stay: fresh, back: () => { DUP.skipped.delete(g.key); return fresh(); },
         }) }, `Tag ${g.items.length === 2 ? 'both' : `all ${g.items.length}`}`),
+        g.kind === 'exact' || g.items.some((x) => x.part_of) ? null : h('button', { title: 'Put them all into one folder on your drive', onclick: () => window.moveToFolder({ ids: g.items.map((x) => x.id) }, { after: fresh }) }, 'Move to folder…'),
         h('button', { class: 'link', title: 'Hide it for now. It comes back the next time you open Duplicates.', onclick: () => {
           const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove();
         } }, 'Later'),
@@ -4184,9 +4322,9 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
 function reviewPager(st, total, go) {
   const pages = Math.max(1, Math.ceil(total / st.per));
   return h('span', { class: 'pager' },
-    h('button', { disabled: st.page === 0, onclick: () => go(st.page - 1), 'aria-label': 'Previous page' }, '‹'),
+    h('button', { disabled: st.page === 0, onclick: () => go(st.page - 1), 'aria-label': 'Previous page' }, icon('left')),
     h('span', { class: 'small' }, total ? `${(st.page * st.per + 1).toLocaleString()}–${Math.min(total, (st.page + 1) * st.per).toLocaleString()} of ${total.toLocaleString()}` : '0'),
-    h('button', { disabled: st.page >= pages - 1, onclick: () => go(st.page + 1), 'aria-label': 'Next page' }, '›'));
+    h('button', { disabled: st.page >= pages - 1, onclick: () => go(st.page + 1), 'aria-label': 'Next page' }, icon('right')));
 }
 // open(i): the viewer; changed(): the picks changed; badge, notes, foot: what the page says on, beside the date of and under a picture
 function reviewTiles(items, st, { open, changed, badge = () => null, notes = () => null, foot = () => null }) {
@@ -4326,9 +4464,9 @@ async function viewArchive(v, again) {
   const per = sel('Photos per page', [[36, '36 per page'], [64, '64 per page'], [120, '120 per page']], AR.per,
     (x) => { AR.per = Number(x); PREF.set('archivePer', AR.per); AR.page = 0; reload(); });
   const pager = () => h('span', { class: 'pager' },
-    h('button', { disabled: AR.page === 0, onclick: () => go(AR.page - 1), 'aria-label': 'Previous page' }, '‹'),
+    h('button', { disabled: AR.page === 0, onclick: () => go(AR.page - 1), 'aria-label': 'Previous page' }, icon('left')),
     h('span', { class: 'small' }, r.total ? `${(AR.page * AR.per + 1).toLocaleString()}–${Math.min(r.total, (AR.page + 1) * AR.per).toLocaleString()} of ${r.total.toLocaleString()}` : '0'),
-    h('button', { disabled: AR.page >= pages - 1, onclick: () => go(AR.page + 1), 'aria-label': 'Next page' }, '›'));
+    h('button', { disabled: AR.page >= pages - 1, onclick: () => go(AR.page + 1), 'aria-label': 'Next page' }, icon('right')));
   const bar = h('div', { class: 'sticky-bar blur-bar' });
   const tiles = h('div', { class: 'blur-grid archive-grid', style: { '--cols': String(AR.per >= 120 ? 8 : AR.per >= 64 ? 8 : 6) } });
   const boxes = [];
@@ -4398,7 +4536,7 @@ async function viewArchive(v, again) {
 // (the photo gets its old date back) before anything is written. Writing asks once more, showing the photos.
 function dateFixPanel() {
   const waiting = datesToSave();
-  return h('div', {}, earlyPanel(() => waiting.reload()), printedPanel(() => waiting.reload()), waiting.box);
+  return h('div', {}, fileDatesPanel(() => waiting.reload()), earlyPanel(() => waiting.reload()), printedPanel(() => waiting.reload()), waiting.box);
 }
 function datesToSave() {
   const box = h('div', { class: 'panel' }, h('div', { class: 'muted small' }, 'Checking…'));
@@ -4431,7 +4569,7 @@ function datesToSave() {
         h('div', { class: 'small muted dup-path', title: x.path }, x.path),
         h('div', { class: 'fd-change' },
           h('span', { class: 'fd-before', title: 'The date it had' }, x.prev_taken_at ? fmtDate(x.prev_taken_at, true) : (x.current_file_date ? x.current_file_date.slice(0, 10).replaceAll(':', '-') : 'unknown before')),
-          h('span', { class: 'fd-arrow', 'aria-hidden': 'true' }, ' → '),
+          h('span', { class: 'fd-arrow', 'aria-hidden': 'true' }, icon('arrowright')),
           h('b', { class: 'fd-after', title: 'The date you fixed' }, fmtDate(x.taken_at, true))),
         h('div', { class: 'small muted' },
           x.write_date ? (x.current_file_date ? `The file says ${x.current_file_date.slice(0, 10).replaceAll(':', '-')} now.` : 'The file has no date yet.') : '',
@@ -4663,10 +4801,10 @@ function quickLook(list, idx, opts) {
   const bg = h('div', { class: 'ql-bg' + (panel ? ' ql-editing' + (PREF.get('qlpanel', true) ? '' : ' ql-panel-off') : ''), role: 'dialog', 'aria-label': 'Quick look', onclick: (e) => { if (e.target === bg || e.target.classList.contains('ql-stage')) close(); } },
     h('div', { class: 'ql-main' },
       h('div', { class: 'ql-stage' }, img,
-        h('button', { class: 'ql-nav prev', 'aria-label': 'Previous', onclick: () => go(-1) }, '‹'),
-        h('button', { class: 'ql-nav next', 'aria-label': 'Next', onclick: () => go(1) }, '›'),
-        panel ? h('button', { class: 'ql-panel-toggle', 'aria-label': 'Show or hide the details', title: 'Tags, place, event and stories: show or hide (key I)', onclick: togglePanel }, 'ⓘ Edit details') : null,
-        h('button', { class: 'ql-close', 'aria-label': 'Close', title: 'Close (Esc)', onclick: close }, '✕')),
+        h('button', { class: 'ql-nav prev', 'aria-label': 'Previous', onclick: () => go(-1) }, icon('left')),
+        h('button', { class: 'ql-nav next', 'aria-label': 'Next', onclick: () => go(1) }, icon('right')),
+        panel ? h('button', { class: 'ql-panel-toggle', 'aria-label': 'Show or hide the details', title: 'Tags, place, event and stories: show or hide (key I)', onclick: togglePanel }, withIcon('info', 'Edit details')) : null,
+        h('button', { class: 'ql-close', 'aria-label': 'Close', title: 'Close (Esc)', onclick: close }, icon('close'))),
       h('div', { class: 'ql-bar' }, h('div', { class: 'ql-text' }, cap, count), acts)),
     panel);
   document.addEventListener('keydown', onKey, true);
@@ -4695,9 +4833,9 @@ function deletedPanel() {
     const shown = r.files.slice(DEL.page * DEL.per, (DEL.page + 1) * DEL.per);
     const go = (p) => { DEL.page = Math.max(0, Math.min(pages - 1, p)); load(); };
     const pager = () => pages > 1 ? h('span', { class: 'pager' },
-      h('button', { disabled: DEL.page === 0, onclick: () => go(DEL.page - 1), 'aria-label': 'Previous page' }, '‹'),
+      h('button', { disabled: DEL.page === 0, onclick: () => go(DEL.page - 1), 'aria-label': 'Previous page' }, icon('left')),
       h('span', { class: 'small' }, `${(DEL.page * DEL.per + 1).toLocaleString()}–${Math.min(r.files.length, (DEL.page + 1) * DEL.per).toLocaleString()} of ${r.files.length.toLocaleString()}`),
-      h('button', { disabled: DEL.page >= pages - 1, onclick: () => go(DEL.page + 1), 'aria-label': 'Next page' }, '›')) : null;
+      h('button', { disabled: DEL.page >= pages - 1, onclick: () => go(DEL.page + 1), 'aria-label': 'Next page' }, icon('right'))) : null;
     const look = (k) => quickLook(shown.slice(), k, {
       src: (f) => src(f, true),
       caption: (f) => [h('b', {}, f.path.split('/').pop()), h('span', { class: 'muted' }, ` · ${f.path.split('/').slice(0, -1).join('/')} · ${fmtBytes(f.size)}`)],
@@ -4713,7 +4851,7 @@ function deletedPanel() {
         h('span', { class: 'spacer' }), pager()),
       h('div', { class: 'del-grid' }, shown.map((f, k) => h('div', { class: 'del-tile' + (f.present ? '' : ' gone') },
         h('button', { class: 'del-img', title: f.present ? 'See it bigger' : 'This file is no longer in the Deleted folder', onclick: () => look(k) },
-          h('img', { src: src(f), alt: f.path.split('/').pop(), loading: 'lazy', onerror: (e) => { e.currentTarget.replaceWith(h('span', { class: 'del-noimg' }, f.kind === 'video' ? '▶ video' : f.path.split('.').pop().toUpperCase())); } })),
+          h('img', { src: src(f), alt: f.path.split('/').pop(), loading: 'lazy', onerror: (e) => { e.currentTarget.replaceWith(h('span', { class: 'del-noimg' }, f.kind === 'video' ? withIcon('play', 'video') : f.path.split('.').pop().toUpperCase())); } })),
         h('div', { class: 'del-foot' },
           h('div', { class: 'dup-name small', title: f.path }, f.path.split('/').pop()),
           h('div', { class: 'row small' }, h('span', { class: 'muted' }, fmtBytes(f.size)), h('span', { class: 'spacer' }),
@@ -4751,6 +4889,7 @@ function routeOf() {
   if (p.get('order') === 'desc') p.delete('order');
   if (S.view === 'photos' && S.mode === 'gallery') p.set('mode', 'gallery');
   if (S.view === 'manage' && S.tool) p.set('tool', S.tool);
+  if (S.view === 'manage' && S.tool === 'labels' && S.folderAt) p.set('path', S.folderAt);
   if (S.view === 'people' && S.sub) p.set('sub', S.sub);
   if (S.view === 'growing' && S.who) p.set('who', S.who);
   if (S.view === 'review' && reviewFilter) p.set('grp', reviewFilter);
@@ -4804,6 +4943,7 @@ async function applyRoute() {
       } else {
         S.view = shownTabs().some(([k]) => k === view) || UNDER_MANAGE[view] || view === 'growing' ? view : 'photos';
         if (S.view === 'manage') S.tool = p.get('tool') || null;
+        if (S.tool === 'labels') S.folderAt = p.get('path') || (S.folderAt == null ? null : '');
         if (S.tool === 'faces' && S.view === 'manage') { S.view = 'people'; S.tool = null; moved = true; }  // a tool of its own once: it's on the People page now
         if (S.view === 'people') S.sub = p.get('sub') || null;
         if (S.view === 'growing') S.who = p.get('who') || '';
@@ -4813,7 +4953,7 @@ async function applyRoute() {
         resetFilterOnly();
         S.q = p.get('q') || '';
         S.f.tag = p.getAll('tag');
-        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place']) if (p.has(k)) S.f[k] = p.get(k);
+        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'label', 'somebody']) if (p.has(k)) S.f[k] = p.get(k);
         for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots']) S.f[k] = p.get(k) === '1';
         S.order = PHOTO_SORTS.some(([v]) => v === p.get('order')) ? p.get('order') : 'desc';
         S.seed = Number(p.get('seed')) || newSeed();

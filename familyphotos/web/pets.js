@@ -21,7 +21,7 @@ const petNamed = (r) => `Named ${petWord(r.named)} ${r.name}, now in ${plural(r.
 function petTile(p, on, cls, list, tip) {
   const el = h('button', { class: 'face pet' + (on.has(p.id) ? ` ${cls}` : ''), 'aria-pressed': String(on.has(p.id)), title: `${faceDate(p)}\n${p.path}\n${tip} Double-click to open the photo.` },
     h('img', { src: petSrc(p), alt: `A ${p.species}`, loading: 'lazy' }),
-    cls === 'picked' && p.source ? h('span', { class: `src src-${p.source}` }, p.source === 'user' ? '✓' : p.source === 'auto' ? 'auto' : '?') : null);
+    cls === 'picked' && p.source ? h('span', { class: `src src-${p.source}` }, p.source === 'user' ? icon('check') : p.source === 'auto' ? 'auto' : '?') : null);
   el.addEventListener('click', () => {
     if (on.has(p.id)) on.delete(p.id); else on.add(p.id);
     el.classList.toggle(cls, on.has(p.id));
@@ -180,7 +180,7 @@ function petRow(p, v) {
   return h('tr', { 'data-pet': p.name },
     h('td', { class: 'avatar' }, h('img', { src: `/pet/${p.pet_id}`, alt: '' })),
     h('td', {}, name),
-    h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; S.sub = null; window.scrollTo(0, 0); showLibrary(); } }, plural(p.photos, 'photo'))),
+    h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = ''; S.f.person = p.name; S.view = 'photos'; S.sub = null; window.scrollTo(0, 0); showLibrary(); } }, plural(p.photos, 'photo'))),
     h('td', {}, h('button', { class: p.suggested ? '' : 'link', onclick: () => petSorter(v, `${p.name}'s pictures`, `The ones the app is least sure of come first. Pick the right ones and press "Yes, ${p.name}", or the wrong ones and press "Not ${p.name}".`, `name=${encodeURIComponent(p.name)}`, p.name) },
       p.suggested ? `Check ${plural(p.suggested, 'guess', 'guesses')}` : petWord(p.pictures))),
     h('td', { class: 'row-actions' }, org ? h('button', { class: 'link bad', onclick: () => {

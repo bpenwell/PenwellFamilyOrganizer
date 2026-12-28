@@ -5,6 +5,8 @@ import os
 import sqlite3
 import time
 
+import pytest
+
 from familyphotos import clone, drives, jobs, licensing
 from familyphotos.catalog import Library
 
@@ -336,7 +338,7 @@ def test_missing_files_are_said_and_try_again_finishes_the_same_drive(lib, env, 
     assert os.path.exists(os.path.join(gift, drives.LIB_DIR, clone.IN_PROGRESS))
     assert not os.path.exists(os.path.join(gift, clone.START_HERE))
     t = next(x for x in clone.targets(lib) if x["root"] == os.path.abspath(gift))
-    assert t["resume"] and not t["cant"] and t["resume_with"] == {"archive": False, "extras": []}
+    assert t["resume"] and not t["cant"] and t["resume_with"] == {"archive": False, "extras": [], "labels": None}
     again = []
     real = clone.Cloner._copy
     monkeypatch.setattr(clone.Cloner, "_copy", lambda self, src, dst, done, r, **k: (again.append(r.replace(os.sep, "/")), real(self, src, dst, done, r, **k))[1])
@@ -580,3 +582,62 @@ def test_a_folder_that_wont_open_does_not_lose_its_photos(lib, env, monkeypatch)
     job = scan(lib)
     assert lib.conn().execute("SELECT status FROM photos WHERE path=?", (rel,)).fetchone()[0] == "ok"
     assert job is None or "wouldn't open" in job.message
+
+
+def test_a_copy_goes_into_a_folder_and_opens_from_there(base, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos import relatives, secondcheck, server
+    from familyphotos.scanner import ScanJob
+
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    _put(gift, "Dads things/notes.txt")
+    lib = server.STATE.lib
+    t = next(x for x in clone.targets(lib) if x["root"] == os.path.abspath(gift))
+    assert t["can_folder"] and t["folders"] == ["Dads things"]
+    for bad in ("", "a/b", "..", "$x", "con", "Windows", "_PhotoLibrary", "x."):
+        with pytest.raises(clone.CantClone):
+            clone.into(t, bad)
+    # cut off: only the marker is there, and the same folder is offered to finish it
+    c = clone.Cloner(lib, clone.into(t, "Family Photos"))
+    real = c._check_copy
+    monkeypatch.setattr(c, "_check_copy", lambda placed: (c.stop.set(), real(placed))[1])
+    c.start().thread.join(60)
+    assert c.ctl.state == "stopped"
+    assert not [d for d in drives.list_drives() if d.get("in_folder")]
+    half = next(x for x in clone.targets(lib) if x["in_folder"])
+    assert half["resume"] and half["in_folder"] == "Family Photos"
+    with pytest.raises(clone.CantClone):
+        clone.into(t, "Family Photos")
+    c = clone.Cloner(lib, half).start()
+    c.thread.join(60)
+    assert c.result["finished"], c.result
+    assert sorted(os.listdir(gift)) == ["Dads things", "Family Photos"]  # nothing at the top of the drive
+    # listed like a drive of its own, and the other pages know it's the copy
+    there = next(d for d in drives.list_drives() if d.get("in_folder"))
+    assert there["has_library"] and there["volume_id"] == c.result["volume_id"]
+    again = clone.targets(lib)
+    assert next(x for x in again if x["in_folder"])["update"]
+    assert not next(x for x in again if x["root"] == os.path.abspath(gift))["cant"]  # room for another folder
+    assert next(x for x in again if x["root"] == os.path.abspath(gift))["folders"] == ["Dads things"]
+    relatives.forget()
+    assert [r["volume_id"] for r in relatives.related(lib, server.STATE.drive["volume_id"])] == [there["volume_id"]]
+    assert [x["guess"] for x in secondcheck.targets(lib)] == [None, ""]
+    # a library of the drive itself never takes the copy's photos for its own
+    outer = Library.create(gift, os.path.join(gift, drives.LIB_DIR), "Dad", "X", "drive")
+    assert not list(ScanJob(outer)._walk(""))
+    outer.close()
+    server.open_library(there["volume_id"])
+    assert server.STATE.lib.drive_root == os.path.join(os.path.abspath(gift), "Family Photos")
+    assert server.STATE.lib.conn().execute("SELECT COUNT(*) FROM photos").fetchone()[0]
+
+
+def test_a_folder_is_picked_through_the_page(base, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    os.makedirs(os.path.join(gift, "Pictures", "Maine"))
+    vid = json.loads(call(base, "/api/clone")[1])["targets"][0]["volume_id"]
+    assert call(base, "/api/clone/start", {"volume_id": vid, "folder": "../out", "confirm": True})[0] == 409
+    assert call(base, "/api/clone/start", {"volume_id": vid, "folder": "Pictures", "confirm": True})[0] == 200
+    from familyphotos import server
+
+    server.STATE.cloning.thread.join(60)
+    assert server.STATE.cloning.result["finished"], server.STATE.cloning.result
+    assert os.path.isfile(os.path.join(gift, "Pictures", drives.LIB_DIR, "library.json"))

@@ -173,6 +173,45 @@ def library_name(label: str | None) -> str:
     return label.strip()
 
 
+def folder_libraries(d: dict, unfinished: bool = False) -> list[dict]:
+    """Copies made into a folder at the top of a drive (Copy drive, clone.py), each listed like a drive of its own.
+    unfinished: only the ones where a copy was cut off before it had a library."""
+    out = []
+    try:
+        with os.scandir(d["root"]) as it:
+            names = sorted(e.name for e in it if not e.name.startswith((".", "$")) and e.name != LIB_DIR and e.is_dir(follow_symlinks=False))
+    except OSError:
+        return out
+    for name in names:
+        root = os.path.join(d["root"], name)
+        if is_copy_folder(root, unfinished) and not (unfinished and is_copy_folder(root)):
+            out.append(in_folder(d, name))
+    return out
+
+
+def is_copy_folder(root: str, unfinished: bool = False) -> bool:
+    """Does this folder hold a copy that Copy drive put into a folder? It's a library of its own, never part of the drive's."""
+    for name in (MARKER, "clone-in-progress.json") if unfinished else (MARKER,):
+        at = os.path.join(root, LIB_DIR, name)
+        if os.path.isfile(at) and (paths.read_json(at, {}) or {}).get("in_folder"):
+            return True
+    return False
+
+
+def in_folder(d: dict, name: str) -> dict:
+    """A folder at the top of a drive, as a drive of its own: same letter and room, another id."""
+    root = os.path.join(d["root"], name)
+    vid = f"{d['volume_id']}-{hashlib.sha1(name.lower().encode()).hexdigest()[:8].upper()}"
+    out = {**d, "root": root, "volume_id": vid, "label": f"{d.get('label') or 'Drive'} › {name}", "in_folder": name,
+           "library": None, "has_library": False, "new_name": name}
+    out.pop("library_info", None)
+    out.pop("library_on", None)
+    lib = os.path.join(root, LIB_DIR)
+    if os.path.isfile(os.path.join(lib, MARKER)):
+        out.update(library=lib, has_library=True, library_on="drive", library_info=paths.read_json(os.path.join(lib, MARKER), {}))
+    return out
+
+
 def list_drives() -> list[dict]:
     use_folders = sys.platform != "win32" or os.environ.get("FAMILYPHOTOS_ROOTS")
     drives = _posix_drives() if use_folders else _windows_drives()
@@ -188,7 +227,8 @@ def list_drives() -> list[dict]:
         if d["library"]:
             d["library_info"] = paths.read_json(os.path.join(d["library"], MARKER), {})
             d["library_on"] = "drive" if d["library"].startswith(d["root"]) else "computer"
-    return drives
+    known = {os.path.normcase(os.path.abspath(d["root"])) for d in drives}
+    return drives + [f for d in drives for f in folder_libraries(d) if os.path.normcase(os.path.abspath(f["root"])) not in known]
 
 
 def find_library_dir(drive: dict) -> str | None:

@@ -15,7 +15,7 @@ def goto(pg, route):
 
 
 def test_nothing_is_pushed_off_a_narrow_window(page):  # noqa: F811
-    for w in (400, 700, 1000, 1366):
+    for w in (400, 700, 1000, 1110, 1190, 1366):
         page.set_viewport_size({"width": w, "height": 760})
         for route in ("#/photos", "#/photos?mode=gallery", "#/videos", "#/manage", "#/people"):
             goto(page, route)
@@ -99,7 +99,7 @@ def test_this_is_needs_a_name_and_reads_right(page):  # noqa: F811
 def test_crop_box_can_be_drawn_across_the_photo(page):  # noqa: F811
     goto(page, "#/photos?q=DSC0002")
     page.locator(".cell").first.click()
-    page.click(".viewer button:text-is('Crop…')")
+    page.click(".viewer button[aria-label='Crop…']")
     page.wait_for_function("document.querySelector('.crop-img') && document.querySelector('.crop-img').naturalWidth > 0")
     b = page.locator(".crop-stage").bounding_box()
 

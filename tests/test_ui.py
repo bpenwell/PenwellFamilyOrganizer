@@ -281,6 +281,24 @@ def test_crop_by_hand_needs_the_check(page, env):  # noqa: F811
     assert not page.errors
 
 
+def test_crop_corners_can_be_pulled_from_the_edge_of_the_photo(page):
+    """Reset gives the whole photo: its handles are at the very edge then, and still have to be there to take."""
+    page.locator('.cell img[alt="IMG_1001.jpg"]').click()
+    page.locator(".rotate-tools").get_by_role("button", name="Crop…").click()
+    page.wait_for_function("/New size/.test((document.querySelector('.crop') || {}).innerText)")
+    page.wait_for_timeout(200)
+    page.get_by_role("button", name="Reset").click()
+    x, y, w, h = page.locator(".crop-stage").bounding_box().values()
+    for start, end in (((4, 4), (w * .3, h * .2)), ((w - 4, h * .6), (w * .7, h * .6))):  # a corner, then the right side
+        page.mouse.move(x + start[0], y + start[1])
+        page.mouse.down()
+        page.mouse.move(x + end[0], y + end[1], steps=4)
+        page.mouse.up()
+    box = page.evaluate("(() => { const r = document.querySelector('.crop-rect').style; return [r.left, r.top, r.width, r.height].map(parseFloat); })()")
+    assert all(abs(got - want) < 1.5 for got, want in zip(box, (30, 20, 40, 80))), box
+    assert not page.errors
+
+
 def test_blurry_tab_opens(page):
     page.click("nav.tabs button:has-text('Manage')")
     open_tool(page, "blurry")

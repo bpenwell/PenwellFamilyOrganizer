@@ -29,7 +29,7 @@
     });
     range.addEventListener('input', () => applyTile(range.value, true));
     return h('label', { class: 'tile-size' },
-      h('span', { class: 'ts-small', 'aria-hidden': 'true' }, '▪'), range, h('span', { class: 'ts-big', 'aria-hidden': 'true' }, '■'));
+      h('span', { class: 'ts-small', 'aria-hidden': 'true' }, icon('photo')), range, h('span', { class: 'ts-big', 'aria-hidden': 'true' }, icon('photo')));
   }
 
   function fadeIn(root) {

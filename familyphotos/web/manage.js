@@ -33,28 +33,6 @@ function infoTip(text, label = 'What is this?') {
   return tip;
 }
 
-// The steps' own pictures: drawn alike, so they stay clear at any size (letters and signs looked thin, and a ✓ as the
-// picture of a step read as "done")
-const STEP_ART = {
-  import: '<path d="M12 3.5v11"/><path d="m7.500 10.500 4.500 4.500 4.500-4.500"/><path d="M4 16.500v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
-  checklist: '<path d="m3.500 6.500 1.700 1.700 3-3.400M3.500 16.500l1.700 1.700 3-3.400"/><path d="M12 7h8.500M12 17h8.500"/>',
-  screenshots: '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M10 7h4M10 10h4M10 13h2.500"/><path d="M11.500 18.500h1"/>',
-  dupes: '<rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 4h11a2 2 0 0 1 2 2v11"/><path d="m3.5 17 3.5-3.5 3 3 2-2 3.5 3.5"/>',
-  blurry: '<path d="M12 3.5s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11Z"/><path d="M9.5 15a2.7 2.7 0 0 0 2.5 2.6"/>',
-  naming: '<circle cx="9.5" cy="8.5" r="3.7"/><path d="M3 20a6.5 6.5 0 0 1 9.5-5.8"/><path d="m14 20 .5-2.6 5-5 2.1 2.1-5 5L14 20Z"/>',
-  thumbs: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12.500" y="11.500" width="5.500" height="4.500" rx=".8"/><path d="M6.500 9h4M6.500 12h2.500"/>',
-  events: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="m12 12.3.9 1.7 1.9.3-1.4 1.3.4 1.9-1.8-.9-1.8.9.4-1.9-1.4-1.3 1.9-.3Z"/>',
-  review: '<path d="M20.5 12a8 8 0 0 1-11.7 7.1L4 20.5l1.4-4.3A8 8 0 1 1 20.5 12Z"/><path d="M10.2 9.9a2.3 2.3 0 1 1 3.3 2.1c-.8.4-1.1.8-1.1 1.6M12.4 16v.01"/>',
-  dates: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.4 2"/>',
-  deleted: '<path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13M10 11v5.5M14 11v5.5"/>',
-  clone: '<rect x="3" y="9.5" width="18" height="11" rx="1.5"/><path d="M12 9.5v11M3 14h18M12 9.5C9 9.5 7 8 7 6.2S9.800 3.500 12 9.500C14.200 3.500 17 4.400 17 6.200S15 9.500 12 9.500Z"/>',
-};
-function stepArt(key) {
-  const s = h('span', { class: 'step-art', 'aria-hidden': 'true' });
-  s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${STEP_ART[key]}</svg>`;
-  return s;
-}
-
 const toolByKey = (k) => TOOLS.find((t) => t.key === k);
 const openToolStep = (k) => () => { S.view = 'manage'; S.tool = k; renderView(); watchJobs(); };
 
@@ -101,7 +79,7 @@ const STEPS = [
     idle: 'Nothing yet. Dates you fix wait here.',
     why: 'Save your fixed dates in the files, so other apps show them too.',
     tip: 'Hand-Down Drive shows the dates you fixed already. Only other apps need them in the file.',
-    left: (m) => (m.dates == null ? null : m.dates + (m.printed || 0) + (m.early || 0)) },
+    left: (m) => (m.dates == null ? null : m.dates + (m.file_dates || 0) + (m.printed || 0) + (m.early || 0)) },
   // only when there are some: most drives have none
   { key: 'thumbs', tool: true, optional: true, title: 'Thumbnails',
     why: 'Clear out small pictures that other programs made.',
@@ -157,7 +135,7 @@ const shownSteps = (m = manageSummary) => STEPS.filter((st) => (!st.available ||
   && stepLeft(st, m) !== undefined && (!st.optional || stepLeft(st, m) > 0));
 const stepLine = (st, m) => {
   const n = stepLeft(st, m), still = stepStill(st, m);
-  if (stepEnough(st, m)) return n > m.enough[st.key] ? `Finished. ${(n - m.enough[st.key]).toLocaleString()} new since` : 'Finished';
+  if (stepEnough(st, m)) return n > m.enough[st.key] ? `Finished · ${(n - m.enough[st.key]).toLocaleString()} new since` : 'Finished';
   if (!n && still) return `${stillWhat(still)}: ${stillHow(still)}`;
   if (!n && stepFailed(st, m)) return 'Couldn\'t be checked. Open it to try again.';
   if (stepIdle(st, m)) return st.idle;
@@ -247,7 +225,7 @@ function stillCard(st, still, m, redraw) {
   return h('section', { class: 'next-up counting', 'aria-live': 'off' },
     h('div', { class: 'next-kicker' }, `Next up: ${st.title}`, h('span', { class: 'muted next-pos' }, ` · step ${shownSteps(m).indexOf(st) + 1} of ${shownSteps(m).length}`)),
     h('div', { class: 'next-main' },
-      h('span', { class: 'next-icon', 'aria-hidden': 'true' }, stepArt(st.key)),
+      h('span', { class: 'next-icon', 'aria-hidden': 'true' }, icon(st.key)),
       h('div', { class: 'next-text' },
         h('h3', {}, `${stillWhat(still)}…`, infoTip(st.tip)),
         h('p', { class: 'next-left' }, stillHow(still)),
@@ -277,7 +255,7 @@ function nextUpCard(m, prog, redraw) {
     return h('section', { class: 'next-up done' + (counting ? ' counting' : '') },
       h('div', { class: 'next-kicker' }, counting ? 'Counting what\'s waiting…' : 'All caught up'),
       h('div', { class: 'next-main' },
-        h('span', { class: 'next-icon', 'aria-hidden': 'true' }, counting ? '…' : '✓'),
+        h('span', { class: 'next-icon', 'aria-hidden': 'true' }, counting ? '…' : icon('check')),
         h('div', { class: 'next-text' },
           h('h3', {}, counting ? 'One moment' : 'Time to enjoy the photos'),
           h('p', { class: 'muted' }, counting ? 'Looking for duplicates, blurry photos and faces.'
@@ -298,7 +276,7 @@ function nextUpCard(m, prog, redraw) {
     h('div', { class: 'next-kicker' }, resume ? 'Pick up where you left off' : fresh ? 'Start here' : 'Next up',
       h('span', { class: 'muted next-pos' }, ` · step ${steps.indexOf(st) + 1} of ${steps.length}`)),
     h('div', { class: 'next-main' },
-      h('span', { class: 'next-icon', 'aria-hidden': 'true' }, stepArt(st.key)),
+      h('span', { class: 'next-icon', 'aria-hidden': 'true' }, icon(st.key)),
       h('div', { class: 'next-text' },
         h('h3', {}, st.title, infoTip(st.tip)),
         h('p', { class: 'next-left' }, stepLine(st, m)),
@@ -317,12 +295,12 @@ function stepRow(st, m, i) {
   attrs.class += done ? ' done' : n ? ' waiting' : still ? ' still' : idle ? ' idle' : '';
   attrs.onclick = () => goStep(st);
   return h('button', attrs,
-    h('span', { class: 'step-num', role: done ? 'img' : null, 'aria-label': done ? 'Done' : null, 'aria-hidden': done ? null : 'true' }, done ? '✓' : String(i + 1)),
-    h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, stepArt(st.key)),
+    h('span', { class: 'step-num', role: done ? 'img' : null, 'aria-label': done ? 'Done' : null, 'aria-hidden': done ? null : 'true' }, done ? icon('check') : String(i + 1)),
+    h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon(st.key)),
     h('span', { class: 'tool-text' }, h('b', {}, st.title),
       h('span', { class: 'tool-status small' + (n ? ' todo' : '') }, stepLine(st, m))),
     infoTip(st.tip),
-    h('span', { class: 'step-go', 'aria-hidden': 'true' }, done ? '' : '›'));
+    h('span', { class: 'step-go', 'aria-hidden': 'true' }, done ? '' : icon('right')));
 }
 
 // how many steps are done, to do and without anything yet: every step is in one of these, so the numbers add up to what's there
@@ -366,6 +344,7 @@ function manageHub(v) {
     const prog = manageProgress(m);
     put(box,
       typeof window.viewerNote === 'function' ? window.viewerNote() : null,
+      window.pausedNote(m),
       empty ? h('section', { class: 'next-up first-up' }, h('div', { class: 'next-kicker' }, 'Start here'),
         h('h3', {}, 'No photos on this drive yet'), window.firstPhotos()) : nextUpCard(m, prog, (again) => (again ? load(true) : draw(manageSummary))),
       h('h3', { class: 'box-ask' }, 'What would you like to do?'),
@@ -411,7 +390,7 @@ function manageGuide(key) {
     const i = steps.indexOf(st);
     put(pos, i >= 0 ? `Step ${i + 1} of ${steps.length}` : '');
     const n = stepTodo(st, m);
-    put(left, stepIdle(st, m) ? `· ${st.idle}` : stepEnough(st, m) ? '· ✓ Finished' : stepDone(st, m) ? '· ✓ All done here' : n || stepStill(st, m) ? `· ${stepLine(st, m)}` : '');
+    put(left, stepIdle(st, m) ? `· ${st.idle}` : stepEnough(st, m) ? ['· ', withIcon('check', 'Finished')] : stepDone(st, m) ? ['· ', withIcon('check', 'All done here')] : n || stepStill(st, m) ? `· ${stepLine(st, m)}` : '');
     left.classList.toggle('done', stepDone(st, m) && !stepIdle(st, m));
     const after = stepAfter(st, m);
     put(next, after

@@ -71,7 +71,7 @@ header.top .lucky-btn { white-space: nowrap; }
 @media (max-width: 720px) {
   .lk-lbl, .lucky-word { display: none; }
   .lk-top { flex-wrap: wrap; }
-  .lk-title span:first-of-type { display: none; }
+  .lk-title .lk-words { display: none; }
   .lk-cap { flex-basis: 100%; }
   .lucky .lk-btn { padding: 8px 12px; }
   .lucky .lk-btn.lk-go { padding: 10px 16px; }

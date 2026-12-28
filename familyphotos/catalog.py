@@ -48,6 +48,33 @@ def has_phrase(text, phrase: str) -> bool:
     Also a SQL function on every catalog connection, for searches in "quotes"."""
     return bool(text) and _phrase_rx(phrase).search(_plain_text(str(text))) is not None
 
+
+def _search_text(s: str) -> str:
+    """Small letters without accents or apostrophes, so "jose" is in "José" and "grandmas" in "Grandma's"."""
+    s = s.lower()
+    if not s.isascii():
+        s = "".join(ch for ch in unicodedata.normalize("NFD", s) if not unicodedata.combining(ch))
+    return re.sub("['\u2018\u2019\u02bc]", "", s)
+
+
+@functools.lru_cache(maxsize=256)
+def _says_rx(words: str, how: str) -> re.Pattern:
+    # hyphens are optional ("tshirt", "t-shirt"), and words may be split by anything ("bar harbor", "Bar_Harbor")
+    rx = r"[\W_]*".join("-?".join(re.escape(ch) for ch in w) for w in _search_text(words).split())
+    if how != "part":  # a digit beside a letter begins a new word: "2005Christmas"
+        first, last = words.strip()[:1], words.strip()[-1:]
+        rx = (r"(?<!\d)" if first.isdigit() else r"(?<![^\W\d_])") + rx
+        if how == "word":
+            rx += r"(?!\d)" if last.isdigit() else r"(?:e?s)?(?![^\W\d_])"
+    return re.compile(rx)
+
+
+def says(text, words: str, how: str) -> bool:
+    """Are these words in the text? `how`: "part" anywhere, "start" where a word begins ("email" in "Emailed pictures"),
+    "word" only as whole words (their plural too). Also a SQL function on every catalog connection (search.py)."""
+    return bool(text) and _says_rx(words, how).search(_search_text(str(text))) is not None
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS photos (
@@ -75,6 +102,7 @@ CREATE TABLE IF NOT EXISTS photos (
 );
 CREATE INDEX IF NOT EXISTS ix_photos_taken ON photos(taken_at);
 CREATE INDEX IF NOT EXISTS ix_photos_folder ON photos(folder);
+CREATE INDEX IF NOT EXISTS ix_photos_folder_counts ON photos(folder, status, kind);
 
 CREATE TABLE IF NOT EXISTS tags (
     id INTEGER PRIMARY KEY,
@@ -220,6 +248,18 @@ def _file_facts(db_path: str) -> str:
 
 
 _schema_lock = threading.Lock()
+
+
+def add_column(c: sqlite3.Connection, table: str, column: str) -> bool:
+    """Add a column ("v INTEGER") an older catalog doesn't have yet. False when another thread or another copy of the app added it
+    since the caller looked: SQLite has no "IF NOT EXISTS" for columns, so whoever comes second gets an error."""
+    try:
+        c.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
+    except sqlite3.OperationalError as e:
+        if "duplicate column name" not in str(e).lower():
+            raise
+        return False
+    return True
 _indexed: set[str] = set()  # catalogs whose indexes were checked by this process
 
 
@@ -291,6 +331,7 @@ class Library:
             diag.watch(c)  # notes who is saving, so a "database is locked" can say what held the catalog
             c.row_factory = sqlite3.Row
             c.create_function("has_phrase", 2, has_phrase, deterministic=True)
+            c.create_function("says", 3, says, deterministic=True)
             c.execute("PRAGMA foreign_keys = ON")
             # fewer trips to a slow external drive: big page cache; memory-mapped reads only on this computer's own drive
             c.execute("PRAGMA cache_size = -16384")
@@ -328,15 +369,15 @@ class Library:
                     c.commit()
                 cols = {r[1] for r in c.execute("PRAGMA table_info(photos)")}
                 if "sha1" not in cols:  # catalogs made by v0.1.0
-                    c.execute("ALTER TABLE photos ADD COLUMN sha1 TEXT")
+                    add_column(c, "photos", "sha1 TEXT")
                     c.commit()
                 c.execute("CREATE INDEX IF NOT EXISTS ix_photos_sha1 ON photos(sha1)")
                 if not {"faces", "face_scans", "person_refs"} <= have:  # catalogs made before faces, or before shared pictures of people
                     from .faces import ensure_schema
 
                     ensure_schema(c)
-                elif not {"unknown", "background", "familiar", "turns", "by_hand"} <= {r[1] for r in c.execute("PRAGMA table_info(faces)")}:
-                    from .faces import ensure_schema  # catalogs made before "don't know yet", "in the background", strangers, faces in turned photos and ones added by hand
+                elif not {"unknown", "background", "familiar", "turns", "clear", "by_hand"} <= {r[1] for r in c.execute("PRAGMA table_info(faces)")}:
+                    from .faces import ensure_schema  # catalogs made before "don't know yet", "in the background", strangers, faces in turned photos, the second look and ones added by hand
 
                     ensure_schema(c)
                 if not {"pets", "pet_scans"} <= have:
@@ -356,19 +397,29 @@ class Library:
                     from .printed import ensure_schema as _printed_schema
 
                     _printed_schema(c)
+                if not {"origins", "file_changes"} <= have:  # where each photo came from; every new photo's id is worked out from them (lineage.NEW_ID)
+                    from .lineage import ensure_schema as _lineage_schema
+
+                    _lineage_schema(c)
+                    c.commit()
                 if "early_ok" not in have:  # "the date is right" for a photo from before somebody in it was born
                     from .tooearly import ensure_schema as _early_schema
 
                     _early_schema(c)
                     c.commit()
+                if "file_dates" not in have:  # the dates inside the files, where they differ from the library's
+                    from .filedates import ensure_schema as _file_dates_schema
+
+                    _file_dates_schema(c)
+                    c.commit()
                 from .people import ensure_schema as _people_schema  # details and relationships (v2.3)
 
                 _people_schema(c)
                 if "dhash" not in cols:  # look-alike hash for duplicates (v0.7.0)
-                    c.execute("ALTER TABLE photos ADD COLUMN dhash TEXT")
+                    add_column(c, "photos", "dhash TEXT")
                     c.commit()
                 if "content_key" not in cols:  # picture identity that survives date writes and renames (v1.0.0)
-                    c.execute("ALTER TABLE photos ADD COLUMN content_key TEXT")
+                    add_column(c, "photos", "content_key TEXT")
                     c.execute("CREATE INDEX IF NOT EXISTS ix_photos_ckey ON photos(content_key)")
                     c.commit()
                 if "look" not in cols:  # finer look-alike check (v2.3)
@@ -388,10 +439,10 @@ class Library:
 
                     _speech_schema(c)
                 if "view_turns" not in cols:  # a photo turned for viewing only, file untouched (v2.3)
-                    c.execute("ALTER TABLE photos ADD COLUMN view_turns INTEGER NOT NULL DEFAULT 0")
+                    add_column(c, "photos", "view_turns INTEGER NOT NULL DEFAULT 0")
                     c.commit()
                 if "priority" not in cols:  # favorites (1) and low priority (-1) for searches (v2.6)
-                    c.execute("ALTER TABLE photos ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
+                    add_column(c, "photos", "priority INTEGER NOT NULL DEFAULT 0")
                     c.commit()
                 if "live" not in cols:  # iPhone Live Photos: the photo has a short clip beside it (v2.7)
                     from .livephotos import ensure_schema as _live_schema

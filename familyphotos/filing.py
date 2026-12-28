@@ -6,7 +6,7 @@ sorted into the family's folders, without anyone pressing anything (the family a
 
 1. a scan of just those folders: dates, previews, events, and the name of the phone as a tag (`tag_phones`). `fix_dates` runs before the events are made: a picture without
    a date of its own (a screenshot, a saved message) gets the date the phone had for it, instead of 1 January;
-2. `sort_plan`: the same plan file as Manage › Folders, for these photos only, with the layout picked there
+2. `sort_plan`: the same plan file as Sort photos, for these photos only, with the layout picked there
    (or its first choice: year, then month). `reorganize.Reorganizer` applies it, with its undo file, so an import can be
    put back from that page like any other sorting;
 3. `done`: the photos leave the queue, and faces are looked for.
@@ -22,7 +22,7 @@ from __future__ import annotations
 import os
 from datetime import datetime, timedelta
 
-from . import lineage, metadata, reorganize
+from . import lineage, metadata, ownfolders, reorganize
 from .catalog import Library, now
 
 FRESH = timedelta(days=2)  # a phone's date this close to the import may only be the day it was sent
@@ -74,21 +74,28 @@ def folders_of(paths: list[str]) -> list[str]:
 def fix_dates(lib: Library) -> int:
     """Imported photos without a date of their own: the import folder's name only says the month, which the scan reads as
     its first day. The phone's date is on the file (`Placer.place`). It counts as sure when it is clearly older than the
-    import (`phone`); a date from the day of the import may just be when it was sent, so that stays approximate."""
+    import (`phone`); a date from the day of the import may just be when it was sent, so that stays approximate. A date inside the
+    file that may be the day it was edited or scanned is still better than a later one from the phone: nobody named that folder."""
     c = lib.conn()
     ensure_schema(c, lib.db_path)
-    rows = c.execute("SELECT p.id, p.path, p.event_id, MIN(i.at) at FROM to_sort q JOIN photos p ON p.path=q.path"
+    rows = c.execute("SELECT p.id, p.path, p.event_id, p.date_source, MIN(i.at) at FROM to_sort q JOIN photos p ON p.path=q.path"
                      " JOIN phone_imports i ON i.path=q.path AND i.outcome='added'"
-                     " WHERE p.date_source IN ('folder','file') AND i.device NOT LIKE 'drive:%' GROUP BY p.id").fetchall()
+                     " WHERE p.date_source IN ('folder','file','suspect') AND i.device NOT LIKE 'drive:%' GROUP BY p.id").fetchall()
     n, events = 0, set()
     for r in rows:
         try:
-            taken = datetime.fromtimestamp(os.path.getmtime(lib.abs_path(r["path"])))
-            sure = taken < datetime.fromisoformat(r["at"]) - FRESH and taken.year >= 1990
+            taken, scanned = datetime.fromtimestamp(os.path.getmtime(lib.abs_path(r["path"]))), False
+            fresh = datetime.fromisoformat(r["at"]) - FRESH
+            sure = taken < fresh and taken.year >= 1990
+            inside, _, doubt = metadata.read_metadata(lib.abs_path(r["path"]), r["path"])["embedded"] or (None, None, "clock")
+            if doubt != "clock" and (inside := datetime.fromisoformat(inside)) < min(taken, fresh):
+                taken, sure, scanned = inside, doubt != "scan", doubt == "scan"
+            elif r["date_source"] == "suspect" and not sure:
+                continue
         except (OSError, ValueError, OverflowError, TypeError):
             continue
-        c.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=? AND date_source IN ('folder','file')",
-                  (taken.isoformat(timespec="seconds"), "phone" if sure else "file", r["id"]))
+        c.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=? AND date_source IN ('folder','file','suspect')",
+                  (taken.isoformat(timespec="seconds"), "phone" if sure else "suspect" if scanned else "file", r["id"]))
         n += 1
         if r["event_id"]:
             events.add(r["event_id"])
@@ -134,10 +141,13 @@ def follow_dates(lib: Library, ids: list[int]) -> list[str]:
     c = lib.conn()
     ensure_schema(c, lib.db_path)
     o = {**reorganize.default_options(), **(reorganize.saved_options(lib) or {})}
-    out = []
+    places, out = ownfolders.Places(lib), []
     for pid in ids:
         r = c.execute("SELECT path FROM photos WHERE id=? AND status NOT IN ('missing','archived')", (pid,)).fetchone()
-        if r and (o.get("applied") or r["path"].lower().startswith(o["dest"].lower() + "/")):
+        mine = places.own(r["path"].rpartition("/")[0]) if r else None
+        if mine and not mine["layout"]:
+            continue  # in a folder of its own, which doesn't go by date
+        if r and (mine or o.get("applied") or r["path"].lower().startswith(o["dest"].lower() + "/")):
             out.append(r["path"])
             queue(c, r["path"])
     c.commit()

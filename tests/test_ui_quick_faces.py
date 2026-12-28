@@ -25,7 +25,7 @@ def _named_photo(page, name="Alex"):
 
 
 def _off(page, i):
-    page.locator(".vface").nth(i).locator("button:has-text('Not ')").click()
+    page.locator(".vface").nth(i).locator("button:has-text('Not '):not(.vface-notface)").click()
 
 
 def test_removals_in_a_row_save_first_and_check_once(page):

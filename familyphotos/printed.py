@@ -28,7 +28,7 @@ from datetime import date
 from PIL import Image, ImageOps
 
 from . import datefix, diag, faces, jobs, metadata, paths, tooearly
-from .catalog import Library, now
+from .catalog import Library, add_column, now
 
 np, cv2 = faces.np, faces.cv2
 
@@ -77,7 +77,7 @@ def ensure_schema(c) -> None:
     have = {r[1] for r in c.execute("PRAGMA table_info(printed_dates)")}
     for name, kind in NEW_COLUMNS.items():
         if name not in have:
-            c.execute(f"ALTER TABLE printed_dates ADD COLUMN {name} {kind}")
+            add_column(c, "printed_dates", f"{name} {kind}")
 
 
 # --------------------------------------------------------------------------- what a line of writing says
@@ -644,7 +644,7 @@ class PrintedJob:
             if not os.path.isfile(path):
                 return False
             secs, wide = tapedates.about(path)
-            reads, frames = [], tapedates.stills(path, wide)
+            reads, frames, began = [], tapedates.stills(path, wide), self.ctl.active_seconds()
             for t, img in frames:
                 if not (self._go_on(c, eng) if not asked else self.ctl.checkpoint()):
                     return None
@@ -658,6 +658,8 @@ class PrintedJob:
             if not os.path.isfile(path):
                 return False
             self._save(c, r, tapedates.days(reads))
+            if secs:
+                jobs.tell_speed("printed", "video seconds", secs, self.ctl.active_seconds() - began)
             return True
         finally:
             if frames:

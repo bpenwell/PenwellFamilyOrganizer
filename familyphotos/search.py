@@ -5,6 +5,9 @@
 "Alex when he was 10"                    -> person:Alex + age 10 (from Alex's birth date)
 "Theo's birthday", "Theo's 2nd birthday" -> birthday:Theo (photos of Theo within three days of it, from the birth date)
 "1990s beach"                            -> decade 1990s, setting:beach
+A known name or tag never narrows a word down to itself: "email" finds photos tagged email and also a folder called
+"Emailed pictures", an event, a story or a longer tag with it (`_said`). What the word turned out to be is worked out
+afterwards, from the photos it found (`_found`).
 Words inside double quotes are one exact phrase: whole words, in that order, no typos or look-alike words.
 """
 from __future__ import annotations
@@ -14,7 +17,7 @@ import re
 import unicodedata
 from datetime import date, timedelta
 
-from .catalog import Library
+from .catalog import Library, says
 
 STOPWORDS = {
     "a", "an", "and", "the", "of", "in", "on", "at", "to", "for", "with", "from", "during", "by",
@@ -23,6 +26,8 @@ STOPWORDS = {
     "were", "when", "he", "she", "they", "them", "his", "her", "their", "playing", "doing", "having",
     "time", "times", "trip", "around", "near", "family's", "that", "this", "those", "these",
 }
+# Small words that still mean something when nothing else was typed ("trip" alone isn't every photo)
+SMALL_BUT_SAID = {"playing", "doing", "having", "time", "times", "trip", "around", "near", "family's"}
 AGE_RX = re.compile(
     r"\b(?:when\s+(?:he|she|they|i)\s+(?:was|were|turned)|at\s+age|aged?|at|turning|turned)\s+(\d{1,3})\b"
     r"(?:\s*(?:years?\s*old|yrs?|yo))?",
@@ -40,6 +45,8 @@ LIVE_RX = re.compile(r"\blive (?:photos?|pictures?|pics?)\b", re.I)  # iPhone Li
 FAVORITE_RX = re.compile(r"\b(?:my\s+)?(?:favou?rites?|starred)\b", re.I)
 PRIORITY = {"favorite": 1, "normal": 0, "low": -1}  # photos.priority; searches rank favorites first, low ones last
 YEAR_RANGE_RX = re.compile(r"\b(18[5-9]\d|19\d\d|20[0-4]\d)\s*(?:-|to|through|until)\s*(18[5-9]\d|19\d\d|20[0-4]\d)\b")
+# "2005-07-04", "2005-07", "7/4/2005"
+DATE_RX = re.compile(r"(?<![\w/-])(?:\d{4}-\d{1,2}(?:-\d{1,2})?|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2}/\d{4})(?![\w/-])")
 # "..." is an exact phrase. A quote that isn't closed (still being typed) is an ordinary search.
 QUOTES = '"\u201c\u201d\u201e\u201f'
 QUOTED_RX = re.compile(f"[{QUOTES}]([^{QUOTES}]*)[{QUOTES}]")
@@ -138,6 +145,19 @@ def _vocabulary(lib: Library) -> dict[str, list[dict]]:
 def _look_up(vocab: dict[str, list[dict]], phrase: str) -> list[dict]:
     return (vocab.get(phrase) or vocab.get(" ".join(_singular(w) for w in phrase.split()))
             or vocab.get(_fold(phrase)) or [])
+
+
+NAMES = ("People", "Pets")
+
+
+def _tag_chip(cands: list[dict], phrase: str, spans: list) -> dict:
+    """A word somebody uses as a tag. `whole`: a name, or a very short word, counts elsewhere only as a whole word
+    ("Ann" isn't in "Anniversary"); anything else also where a word begins with it."""
+    grps = sorted({t["grp"] for t in cands})
+    return {"type": "tag", "tag_ids": [t["id"] for t in cands],
+            "group": GROUP_LABEL.get(grps[0], "tag") if len(grps) == 1 else "tag",
+            "label": cands[0]["name"].split("/")[-1] if len(cands) == 1 else phrase, "phrase": phrase,
+            "name": any(g in NAMES for g in grps), "whole": any(g in NAMES for g in grps) or len(phrase) <= 3, "spans": spans}
 
 
 def _birthday_at(words: list[str], i: int, vocab: dict[str, list[dict]]) -> dict | None:
@@ -250,6 +270,17 @@ def parse_query(lib: Library, q: str, correct: bool = False, typed: str | None =
 
     quoted_people = [people_names[_norm(p)] for p in quoted if _norm(p) in people_names]
 
+    # a tag's whole name with a year or such a word in it ("Class of 1985", "Favorite cabin") is that name
+    whole, whole_at = _typed_words(text)
+    if len(whole) > 1 and not VIDEO_RX.search(text) and any(
+            rx.search(text) for rx in (DATE_RX, YEAR_RX, DECADE_RX, AGE_RX, AGE_AFTER_RX, BLURRY_RX, FAVORITE_RX)):
+        name = " ".join(whole)
+        cands = [t for t in _look_up(vocab, name) if _fold(_norm(t["name"])) == _fold(name)]
+        if cands:
+            chips.append(_tag_chip(cands, name, whole_at))
+            add_without(q if typed is None else typed, chips, stay)
+            return chips
+
     # ages: "Alex when he was 10", "Alex at 10", "Alex age 10", "Alex 10 years old"
     age, age_at = None, []
     m = AGE_RX.search(text) or AGE_AFTER_RX.search(text)
@@ -260,7 +291,21 @@ def parse_query(lib: Library, q: str, correct: bool = False, typed: str | None =
             age_at = [m.span()]
             text = text[: m.start()] + " " * len(m.group(0)) + text[m.end():]
 
-    # year ranges, decades and single years
+    # whole dates and months, then year ranges, decades and single years
+    def date_chip(m: re.Match) -> str:
+        from .datefix import describe_typed, parse_typed_date
+
+        try:
+            day = parse_typed_date(m.group(0))
+            if not 1850 <= int(day[:4]) < 2050:
+                raise ValueError(day)
+        except ValueError:
+            return m.group(0)
+        chips.append({"type": "date", "from_date": day, "to_date": _after(day), "typed": m.group(0),
+                      "label": describe_typed(day), "spans": [m.span()]})
+        return " " * len(m.group(0))
+
+    text = DATE_RX.sub(date_chip, text)
     for m in list(YEAR_RANGE_RX.finditer(text)):
         chips.append({"type": "years", "from": int(m.group(1)), "to": int(m.group(2)),
                       "label": f"{m.group(1)}–{m.group(2)}", "spans": [m.span()]})
@@ -284,6 +329,9 @@ def parse_query(lib: Library, q: str, correct: bool = False, typed: str | None =
                      (LIVE_RX, {"type": "live", "label": "Live Photos"}),
                      (FAVORITE_RX, {"type": "priority", "level": 1, "label": "Favorites"}),
                      (VIDEO_RX, {"type": "kind", "kind": "video", "label": "Videos"})):
+        if chip["type"] in ("blurry", "priority") and any(
+                t["grp"] in NAMES for m in rx.finditer(text) for t in _look_up(vocab, _norm(m.group(0)))):
+            continue  # a cat called Fuzzy
         text, at = _take(rx, text)
         if at:
             chips.append({**chip, "spans": at})
@@ -310,11 +358,7 @@ def parse_query(lib: Library, q: str, correct: bool = False, typed: str | None =
                 break
             cands = _look_up(vocab, phrase)
             if cands:
-                grps = sorted({t["grp"] for t in cands})
-                label_grp = GROUP_LABEL.get(grps[0], "tag") if len(grps) == 1 else "tag"
-                shown = cands[0]["name"].split("/")[-1] if len(cands) == 1 else phrase
-                chips.append({"type": "tag", "tag_ids": [t["id"] for t in cands], "group": label_grp,
-                              "label": shown, "phrase": phrase, "spans": word_at[i : i + n]})
+                chips.append(_tag_chip(cands, phrase, word_at[i : i + n]))
                 i += n
                 matched = True
                 break
@@ -325,6 +369,12 @@ def parse_query(lib: Library, q: str, correct: bool = False, typed: str | None =
                 if correct and len(w) >= 4 and not w.isdigit():  # a likely typo of a known name or tag: "megna" -> "megan"
                     singles = [k for k in vocab if " " not in k and len(k) >= 4]
                     close = closest(w, singles)
+                    # or of a word inside a longer name ("taheo" -> "tahoe" in "Lake Tahoe Trip")
+                    part = None if close else closest(w, {x for k in vocab for x in k.split() if len(x) >= 4})
+                    if part:
+                        chips.append({"type": "text", "text": part, "label": part, "corrected_from": w, "spans": [word_at[i]]})
+                        i += 1
+                        continue
                 if close:
                     cands = vocab[close]
                     grps = sorted({t["grp"] for t in cands})
@@ -336,6 +386,10 @@ def parse_query(lib: Library, q: str, correct: bool = False, typed: str | None =
                     leftovers.append(w)
                     left_at.append(word_at[i])
             i += 1
+
+    if not chips and not leftovers and age is None:
+        said = [(w, at) for w, at in zip(words, word_at) if w in SMALL_BUT_SAID]
+        leftovers, left_at = [w for w, _ in said], [at for _, at in said]
 
     if age is not None:
         person_chips = [ch for ch in chips if ch["type"] == "tag" and ch["group"] == "person"]
@@ -474,6 +528,16 @@ def _age_range(birth: str, age: int) -> dict:
     return {"from_date": start.isoformat(), "to_date": end.isoformat()}
 
 
+def _after(day: str) -> str:
+    """The first day after "2005", "2005-07" or "2005-07-04", to compare dates with."""
+    parts = [int(x) for x in day.split("-")]
+    if len(parts) == 3:
+        return (date(*parts) + timedelta(days=1)).isoformat()
+    if len(parts) == 2:
+        return f"{parts[0] + parts[1] // 12:04d}-{parts[1] % 12 + 1:02d}"
+    return f"{parts[0] + 1:04d}"
+
+
 def full_date(d: str | None) -> bool:
     """A birth date with its month and day, not just a year."""
     try:
@@ -556,6 +620,106 @@ def _exact_sql(phrase: str) -> tuple[str, list]:
     return sql, [like, phrase] * (sql.count("?") // 2)
 
 
+def _ways(words: str, how: str) -> list[tuple[str, str]]:
+    """What to look for: the words as typed, and the singular as a whole word ("canoes" finds "canoe trip")."""
+    one = " ".join(w if "'" in w else _singular(w) for w in words.split())
+    if how == "part" and not words.isascii() and _fold(words).isascii():
+        how = "start"  # somebody who types accents means that word: "été" isn't in "letter"
+    return [(words, how)] + ([(one, "word")] if one != words else [])
+
+
+def _col_says(col: str, ways: list[tuple[str, str]]) -> tuple[str, list]:
+    """SQL for says() on a long list. LIKE rules out most rows quickly; it only knows a-z, so a text with other letters
+    always gets the real look."""
+    out, args = [], []
+    for words, how in ways:
+        like = "%" + "%".join(re.sub(r"[^a-z0-9%]", "_", w.replace("'", "")) for w in words.split()) + "%"
+        plain = f"replace(replace({col},'-',''),'''','') LIKE ?"
+        other = f"{col} GLOB '*[^ -~]*'"
+        if not _fold(words).isascii():
+            out.append(f"says({col}, ?, ?)")
+            args += [words, how]
+        elif how == "part" and " " not in words:
+            out.append(f"({plain} OR ({other} AND says({col}, ?, ?)))")
+            args += [_fold(like), words, how]
+        else:
+            out.append(f"(({plain} OR {other}) AND says({col}, ?, ?))")
+            args += [_fold(like), words, how]
+    return "(" + " OR ".join(out) + ")", args
+
+
+def _said(lib: Library, words: str, how: str, tag_ids=(), spoken: bool = True) -> dict[str, tuple[str, list]]:
+    """Every place where a photo can say these words, each with its SQL: tags (nicknames and how somebody is related
+    too), folder and file name, event, story, camera, and what is said in a video. `tag_ids` count as well."""
+    c = lib.conn()
+    ways = _ways(words, how)
+
+    def has(*texts) -> bool:
+        return any(says(t, w, h) for t in texts for w, h in ways)
+
+    ids = set(tag_ids) | {r["id"] for r in c.execute("SELECT id, name FROM tags") if has(r["name"])}
+    ids |= {r["id"] for r in c.execute(
+        "SELECT t.id, pe.aliases, pe.relation, pe.known_from FROM people pe JOIN tags t ON t.grp='People' AND t.name=pe.name COLLATE NOCASE")
+        if has(r["aliases"], r["relation"], r["known_from"])}
+    out: dict[str, tuple[str, list]] = {}
+    if ids:
+        out["tags"] = ("p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id IN"
+                       " (SELECT value FROM json_each(?)))", [json.dumps(sorted(ids))])
+    out["names"] = _col_says("p.path", ways)
+    name, nargs = _col_says("name", ways)
+    place, pargs = _col_says("place", ways)
+    out["events"] = (f"p.event_id IN (SELECT id FROM events WHERE {name} OR {place})", nargs + pargs)
+    body, bargs = _col_says("body", ways)
+    title, targs = _col_says("title", ways)
+    out["stories"] = (f"(p.path IN (SELECT target_key FROM stories WHERE target='photo' AND ({body} OR {title}))"
+                      f" OR CAST(p.event_id AS TEXT) IN (SELECT target_key FROM stories WHERE target='event' AND ({body} OR {title})))",
+                      (bargs + targs) * 2)
+    make, margs = _col_says("COALESCE(p.camera_make,'') || ' ' || COALESCE(p.camera_model,'')", ways)
+    out["camera"] = (make, margs)
+    if spoken:
+        text, sargs = _col_says("text", ways)
+        out["said"] = (f"p.id IN (SELECT photo_id FROM transcript_segments WHERE {text})", sargs)
+    return out
+
+
+def _any_of(parts) -> tuple[str, list]:
+    parts = list(parts)
+    return "(" + " OR ".join(sql for sql, _ in parts) + ")", [a for _, args in parts for a in args]
+
+
+def _chip_said(lib: Library, ch: dict) -> dict[str, tuple[str, list]]:
+    """Where the word of a tag chip counts. Names aren't looked for in speech ("Will", "May" are said all the time)."""
+    return _said(lib, ch.get("phrase") or ch["label"], "word" if ch.get("whole") else "start", ch["tag_ids"], spoken=not ch.get("name"))
+
+
+def _tag_sql(lib: Library, ch: dict) -> tuple[str, list]:
+    """Photos with the tag, or with its word anywhere else, unless somebody said the tag is wrong for the photo."""
+    more, args = _any_of(_chip_said(lib, ch).values())
+    ids = ch["tag_ids"]
+    no = f"p.id IN (SELECT photo_id FROM photo_tags WHERE status='rejected' AND tag_id IN ({','.join('?' * len(ids))}))"
+    return f"({_tagged(ids)} OR ({more} AND NOT {no}))", [*ids, *args, *ids]
+
+
+def _years_sql(lib: Library, ch: dict) -> tuple[str, list]:
+    """Taken in these years; or the year (or "1990s") is in a tag or the event's name, or in the folder of a photo without a sure date."""
+    sql, args = _between(lib, f"{ch['from']:04d}", f"{ch['to'] + 1:04d}")
+    said = str(ch["from"]) if ch["from"] == ch["to"] else ch["label"] if ch["label"].endswith("0s") else None
+    if not said:
+        return sql, args
+    c = lib.conn()
+    parts = [(sql, args)]
+    ids = [r["id"] for r in c.execute("SELECT id, name FROM tags WHERE name LIKE ?", (f"%{said}%",)) if says(r["name"], said, "word")]
+    if ids:
+        parts.append((_tagged(ids), ids))
+    ids = [r["id"] for r in c.execute("SELECT id, name FROM events WHERE name LIKE ?", (f"%{said}%",)) if says(r["name"], said, "word")]
+    if ids:
+        parts.append((f"p.event_id IN ({','.join('?' * len(ids))})", ids))
+    unsure = f"(NOT ({SURE_DATE}) AND p.folder LIKE ? AND says(p.folder, ?, 'word'))"
+    if c.execute(f"SELECT 1 FROM photos p WHERE {unsure} LIMIT 1", (f"%{said}%", said)).fetchone():
+        parts.append((unsure, [f"%{said}%", said]))
+    return _any_of(parts) if len(parts) > 1 else (sql, args)  # only the date: its index answers
+
+
 LIVE = "p.status NOT IN ('missing','archived')"  # archived photos only show on the Archive page
 
 
@@ -564,9 +728,8 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
     args: list = []
     for ch in chips:
         if ch["type"] == "tag":
-            qs = ",".join("?" * len(ch["tag_ids"]))
-            tagged = f"p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id IN ({qs}))"
-            args.extend(ch["tag_ids"])
+            tagged, targs = _tag_sql(lib, ch)
+            args.extend(targs)
             holiday = _holiday(ch.get("phrase") or "") or _holiday(ch.get("label") or "")
             if holiday:  # an album page with December 25 among its days belongs to Christmas, whatever its main date is
                 more, _ = _also_on(holiday.format(d="day"), [])
@@ -574,9 +737,13 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
                 tagged = f"({tagged} OR {more} OR {main})"
             where.append(tagged)
         elif ch["type"] == "years":
-            sql, dargs = _between(lib, f"{ch['from']:04d}", f"{ch['to'] + 1:04d}")
+            sql, dargs = _years_sql(lib, ch)
             where.append(sql)
             args.extend(dargs)
+        elif ch["type"] == "date":  # or written in the folder's or file's name
+            sql, dargs = _between(lib, ch["from_date"], ch["to_date"])
+            where.append(f"({sql} OR p.path LIKE ?)")
+            args.extend([*dargs, f"%{ch['typed']}%"])
         elif ch["type"] == "age" and ch.get("from_date"):
             where.append("p.taken_at >= ? AND p.taken_at < ?")
             args.extend([ch["from_date"], ch["to_date"]])
@@ -606,23 +773,9 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
             args.extend(eargs)
         elif ch["type"] == "text":
             for w, taken, targs in _text_parts(ch["text"]):
-                like = f"%{w}%".replace("'", "_")  # either kind of apostrophe
-                extra, eargs = "", []
-                if taken:
-                    extra, eargs = f" OR {taken}", list(targs)
-                if len(w) > 3 and w.endswith("s") and "'" not in w and not w.endswith("ss"):  # "grandmas" is Grandma's
-                    extra += " OR p.path LIKE ?"
-                    eargs.append(f"%{w[:-1]}_s%")
-                where.append(
-                    "(p.path LIKE ? OR p.id IN (SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
-                    " WHERE pt.status!='rejected' AND t.name LIKE ?) OR p.event_id IN"
-                    " (SELECT id FROM events WHERE name LIKE ? OR place LIKE ?)"
-                    " OR p.path IN (SELECT target_key FROM stories WHERE target='photo' AND (body LIKE ? OR title LIKE ?))"
-                    " OR CAST(p.event_id AS TEXT) IN (SELECT target_key FROM stories WHERE target='event'"
-                    " AND (body LIKE ? OR title LIKE ?))"
-                    " OR p.id IN (SELECT photo_id FROM transcript_segments WHERE text LIKE ?)" + extra + ")"
-                )
-                args.extend([like] * 9 + eargs)
+                sql, wargs = _any_of(_said(lib, w, "part").values())
+                where.append(f"({sql} OR {taken})" if taken else sql)
+                args.extend(wargs + targs)
 
     # sidebar filters
     for tid in params.get("tag", []):
@@ -632,6 +785,10 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         ids = place_tag_ids(lib, params["place"][0])
         where.append(_tagged(ids) if ids else "0")
         args.extend(ids)
+    if params.get("person"):  # one person's or pet's photos, opened from the People page
+        where.append("p.id IN (SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.status!='rejected'"
+                     " AND t.grp IN ('People','Pets') AND t.name=? COLLATE NOCASE)")
+        args.append(params["person"][0])
     if params.get("year"):
         y = int(params["year"][0])
         sql, dargs = _between(lib, f"{y:04d}", f"{y + 1:04d}")  # a range uses the date index
@@ -643,10 +800,27 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
     if params.get("camera"):
         where.append("COALESCE(p.camera_model, '') = ?")
         args.append(params["camera"][0])
+    if params.get("infolder"):  # one folder of the drive, without the ones inside it (Manage › Folders)
+        where.append("p.folder IN (SELECT DISTINCT folder FROM photos WHERE folder = ? COLLATE NOCASE)")
+        args.append(params["infolder"][0].strip("/"))
+    if params.get("label"):  # what the folder it's in is for
+        from . import ownfolders
+
+        sql, largs = ownfolders.where(lib, params["label"][0])
+        where.append(sql)
+        args.extend(largs)
+    if params.get("somebody"):  # is there somebody in it? Photos nobody looked at yet are in neither (the page says how many)
+        from . import bestshot
+
+        c = lib.conn()
+        bestshot.ensure_schema(c)
+        want = {"no": bestshot.NO, "yes": bestshot.YES, "maybe": bestshot.MAYBE}.get(params["somebody"][0], bestshot.NOT_YET)
+        seen = " AND p.id IN (SELECT photo_id FROM people_hint)" if want == bestshot.NO else ""  # never a guess of an app that can't look
+        where.append(f"p.kind='photo' AND {bestshot.level_sql(c)} = {want}{seen}")
     if params.get("folder"):
         f = params["folder"][0]
-        where.append("(p.folder = ? OR p.folder LIKE ?)")
-        args.extend([f, f + "/%"])
+        where.append("(p.folder = ? OR substr(p.folder, 1, ?) = ?)")
+        args.extend([f, len(f) + 1, f + "/"])
     if params.get("since"):  # what the last import added (its finish screen)
         where.append("p.added_at >= ?")
         args.append(params["since"][0])
@@ -740,6 +914,8 @@ def find_photos(lib: Library, params: dict) -> dict:
     c = lib.conn()
     where, args = _narrow(c, where, args)
     where += without(hide_kinds(params, chips))
+    if params.get("ids"):  # "Pick all": every photo of this list, also the ones the page hasn't loaded
+        return {"ids": [r[0] for r in c.execute(f"SELECT p.id FROM photos p WHERE {where}", args)]}
     total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb,"
@@ -747,6 +923,8 @@ def find_photos(lib: Library, params: dict) -> dict:
         args + [limit, offset],
     ).fetchall()
     out = {"total": total, "offset": offset, "items": [dict(r) for r in rows], "chips": chips}
+    if total and offset == 0 and len(chips) == 1:
+        out["found"] = _found(lib, chips[0], where, args)
     persons = [ch for ch in chips if ch["type"] == "tag" and ch.get("group") == "person"]
     if len(persons) >= 2:
         some = _people_some(lib, params, chips, persons)
@@ -761,6 +939,33 @@ def find_photos(lib: Library, params: dict) -> dict:
     if total == 0 and q.strip() and offset == 0:
         out["did_you_mean"] = suggest(lib, params, q)
     return out
+
+
+FOUND_TAGS = 6
+
+
+def _found(lib: Library, ch: dict, where: str, args: list) -> dict | None:
+    """Where the one word that was searched turned up: the tags, each to narrow the search down to, and how many photos
+    have it in a name, event, story ... None when there is nothing to tell apart. A photo can count in several."""
+    if ch["type"] == "tag":
+        parts = _chip_said(lib, ch)
+    elif ch["type"] == "text" and len(ch["text"].split()) == 1:
+        parts = _said(lib, ch["text"], "part")
+    else:
+        return None
+    c = lib.conn()
+    out: dict = {"tags": []}
+    tagged = parts.pop("tags", None)
+    if tagged:
+        out["tags"] = [dict(r) for r in c.execute(
+            "SELECT t.id, t.grp, t.name, COUNT(*) n FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
+            f" WHERE pt.status!='rejected' AND pt.tag_id IN (SELECT value FROM json_each(?)) AND {where}"
+            " GROUP BY t.id ORDER BY n DESC, t.name LIMIT ?", [*tagged[1], *args, FOUND_TAGS])]
+    for key, (sql, sargs) in parts.items():
+        n = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where} AND {sql}", args + sargs).fetchone()[0]
+        if n:
+            out[key] = n
+    return out if len(out["tags"]) + len(out) - 1 > 1 else None
 
 
 # The Photos tab's sort menu. desc and asc are by date; the rest are for wandering through the library.
@@ -816,13 +1021,13 @@ def ranked(q: str) -> bool:
     return bool((q or "").strip())
 
 
-def _person_hits(persons: list[dict]) -> tuple[str, list]:
+def _person_hits(lib: Library, persons: list[dict]) -> tuple[str, list]:
     """SQL counting how many of the searched people are in photo p."""
     parts, args = [], []
     for ch in persons:
-        qs = ",".join("?" * len(ch["tag_ids"]))
-        parts.append(f"(p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id IN ({qs})))")
-        args.extend(ch["tag_ids"])
+        sql, targs = _tag_sql(lib, ch)
+        parts.append(sql)
+        args.extend(targs)
     return "(" + " + ".join(parts) + ")", args
 
 
@@ -842,7 +1047,7 @@ def _people_some(lib: Library, params: dict, chips: list[dict], persons: list[di
         rest = [ch for ch in rest if ch["type"] != "text"]
         where, args = build_where(lib, params, rest)
         where += without(hide_kinds(params, rest))
-    hits, hargs = _person_hits(persons)
+    hits, hargs = _person_hits(lib, persons)
     counts = {int(k): n for k, n in c.execute(
         f"SELECT {hits} k, COUNT(*) FROM photos p WHERE {where} AND {hits} > 0 GROUP BY k",
         hargs + args + hargs)}
@@ -855,7 +1060,7 @@ def _people_ranked(lib, params, rest, persons, some, limit, offset, order) -> di
     c = lib.conn()
     where, args = build_where(lib, params, rest)
     where += without(hide_kinds(params, rest))
-    hits, hargs = _person_hits(persons)
+    hits, hargs = _person_hits(lib, persons)
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb, p.status,"
         f" p.view_turns, p.priority, p.live, {hits} AS people_found FROM photos p WHERE {where} AND {hits} > 0"

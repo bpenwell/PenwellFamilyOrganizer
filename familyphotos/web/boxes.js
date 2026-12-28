@@ -1,37 +1,37 @@
 'use strict';
-/* The boxes on Manage (Your checklist, Import, Clean up, People and tags, Share and back up, Settings and help), and the page each
+/* The boxes on Manage (Your checklist, Import, Clean up, Folders, People and tags, Share and back up, Settings and help), and the page each
    one opens: a short list of choices. Everything in TOOLS and PLACES (app.js) belongs to one box; a new tool that isn't
    named here shows under Settings and help › More settings, so nothing gets lost. */
 
 const openTool = (k) => { S.view = 'manage'; S.tool = k; renderView(); watchJobs(); };
 const boxKey = (k) => `box-${k}`;
-const art = (key, icon) => (STEP_ART[key] ? stepArt(key) : icon);  // the checklist's picture where there is one
 
 // A choice is a tool or a place (by its key), with its own title or line where the box says it better.
 const BOXES = [
-  { key: 'checklist', title: 'Your checklist', blurb: 'Tidy your photos, one step at a time.', items: [], page: (v, b) => checklistPage(v, b),
+  { key: 'checklist', icon: 'checklist', title: 'Your checklist', blurb: 'Tidy your photos, one step at a time.', items: [], page: (v, b) => checklistPage(v, b),
     when: () => !emptyLibrary(),
     status: (m) => { if (!('dupes' in m)) return ''; const n = stepCounts(m).todo; return n ? `${n} to do` : 'All done'; } },
-  { key: 'import', icon: '⇣', title: 'Import', blurb: 'From a phone, a memory card or another drive.',
+  { key: 'import', icon: 'import', title: 'Import', blurb: 'From a phone, a memory card or another drive.',
     items: [
       { tool: 'phones', title: 'Phone photos', line: 'Over your home Wi-Fi' },
-      { tool: 'phones', id: 'drive', icon: '⛁', title: 'Drive photos', line: 'From another drive or a memory card',
+      { tool: 'phones', id: 'drive', icon: 'drive', title: 'Drive photos', line: 'From another drive or a memory card',
         open: () => { Object.assign(PH, { dismissed: true, pickNext: true }); openTool('phones'); } },
       { tool: 'merge', line: 'From a relative\'s drive' },
     ] },
-  { key: 'clean', icon: '⧉', title: 'Clean up', blurb: 'Screenshots, copies, blurry photos, folders and dates.',
-    items: [{ tool: 'screenshots' }, { tool: 'dupes' }, { tool: 'blurry' }, { tool: 'thumbs' }, { tool: 'samefolders' }, { tool: 'organize', line: 'Sort everything by year, event, person or place.', status: true },
-      { tool: 'original', line: 'Open a folder by the name it had before it was sorted.' }, { tool: 'dates' }, { place: 'archive' }, { tool: 'deleted', when: (m) => m.deleted > 0 }],
-    status: (m) => [m.screenshots ? plural(m.screenshots, 'screenshot') : '', m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
-      m.early ? `${plural(m.early, 'date')} can't be right` : '', m.printed ? `${plural(m.printed, 'printed date')} to check` : '', m.dates ? `${plural(m.dates, 'date')} to save` : '',
-      toMove(m) ? `${plural(toMove(m), 'photo')} to move` : ''].filter(Boolean).join(' · ') },
-  { key: 'people', icon: '☺', title: 'People and tags', blurb: 'Name faces and events. Let AI suggest tags.',
+  { key: 'clean', icon: 'clean', title: 'Clean up', blurb: 'Screenshots, copies, blurry photos and dates.',
+    items: [{ tool: 'longtasks' }, { tool: 'screenshots' }, { tool: 'dupes' }, { tool: 'blurry' }, { tool: 'thumbs' }, { tool: 'dates' }, { place: 'archive' }, { tool: 'deleted', when: (m) => m.deleted > 0 }],
+    status: (m) => [m.paused ? `${plural(m.paused, 'task')} paused` : '', m.screenshots ? plural(m.screenshots, 'screenshot') : '', m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
+      m.file_dates ? `${plural(m.file_dates, 'date')} to fix` : '', m.early ? `${plural(m.early, 'date')} can't be right` : '', m.printed ? `${plural(m.printed, 'printed date')} to check` : '', m.dates ? `${plural(m.dates, 'date')} to save` : ''].filter(Boolean).join(' · ') },
+  { key: 'folders', icon: 'folder', title: 'Folders', blurb: 'Move photos into your own folders, or sort them all.',
+    items: [{ tool: 'labels', title: 'Your folders' }, { tool: 'organize', line: 'Into folders by year, event, person or place.', status: true }, { tool: 'original', line: 'Open a folder by the name it had before it was sorted.' }, { tool: 'samefolders' }],
+    status: (m) => (toMove(m) ? `${plural(toMove(m), 'photo')} to move` : '') },
+  { key: 'people', icon: 'people', title: 'People and tags', blurb: 'Name faces and events. Let AI suggest tags.',
     items: [{ place: 'people', line: 'Name faces and pets. Add birthdays.' }, { place: 'events' }, { tool: 'tagging' }, { place: 'review', when: () => S.lib.stats.review > 0 }, { tool: 'transcribe' }],
     status: (m) => (m.faces_off ? 'Faces aren\'t turned on yet'
       : [m.faces_groups ? `${plural(m.faces_groups, 'group')} to name` : '', S.lib.stats.review ? `${plural(S.lib.stats.review, 'tag')} to check` : ''].filter(Boolean).join(' · ')) },
-  { key: 'share', icon: '⎘', title: 'Share and back up', blurb: 'A copy for the family, or a second copy for you.',
-    items: [{ tool: 'clone', line: 'Everything on another drive, for family or as your second copy.' }, { tool: 'secondcheck', status: true }, { tool: 'carry' }, { place: 'vault' }, { tool: 'labels' }] },
-  { key: 'settings', icon: '⚙', title: 'Settings and help', blurb: 'Help, updates, product key, switch drive.',
+  { key: 'share', icon: 'share', title: 'Share and back up', blurb: 'A copy for the family, or a second copy for you.',
+    items: [{ tool: 'clone', line: 'Your photos on another drive, for family or as your second copy.' }, { tool: 'secondcheck', status: true }, { tool: 'carry' }, { place: 'vault' }] },
+  { key: 'settings', icon: 'settings', title: 'Settings and help', blurb: 'Help, updates, product key, switch drive.',
     items: [{ tool: 'progress' }, { tool: 'help' }, { tool: 'updates' }, { tool: 'scan', status: true }, { tool: 'licence' }, { tool: 'drives' }, { tool: 'quit' }, { tool: 'desktop' }, { tool: 'jobs' }, { tool: 'diagnostics' }],
     more: [{ tool: 'library' }, { tool: 'videos' }, { tool: 'tidy' }, { tool: 'fingerprints' }, { tool: 'opensource' }],
     status: () => (updateReady() ? 'A new version is ready' : '') },
@@ -61,7 +61,7 @@ function boxCards(m) {
   return h('div', { class: 'box-cards' }, BOXES.filter((b) => !b.when || b.when()).map((b) => {
     const st = b.status ? b.status(m) : '';
     return h('button', { class: 'tool-card box-card' + (b.key === 'settings' && updateReady() ? ' shine' : ''), 'data-box': b.key, onclick: () => openTool(boxKey(b.key)) },
-      h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, art({ clean: 'dupes', people: 'naming', share: 'clone' }[b.key] || b.key, b.icon)),
+      h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon(b.icon)),
       h('span', { class: 'tool-text' }, h('b', {}, b.title), h('span', { class: 'muted' }, b.blurb),
         st ? h('span', { class: 'tool-status small todo' }, st) : null));
   }));
@@ -71,17 +71,17 @@ function boxRow(i, m) {
   const place = i.place && PLACES.find((p) => p[0] === i.place);
   const t = i.tool && toolByKey(i.tool);
   if (!place && (!t || (t.available && !t.available())) || (i.when && !i.when(m))) return null;
-  const [icon, title, line] = place ? [place[1], place[2], place[3]] : [t.icon, t.title, t.blurb];
+  const [pic, title, line] = place ? [place[1], place[2], place[3]] : [t.icon, t.title, t.blurb];
   const status = i.line && !i.status ? '' : place ? place[4]() : t.status(m) || '';
-  const open = i.open || (place ? () => openTab(i.place) : i.tool === 'drives' ? async () => { await api('/api/close', {}); showPicker(); } : () => openTool(i.tool));
+  const open = i.open || (place ? () => openTab(i.place) : i.tool === 'drives' ? switchDrive : () => openTool(i.tool));
   const todo = t && toolWaiting(t, m);
   const attrs = { class: (place ? 'place-card' : 'tool-card') + ' box-row' + (i.tool === 'updates' && updateReady() ? ' shine' : ''), onclick: open };
   attrs[place ? 'data-place' : 'data-tool'] = i.id || i.place || i.tool;
   return h('button', attrs,
-    h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, i.icon || art(i.place === 'people' ? 'naming' : i.tool || i.place, icon)),
+    h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon(i.icon || pic)),
     h('span', { class: 'tool-text' }, h('b', {}, i.title || title), h('span', { class: 'muted' }, i.line || line)),
     status ? h('span', { class: 'tool-status small' + (todo ? ' todo' : '') }, status) : null,
-    h('span', { class: 'step-go', 'aria-hidden': 'true' }, '›'));
+    h('span', { class: 'step-go', 'aria-hidden': 'true' }, icon('right')));
 }
 
 // The rows again with newer counts. A row that is there already stays the same button: swapped for a new one while

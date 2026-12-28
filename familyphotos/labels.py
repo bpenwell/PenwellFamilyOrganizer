@@ -1,9 +1,11 @@
-"""Manage › Family folders: what each folder on the drive is, at any depth.
+"""Manage › Folders: which folders of the drive are in the library, at any depth.
 
 * family: its photos are in the library (the folders ticked under Folders to scan, `scanner.picked_folders`).
-* work: left out of the library, so it's in no album, search, AI tag or handed-down copy. Can become family later.
+* work: "Left out" on the page (it was called Work until 2.74). Not in the library, so it's in no album, search, AI tag or handed-down copy. Can become family later.
 * private: like work, and never offered either: not for a scan and not for a copy, until somebody changes it here.
 * no label: nobody said yet. Left out too.
+
+What the photos of a folder in the library are for (Family, Property, Work, anything) is another question: ownfolders.py.
 
 A folder counts as what it, or the closest folder around it, was said to be. A private folder stays private when the
 folder around it changes: only a change of its own opens it. The files themselves are never touched.
@@ -31,6 +33,7 @@ KEY = "folder_labels"  # in meta: {folder: "work" | "private"}
 CHECKED = "folders_checked"  # in meta: folders somebody said yes to that are family anyway, like the folder around them
 KINDS = ("family", "work", "private", "")
 UNTICKED = "folders_unticked"  # in meta while photos of folders that were just unticked still have to leave the library
+NEXT = "folders_next"  # in meta: folders that joined while a scan was at work, to be read after it (`server._read_later`)
 OUTSIDE = "It's in a folder that isn't part of your library, so it was left alone."
 KEEPER_OUTSIDE = "The photo to keep is in a folder that isn't part of your library, so this copy was left alone."
 

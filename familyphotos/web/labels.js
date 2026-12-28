@@ -1,97 +1,24 @@
 'use strict';
-/* Manage › Family folders (labels.py): what each folder on the drive is, at any depth. Only family folders are in the
-   library, so work and private ones are in no album, search, AI tag or copy. The files are never touched. */
+/* Manage › Folders: going through the folders inside one, one at a time, and the question before one leaves the library (labels.py).
+   Work here means left out of the library, which is what the page calls it; the files are never touched. */
 
 const LABELS = [
-  ['family', 'Family', 'In your library'],
-  ['work', 'Work', 'Stays out, and can be added later'],
-  ['private', 'Private', 'Stays out, and is never offered again or copied'],
+  ['family', 'Add', 'In your library'],
+  ['work', 'Leave out', 'Stays out, and can be added later'],
+  ['private', 'Private', 'Stays out, and is never offered again or copied. Not a lock.'],
 ];
-const LABEL_SAID = { family: 'family', work: 'work', private: 'private', none: 'not decided' };
-
-window.labelsPanel = async function labelsPanel(box) {
-  const first = await guard(() => api('/api/folder-labels'));
-  if (!first) return;
-  const wait = h('input', { type: 'checkbox', checked: first.wait, onchange: async () => {
-    const r = await guard(() => api('/api/folder-labels', { wait: wait.checked }));
-    if (r) toast(r.wait ? 'New folders wait until you say they\'re family.' : 'New folders join your library by themselves.'); else wait.checked = !wait.checked;
-    again();
-  } });
-  const tree = h('ul', { class: 'lab-tree' });
-  const rows = new Map();  // path -> how to show it again
-  const open = new Set();
-
-  const again = async () => {  // what was said of one folder changes the ones inside and around it
-    for (const path of ['', ...open]) {
-      const r = await api('/api/folder-labels?path=' + encodeURIComponent(path)).catch(() => null);
-      if (r) r.folders.forEach((f) => { const show = rows.get(f.path); if (show) show(f); });
-    }
-  };
-
-  const say = async (f, label) => {
-    if (f.label === label && f.own) return;
-    if (f.label === 'family' && !await labelSure(f, label)) return again();
-    const r = await guard(() => api('/api/folder-labels', { path: f.path, label }));
-    await again();
-    if (!r) return;
-    if (r.scan) { showScan(S.drive, S.lib.name); return; }
-    toast(`${f.name} is ${LABEL_SAID[label]} now.${r.left ? ` ${plural(r.left, 'file')} left your library. Nothing on the drive moved.` : ''}`);
-    refreshLib();
-  };
-
-  const row = (f0) => {
-    let f = f0;
-    const line = h('div', { class: 'lab-row' });
-    const kids = h('ul', { hidden: true });
-    const turn = f.more ? h('button', { type: 'button', class: 'tree-turn', 'aria-expanded': 'false', 'aria-label': `Folders in ${f.name}`, onclick: async () => {
-      if (!kids.children.length) {
-        const r = await busy(turn, '…', () => guard(() => api('/api/folder-labels?path=' + encodeURIComponent(f.path))));
-        if (!r) return;
-        add(kids, ...r.folders.map(row));
-      }
-      kids.hidden = !kids.hidden;
-      if (kids.hidden) open.delete(f.path); else open.add(f.path);
-      turn.textContent = kids.hidden ? '▸' : '▾';
-      turn.setAttribute('aria-expanded', String(!kids.hidden));
-    } }, '▸') : h('span', { class: 'tree-turn' });
-    const show = (now) => {
-      f = now;
-      const holds = [f.media ? plural(f.media, 'photo') : '', f.docs ? plural(f.docs, 'document') : ''].filter(Boolean).join(', ');
-      const inside = (f.inside || []).filter((x) => x !== 'none');
-      put(line, turn,
-        h('span', { class: 'lab-name' }, h('b', {}, f.name),
-          h('span', { class: 'small muted' }, f.closed ? 'won\'t open' : holds, inside.length ? `${holds ? ' · ' : ''}some inside are ${inside.join(' and ')}` : null)),
-        f.to_check && !f.closed ? h('button', { type: 'button', class: 'lab-go small', onclick: () => goThrough(f, () => window.labelsPanel(box)) }, `Check the ${plural(f.to_check, 'folder')} inside`) : null,
-        h('span', { class: 'lab-pick', role: 'radiogroup', 'aria-label': `What is ${f.name}?` },
-          LABELS.map(([key, name, tip]) => h('button', { type: 'button', role: 'radio', class: `lab-${key}${f.label === key ? ' on' : ''}${f.own ? '' : ' same'}`,
-            'aria-checked': String(f.label === key), title: tip, onclick: () => say(f, key) }, name))));
-    };
-    rows.set(f.path, show);
-    show(f);
-    return h('li', { 'data-path': f.path }, line, kids);
-  };
-
-  put(box,
-    h('p', { class: 'org-lead' }, 'Only family folders are in your library, AI tags and copies you hand down.'),
-    first.busy ? h('p', { class: 'small warn' }, first.busy) : null,
-    h('div', { class: 'panel' },
-      h('ul', { class: 'lab-key small' },
-        h('li', {}, h('b', {}, 'Work: '), 'you can add it later, or folders inside it.'),
-        h('li', {}, h('b', {}, 'Private: '), 'the app never offers to add or copy it. It\'s not a lock: anyone with this drive can still open the folder.')),
-      first.folders.length ? put(tree, first.folders.map(row)) : h('p', { class: 'muted' }, 'There are no folders on this drive yet.'),
-      h('label', { class: 'check-line lab-wait' }, wait, h('span', {}, 'New folders at the top of the drive wait until I say they\'re family'))));
-};
 
 // Go through the folders inside one, one at a time: what's in it, and is it for the family? Each answer is saved at once, so it can be
 // stopped at any point; the folders without an answer wait. The ones that are family now are read together at the end.
 async function goThrough(parent, done) {
   const r = await guard(() => api('/api/folder-labels/check?path=' + encodeURIComponent(parent.path)));
-  if (!r || !r.folders.length) return;
+  if (!r) return;
+  if (!r.folders.length) { toast('Every folder in there has an answer already.'); return; }
   if (parent.label === 'family') {
     const how = await askHold(parent, r.folders.length);
     if (!how || (how === 'out' && !await guard(() => api('/api/folder-labels', { path: parent.path, hold_back: true })))) return;
   }
-  const list = r.folders, answers = new Map();
+  const list = r.folders, answers = new Map(), joined = new Set();  // `joined`: weren't in the library yet, so their photos have to be read
   let at = 0, shown = 0;
   const bg = h('div', { class: 'lab-check', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Check the folders in ${parent.name}`, tabindex: '-1' });
   const looks = new Map();  // the next folder is looked at while this one is on screen
@@ -99,9 +26,9 @@ async function goThrough(parent, done) {
   const finish = async () => {
     document.removeEventListener('keydown', keys, true);
     bg.remove();
-    const yes = [...answers].filter(([, a]) => a === 'family').map(([p]) => p);
+    const yes = [...answers].filter(([p, a]) => a === 'family' && joined.has(p)).map(([p]) => p);
     refreshLib();
-    if (yes.length) { const s = await guard(() => api('/api/folder-labels', { scan: yes })); if (s && s.scan.length) { showScan(S.drive, S.lib.name); return; } }
+    if (yes.length) { const s = await guard(() => api('/api/folder-labels', { scan: yes })); if (s && s.scan.length) { toast(`${plural(s.scan.length, 'folder')} ${s.scan.length === 1 ? 'is' : 'are'} being added in the background.`); window.followScan(); } }
     done();
   };
   let saving = false;
@@ -113,6 +40,7 @@ async function goThrough(parent, done) {
       saving = false;
       if (!ok) return;
       answers.set(list[at], label);
+      if (ok.scan) joined.add(list[at]);
     }
     at += 1;
     draw();
@@ -121,7 +49,7 @@ async function goThrough(parent, done) {
   const keys = (e) => {
     if (!bg.isConnected || document.querySelector('.modal-bg')) return;
     const k = e.key.toLowerCase();
-    const act = { f: () => answer('family'), w: () => answer('work'), p: () => answer('private'), arrowright: () => answer(null), arrowleft: back, escape: finish }[k];
+    const act = { a: () => answer('family'), l: () => answer('work'), p: () => answer('private'), arrowright: () => answer(null), arrowleft: back, escape: finish }[k];
     if (!act || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault(); e.stopPropagation(); act();
   };
@@ -135,7 +63,7 @@ async function goThrough(parent, done) {
       const n = (k) => [...answers.values()].filter((a) => a === k).length;
       const left = list.length - answers.size;
       put(bg, h('div', { class: 'lab-check-in' }, head, bar, h('div', { class: 'lab-check-end' }, h('h2', {}, 'That was the last one'),
-        h('p', {}, `${n('family')} family, ${n('work')} work, ${n('private')} private${left ? `, and ${left} without an answer` : ''}.`),
+        h('p', {}, `${n('family')} added, ${n('work')} left out, ${n('private')} private${left ? `, and ${left} without an answer` : ''}.`),
         h('div', { class: 'row' }, h('button', { onclick: back }, 'Back'), h('button', { class: 'primary', onclick: finish }, n('family') ? 'Add them to your library' : 'Done')))));
       bg.focus();
       return;
@@ -143,9 +71,9 @@ async function goThrough(parent, done) {
     const name = path.split('/').pop(), was = answers.get(path);
     const body = h('div', { class: 'lab-check-body' }, h('p', { class: 'muted' }, 'Looking inside…'));
     put(bg, h('div', { class: 'lab-check-in' }, head, bar, h('h2', {}, name), body,
-      h('div', { class: 'lab-check-ask' }, h('b', {}, 'Is this for the family?'),
+      h('div', { class: 'lab-check-ask' }, h('b', {}, 'Should these photos be in your library?'),
         h('div', { class: 'row' }, LABELS.map(([key, label, tip]) => h('button', { class: `lab-a-${key}${was === key ? ' on' : ''}`, title: tip, onclick: () => answer(key) },
-          key === 'family' ? 'Yes, family' : `No, ${label.toLowerCase()}`, h('kbd', {}, label[0])))),
+          key === 'family' ? 'Yes, add them' : key === 'work' ? 'No, leave them out' : 'No, they\'re private', h('kbd', {}, label[0])))),
         h('div', { class: 'row lab-check-move' }, h('button', { class: 'link', disabled: !at, onclick: back }, '‹ Back'), h('button', { class: 'link', onclick: () => answer(null) }, 'Not sure, ask me later ›')))));
     bg.focus();
     const x = await look(path);
@@ -181,8 +109,9 @@ function labelSure(f, label) {
     const finish = (v) => { if (!said) { said = true; done(v); } };
     modal(`Take “${f.name}” out of your library?`, h('div', {},
       h('p', {}, 'Its photos leave your library, search and AI tags, and won\'t go into copies.'),
-      h('p', { class: 'muted' }, 'The files stay where they are. Names, tags and stories you added are kept, and come back if you make it family again.')),
+      h('p', { class: 'muted' }, 'The files stay where they are. Names, tags and stories you added are kept, and come back if you add it again.'),
+      label === 'private' ? h('p', { class: 'muted' }, 'This isn\'t a lock. Anyone with this drive can still open the folder.') : null),
     (close) => [h('button', { onclick: () => { finish(false); close(); } }, 'Cancel'),
-      h('button', { class: 'primary', onclick: () => { finish(true); close(); } }, label === 'private' ? 'Mark as private' : 'Mark as work')], 'click-only', () => finish(false));
+      h('button', { class: 'primary', onclick: () => { finish(true); close(); } }, label === 'private' ? 'Mark as private' : 'Leave it out')], 'click-only', () => finish(false));
   });
 }
