@@ -124,7 +124,7 @@ def test_the_page_says_how_far_it_is_and_reads_the_rest_when_asked(page, monkeyp
     monkeypatch.setattr(scanner.ScanJob, "_walk", slow)
     try:
         page.click("#unread-note >> text=Read the rest")
-        page.wait_for_selector("#workbar.on:has-text('Looking for photos')")
+        page.wait_for_selector("#workbar.on:has-text('Finding New Photos')")
         settle(page)
         assert page.locator("#unread-note").count() == 0
     finally:
@@ -149,7 +149,7 @@ def test_opening_a_drive_that_was_cut_short_shows_the_bar(page, monkeypatch):  #
     monkeypatch.setattr(scanner.ScanJob, "_walk", slow)
     try:
         page.click(".drive.lib button.primary")
-        page.wait_for_selector("#workbar.on:has-text('Looking for photos')")
+        page.wait_for_selector("#workbar.on:has-text('Finding New Photos')")
         assert "reading the rest of your photos" in page.inner_text("body")
         if os.environ.get("SHOT"):
             page.screenshot(path=os.environ["SHOT"])

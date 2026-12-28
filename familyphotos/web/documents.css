@@ -47,6 +47,7 @@ nav.tabs button[hidden] { display: none; }
 @media (max-width: 520px) {
   .doc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
   nav.tabs { order: 8; flex: 1 0 100%; }
+  header.top.home nav.tabs { justify-self: stretch; }
   nav.tabs button { flex: 1; justify-content: center; padding: 5px 4px; }
 }
 /* the tick box when importing from another drive (phones.js) */

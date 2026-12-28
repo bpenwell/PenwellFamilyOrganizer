@@ -391,9 +391,9 @@ def test_never_all_caught_up_while_photos_are_still_compared(page, monkeypatch):
         page.evaluate("document.querySelector('#tabs button[data-tab=photos]').click()")
         page.wait_for_selector(".cell, .home, main")
         page.evaluate("document.querySelector('#tabs button[data-tab=manage]').click()")
-        page.wait_for_selector(".next-up.counting h3:has-text('Comparing your photos to find copies')")
+        page.wait_for_selector(".next-up.counting h3:has-text('Finding duplicates')")
         page.wait_for_selector(".next-left:has-text('of 140,000 photos'):has-text('left')", timeout=20000)  # and how long it takes
-        page.wait_for_selector("#workbar.on .wb-text:has-text('Comparing your photos to find copies')")
+        page.wait_for_selector("#workbar.on .wb-text:has-text('Finding Duplicates')")
         assert not page.evaluate("window.seen.some((t) => /all caught up|nothing waiting\\. time/i.test(t))")
         assert not page.evaluate("window.seen.some((t) => /(^|\\n)\\s*Loading…/.test(t))")
         open_checklist(page)

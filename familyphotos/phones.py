@@ -1484,7 +1484,7 @@ class WifiReceiver:
         self.staging = os.path.join(self.lib.abs_path(dest_rel), STAGING, "wifi")
         self.placers: dict[str, Placer] = {}
         self.stop_event = threading.Event()
-        self.ctl = jobs.Job("phone_wifi", "Receiving photos over Wi-Fi", stop=self.stop_event, unit="files",
+        self.ctl = jobs.Job("phone_wifi", "Receiving Photos over Wi-Fi", stop=self.stop_event, unit="files",
                             can_pause=False)
         self._left: float | None = None  # seconds left, the same number both screens show (`_sync_job`)
         self.ctl.eta = lambda: self._left if self.on else None

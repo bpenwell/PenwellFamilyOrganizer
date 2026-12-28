@@ -164,7 +164,7 @@ class _Step:
 class Updater(clone.Cloner):
     def __init__(self, lib: Library, target: dict, going: list[str] | None = None):
         super().__init__(lib, target, going=going)
-        self.ctl.label = f"Updating the copy on {target.get('label') or target.get('letter') or 'the other drive'}"
+        self.ctl.label = f"Updating Copy on {target.get('label') or target.get('letter') or 'the other drive'}"
         self.result.update({"update": True, "names": 0, "older": 0})
 
     def _summary(self, state: str) -> str:
@@ -276,12 +276,15 @@ def carry(src: Library, dst: Library, when: str, fresh: set[int], check=lambda: 
         datefix.ensure_schema(c)
         lineage.ensure_schema(c)
     try:
-        n = _Carry(src, dst, when, fresh, check, going).run()
+        it = _Carry(src, dst, when, fresh, check, going)
+        n = it.run()
         d.commit()
     except BaseException:
         d.rollback()
         raise
     _previews(src, dst, fresh)
+    for pid in it.spoken:
+        transcribe.write_srt(dst, pid)
     dst.export_stories()
     return n
 
@@ -292,6 +295,7 @@ class _Carry:
         self.src, self.dst, self.when, self.fresh, self.check = src, dst, when, fresh, check
         self.s, self.d = src.conn(), dst.conn()
         self.changed = 0
+        self.spoken: list[int] = []  # videos on the copy that got their speech to text now
         self.pairs = self._pair()  # photo id on the copy -> photo id here
 
     def _pair(self) -> dict[int, int]:
@@ -392,7 +396,7 @@ class _Carry:
             if not r or self.pairs.get(f["photo_id"]) != r["photo_id"] or (f["x"], f["y"]) != (r["x"], r["y"]) \
                     or self.theirs(f["updated_at"]):
                 continue
-            if self.going is not None and r["person"] and r["person"].lower() not in self.names_there:
+            if r["person"] and r["person"].lower() not in self.names_there:
                 continue  # somebody who is only in what stays here
             if (f["person"], f["person_source"], f["status"], f["unknown"], f["familiar"]) != (
                     r["person"], r["person_source"], r["status"], r["unknown"], r["familiar"]):
@@ -447,6 +451,19 @@ class _Carry:
     def _photos(self) -> None:
         """What else the new photos have here: the heart, where they came from, and what's said in the videos."""
         places = ownfolders.Places(self.src)
+        is_private = labels.private_check(self.src)
+        # speech to text that was made here since, for the videos the copy has already
+        spoken = {r[0] for r in self.s.execute("SELECT photo_id FROM transcript_progress WHERE state='done'")}
+        for pid, sid in self.pairs.items():
+            if sid not in spoken or pid in self.fresh or self.d.execute("SELECT 1 FROM transcript_progress WHERE photo_id=? UNION SELECT 1 FROM transcript_segments"
+                                                                        " WHERE photo_id=?", (pid, pid)).fetchone():
+                continue
+            for table in ("transcript_progress", "transcript_segments"):
+                for row in self.s.execute(f"SELECT * FROM {table} WHERE photo_id=?", (sid,)):
+                    vals = {**dict(row), "photo_id": pid}
+                    self.d.execute(f"INSERT INTO {table} ({', '.join(vals)}) VALUES ({', '.join('?' * len(vals))})", list(vals.values()))
+            self.spoken.append(pid)
+            self.changed += 1
         for pid in self.fresh:
             sid = self.pairs.get(pid)
             if sid is None:
@@ -459,7 +476,7 @@ class _Carry:
                     continue
                 for row in self.s.execute(f"SELECT * FROM {table} WHERE photo_id=?", (sid,)):
                     vals = {**dict(row), "photo_id": pid}
-                    if table == "origins" and self.going is not None and not ownfolders.goes(places.label(row["orig_folder"] or ""), self.going):
+                    if table == "origins" and (is_private(row["orig_path"] or "") or self.going is not None and not ownfolders.goes(places.label(row["orig_folder"] or ""), self.going)):
                         at = self.d.execute("SELECT path, filename, folder FROM photos WHERE id=?", (pid,)).fetchone()
                         vals.update(orig_path=at["path"], orig_filename=at["filename"], orig_folder=at["folder"])  # it was in a folder that stays here
                     self.d.execute(f"INSERT INTO {table} ({', '.join(vals)}) VALUES ({', '.join('?' * len(vals))})",
@@ -526,9 +543,9 @@ class _Carry:
                 key, new = str(eid), eid in self.new_events
             elif r["target"] == "person":
                 new = key.lower() in people - self.old_people
-                if self.going is not None and key.lower() not in people:  # somebody who is only in what stays here
+                if key.lower() not in people:  # somebody who is only in what stays here
                     continue
-            elif self.going is not None and not any(key.lower() in x for x in places):
+            elif not any(key.lower() in x for x in places):
                 continue
             if not new and not self.theirs(r["updated_at"] or r["created_at"]):
                 continue

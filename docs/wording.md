@@ -34,7 +34,7 @@ Write one sentence that works for both of these people. If it only works for one
 | Status | A fact, with the number first | 12 groups to name |
 | Button | A verb and its thing. It says what happens next | Look for faces |
 | ⓘ hover | One or two sentences. Starts with the answer, never repeats the line beside it | Faces are found on this computer. Nothing is uploaded. |
-| Progress | What is happening, how far, what you may do meanwhile | Looking for faces: 1,200 of 8,000 photos. You can keep using the app. |
+| Progress | What is happening, how far, what you may do meanwhile | Finding faces: 1,200 of 8,000 photos. You can keep using the app. |
 | Finished | What you have now, then one button. A finish screen has about 40 words at most | 240 photos saved to your drive |
 | Error | What didn't work, what is safe, what to do | The drive didn't answer. Your photos are fine. Check that it's plugged in, then try again. |
 | Are you sure? | Name the thing and the number. Say if it can be undone. The button repeats the verb | Delete 3 photos for good? This can't be undone. |
@@ -54,7 +54,7 @@ Write one sentence that works for both of these people. If it only works for one
 | AI tags; tags the AI suggested | tagging run, batch |
 | pick photos or faces; tick a box | select, mark, check |
 | photos that look alike | near-duplicates |
-| what was said in your videos | transcript, transcribed |
+| what was said in your videos | transcript, transcribed (only the task is called "Video Transcription") |
 | hidden photos, locked | vault, encrypted (fine inside an ⓘ) |
 | archive: set aside, easy to put back | move to archive status |
 | delete for good | permanently remove, purge |
@@ -80,7 +80,7 @@ One or two words, and the same everywhere: the menu, the checklist, the heading 
 | Import | Phone photos, Drive photos, Names and tags |
 | Clean up | Long tasks, Screenshots, Duplicates, Blurry, Thumbnails, Dates, Archive, Deleted folder |
 | People and tags | People, Events, AI tags, AI suggestions, Speech |
-| Share and back up | Copy drive, Check copy, App on drive, Hidden photos |
+| Share and back up | Copy drive, Share people, Check copy, App on drive, Hidden photos |
 | Folders | Your folders, Sort photos, Original folders, Duplicate folders |
 | Settings and help | Progress, Help, Updates, Refresh, Product key, Switch drive, Desktop icon, Activity, Report problem, Library details, Video thumbnails, Old AI tags, File list, Open-source parts |
 
@@ -104,9 +104,18 @@ One line, the same on every screen (`phTally` in `phones.js`, `tally` in `phones
 * On the computer while photos come in, the big line has the total ("1,344 photos from iPhone so far") and the line under the bar what became of
   them ("1,323 new · 21 already on your drive"), and nothing when all of them are new. A number is said once on a page.
 
+## The Progress page
+
+Headings and labels are short titles with capitals, one to four words, because each stands beside a big number: "Photos at Start", "Photos Now", "Faces You Named", "Photos by Year", "Done", "To Do".
+
+* The line on top always adds up: Photos at Start, then "+1,036 Added" and "−1,325 Removed", then Photos Now. Never "added since" or "cleared".
+* "Removed" is deleted for good and moved to the Archive together. Its ⓘ says how many of each.
+* The start has its date under it. When it was worked out afterwards, that line says "Estimate for", with an ⓘ.
+* A step is "Done" once somebody presses "Mark done", and "Reopen" brings it back. "Done · 5 new" when more came in later.
+
 ## Small things
 
-* Sentence case everywhere: "Copy drive", not "Copy Drive". No full stop on titles, buttons and statuses.
+* Sentence case everywhere: "Copy drive", not "Copy Drive". Only the names of tasks and the headings above them have capitals (see Tasks in Activity). No full stop on titles, buttons and statuses.
 * Numbers as digits, with commas: 1,240 photos. "1 photo", never "1 photo(s)".
 * Contractions are good: "can't", "you're", "it's".
 * No em dashes, arrow chains, "etc." or "e.g." Write "for example" or "such as".
@@ -130,7 +139,11 @@ One line, the same on every screen (`phTally` in `phones.js`, `tally` in `phones
 
 ## Tasks in Activity
 
-A task's name says what the app is doing, starting with an -ing word: "Making photo thumbnails", "Looking for blurry photos". A task that starts by itself has an ⓘ (`JOB_TIPS` in `app.js`): what it is for, and that the photos stay as they are.
+A task's name is a short title, two to four words with capitals: "Finding Faces", "Finding Blurry Photos", "Identifying Incorrect Dates", "Video Transcription". No "your", no "looking for",
+and no second half that explains it: that goes in the ⓘ. The name is the same on Long tasks, in Activity and in the bar at the bottom. On a page of its own it is part of a sentence, without the capitals:
+"Finding faces: 1,200 of 8,000 photos". Long tasks sorts them under In Progress, Paused, To Do and Done. A task that asks something first, such as which drive, is on the same list with a button in place of a box.
+
+A task that starts by itself has an ⓘ (`JOB_TIPS` in `app.js`): what it is for, and that the photos stay as they are.
 
 ## What to leave out
 

@@ -180,7 +180,7 @@ class Check:
         self.root = os.path.join(target["root"], *self.folder.split("/")) if self.folder else target["root"]
         self.name = target.get("label") or target.get("letter") or "the other drive"
         self.stop = threading.Event()
-        self.ctl = jobs.Job("secondcheck", "Checking your second copy", stop=self.stop, unit="bytes", light=True)
+        self.ctl = jobs.Job("secondcheck", "Checking Second Copy", stop=self.stop, unit="bytes", light=True)
         self.phase = "list"
         self.ctl.note = "Starting"  # without a total yet, this is what puts it in the bottom bar
         self.files = self.of = self.copied = 0

@@ -436,7 +436,7 @@ class Looks:
         self.again = False
         self._first: list[int] = []
         urgent = urgent or busy
-        self.ctl = jobs.Job("documents", "Making document thumbnails", stop=self.stop, busy=lambda: urgent() if self._first else busy())
+        self.ctl = jobs.Job("documents", "Making Document Thumbnails", stop=self.stop, busy=lambda: urgent() if self._first else busy())
         self.thread = threading.Thread(target=self._run, name="document-looks", daemon=True)
 
     def start(self) -> "Looks":

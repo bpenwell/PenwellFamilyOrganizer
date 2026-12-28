@@ -142,7 +142,7 @@ class Listing:
         self.ctl.finish()
 
     def _ctl(self) -> jobs.Job:
-        return jobs.Job("phonesums", "Telling your phone what it can skip", stop=self.stop, unit="bytes", busy=self.busy)
+        return jobs.Job("phonesums", "Matching Phone Photos", stop=self.stop, unit="bytes", busy=self.busy)
 
     def look(self) -> "Listing":
         with self.lock:

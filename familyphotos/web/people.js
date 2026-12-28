@@ -485,7 +485,7 @@ function drawFacePanel(box, v, st) {
     const done = job.total ? Math.round((job.done / job.total) * 100) : 0;
     put(box, h('div', {},
       h('div', {}, job.state === 'downloading' ? job.message : job.state === 'finding'
-        ? `Looking for faces: ${job.done.toLocaleString()} of ${job.total.toLocaleString()} photos, ${plural(job.faces, 'face')} so far${job.paused ? ' · paused' : job.eta_seconds != null ? ' · ' + fmtEta(job.eta_seconds) : ''}`
+        ? `Finding faces: ${job.done.toLocaleString()} of ${job.total.toLocaleString()} photos, ${plural(job.faces, 'face')} so far${job.paused ? ' · paused' : job.eta_seconds != null ? ' · ' + fmtEta(job.eta_seconds) : ''}`
         : job.state === 'matching' ? (job.refresh_only ? 'Checking the other faces against the ones you named…' : 'Looking for the people you\'ve named…')
           : job.state === 'grouping' ? 'Putting faces that look alike together…' : 'Starting…'),
       job.state === 'finding' ? h('div', { class: 'bar', style: { margin: '6px 0' } }, h('i', { style: { width: done + '%' } })) : null,

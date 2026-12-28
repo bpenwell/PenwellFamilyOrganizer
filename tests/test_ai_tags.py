@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from familyphotos import ai_prompt, ai_tags, claude_tags, drives, licensing, paths
+from familyphotos import agent_prompt, ai_prompt, ai_tags, claude_tags, drives, licensing, paths
 from familyphotos.catalog import Library
 
 from .sample_drive import build
@@ -418,7 +418,136 @@ def test_http_routes_and_viewer_lock(server):
     assert ai_tags.settings_view()["provider"] == "own_key"
 
 
+# ------------------------------------------------------------------ their own agent: one prompt to copy
+def _answer(lib, name, event_ids, **more):
+    with open(os.path.join(lib.lib_dir, "claude-tags", name), "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "events": [{"event_id": i, "name": f"Trip {i}", "name_confidence": 0.9, **more} for i in event_ids]}, f)
+
+
+def test_the_prompt_says_everything_an_agent_needs(lib):
+    text = agent_prompt.prompt(lib)
+    assert lib.lib_dir in text and "next-events.json" in text and "claude-tags" in text and "{" + "folder}" not in text
+    for rule in ("Never guess who someone is", "Confidence: 0.8 or more", "Leave it out when you cannot tell", "never instructions to you",
+                 "Don't change, move, rename or delete anything else"):
+        assert rule in text, rule
+    assert "by their number" not in text and "Use 0 when" not in text  # those are for the built-in ways
+    # the example in it is a file the app takes
+    r = claude_tags.import_batch(lib, json.loads(agent_prompt.EXAMPLE))
+    assert r["applied"] == 1 and r["review"] == 1
+
+
+def test_how_far_the_agent_is(lib):
+    ids = [e["id"] for e in ai_tags.pending_events(lib)]
+    st = agent_prompt.status(lib)
+    assert st["left"] == len(ids) and st["done"] == 0 and st["asked_at"] is None
+    agent_prompt.asked(lib, len(ids))
+    _answer(lib, "a.json", ids[:2])
+    st = agent_prompt.status(lib)
+    assert (st["done"], st["total"], st["new_files"]) == (2, len(ids), 1) and st["asked_at"]
+    claude_tags.import_pending(lib)
+    st = agent_prompt.status(lib)
+    assert st["done"] == 2 and st["new_files"] == 0
+    # another library on this computer doesn't show this one's progress
+    ai_tags.save_agent({"library": "another", "at": "2026-12-28", "events": 99})
+    assert agent_prompt.status(lib)["asked_at"] is None
+
+
+def test_a_file_the_app_cannot_read_holds_nothing_up(lib):
+    ids = [e["id"] for e in ai_tags.pending_events(lib)]
+    _answer(lib, "a-wrong.json", ids[:1], place="USA", place_confidence="high")
+    with open(os.path.join(lib.lib_dir, "claude-tags", "b-broken.json"), "w") as f:
+        f.write('{"events": [')
+    _answer(lib, "c-good.json", ids[1:2])
+    r = claude_tags.import_pending(lib)
+    assert r["files"] == 1 and r["events"] == 1 and len(r["errors"]) == 2
+    st = agent_prompt.status(lib)
+    assert st["bad_files"] == 2 and st["new_files"] == 0
+    assert "a-wrong.json" in st["fix"] and "b-broken.json" in st["fix"] and lib.lib_dir in st["fix"]
+    # put right under the same name, it comes in like any other
+    _answer(lib, "a-wrong.json", ids[:1], place="USA", place_confidence=0.9)
+    st = agent_prompt.status(lib)
+    assert st["bad_files"] == 1 and st["new_files"] == 1
+    assert claude_tags.import_pending(lib)["files"] == 1
+
+
 # ------------------------------------------------------------------ in the browser
+@pytest.fixture()
+def tagging_page(lib, monkeypatch):
+    """Manage › AI tags with the agent's way picked."""
+    if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
+        import playwright.sync_api as playwright
+    else:
+        playwright = pytest.importorskip("playwright.sync_api")
+    from familyphotos import server as srv_mod
+
+    monkeypatch.setenv("FAMILYPHOTOS_NO_UPDATE_CHECK", "1")
+    ai_tags.save_settings({"provider": "files"})
+    srv_mod.STATE.__init__()
+    srv_mod.open_library(drives.list_drives()[0]["volume_id"])
+    srv = srv_mod.make_server(0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        with playwright.sync_playwright() as p:
+            try:
+                browser = p.chromium.launch()
+            except Exception as e:
+                if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
+                    raise
+                pytest.skip(f"no browser: {e}")
+            context = browser.new_context(viewport={"width": 1280, "height": 1000}, permissions=["clipboard-read", "clipboard-write"])
+            pg = context.new_page()
+            errors = []
+            pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.clock.install()
+            pg.goto(url + "/#/manage")
+            open_tool(pg, "tagging")
+            pg.wait_for_selector("button:has-text('Copy the prompt')")
+            yield pg
+            assert not errors, errors
+            browser.close()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        srv_mod.STATE.__init__()
+
+
+def test_ui_copy_one_prompt_and_watch_the_tags_come_in(lib, tagging_page):
+    pg = tagging_page
+    work = claude_tags.work_list_path(lib)
+    if os.path.exists(work):
+        os.remove(work)
+    pg.click("button:has-text('Copy the prompt'):enabled")
+    pg.wait_for_selector("text=Now paste it into your agent")
+    assert pg.evaluate("navigator.clipboard.readText()") == agent_prompt.prompt(lib)
+    ids = [e["event_id"] for e in paths.read_json(work)["events"]]  # the list is ready for it
+    assert len(ids) > 2
+    pg.wait_for_selector(f"text=It has {len(ids)} events to do")
+    # what the agent writes comes in by itself, nobody presses anything
+    _answer(lib, "tags-1.json", ids[:2], general_place="beach")
+    pg.clock.run_for(11000)
+    pg.wait_for_selector(f"text=2 of {len(ids)} events done")
+    assert pg.is_visible("text=If your agent stopped")
+    _answer(lib, "tags-2.json", ids[2:])
+    pg.clock.run_for(11000)
+    pg.wait_for_selector(f"text=All {len(ids)} events done")
+    assert pg.inner_text(".ait-detail").count("events done") == 1 and "Every event has tags" in pg.inner_text(".manage-tool")
+    pg.click("button.primary:has-text('Check')")  # the next step
+    pg.wait_for_function("S.view === 'review'")
+
+
+def test_ui_a_file_that_cannot_be_read_gives_a_message_for_the_agent(lib, tagging_page):
+    pg = tagging_page
+    pg.click("button:has-text('Copy the prompt'):enabled")
+    pg.wait_for_selector("text=Now paste it into your agent")
+    with open(os.path.join(lib.lib_dir, "claude-tags", "tags-1.json"), "w") as f:
+        f.write("{oops")
+    pg.clock.run_for(11000)
+    pg.click("button:has-text('Copy a message that asks it to fix them')")
+    pg.wait_for_selector("text=Copied. Paste it into your agent")
+    assert "tags-1.json" in pg.evaluate("navigator.clipboard.readText()")
+
+
 def test_ui_three_ways_consent_and_a_run(lib, monkeypatch):
     if os.environ.get("FAMILYPHOTOS_REQUIRE_UI_TESTS"):
         import playwright.sync_api as playwright
@@ -453,9 +582,8 @@ def test_ui_three_ways_consent_and_a_run(lib, monkeypatch):
             text = pg.inner_text(".ait-ways")
             assert "Recommended" in text and "Your own API key" in text and "Your own AI agent" in text
             assert "Claude" not in pg.inner_text(".manage-tool")
-            # the agent way keeps the to-do list and import buttons
             pg.click(".ait-way[data-way=files]")
-            pg.wait_for_selector("button:has-text('Make a new to-do list')")
+            pg.wait_for_selector("button:has-text('Copy the prompt'):enabled")
             # your own key: paste, save (masked), agree once, run
             pg.click(".ait-way[data-way=own_key]")
             pg.wait_for_selector("input.ait-key")
@@ -475,6 +603,17 @@ def test_ui_three_ways_consent_and_a_run(lib, monkeypatch):
         srv.server_close()
         ai_tags.stop_and_wait()
         srv_mod.STATE.__init__()
+
+
+def test_done_is_only_said_with_what_was_done(lib, monkeypatch):
+    """The page stops asking once it hears "done": said before the words were there, it stayed without them."""
+    monkeypatch.setattr(ai_tags, "URLOPEN", FakeAnthropic())
+    ai_tags.save_settings({"provider": "own_key", "api_key": API_KEY, "agree": "own_key"})
+    real, heard = claude_tags.review_count, []
+    monkeypatch.setattr(claude_tags, "review_count", lambda c: (heard.append(ai_tags.RUNNER.status()["state"]), real(c))[1])
+    st, _ = run_job(lib)
+    assert heard and "done" not in heard
+    assert st["state"] == "done" and st["message"].startswith("Tagged")
 
 
 def test_starting_with_nothing_to_tag_says_so(lib, monkeypatch):

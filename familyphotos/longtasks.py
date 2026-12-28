@@ -130,22 +130,22 @@ def _speech_left(lib: Library) -> tuple[int, float]:
 # --------------------------------------------------------------------------- the list
 # These start by themselves when the drive opens: (task, where the server keeps it, name, what it counts)
 BY_ITSELF = (
-    ("tiles", "warmer", "Making photo thumbnails", "photos"),
-    ("posters", "posters", "Making video thumbnails", "videos"),
-    ("documents", "doc_looks", "Making document thumbnails", "documents"),
-    ("looks", "looks", "Looking for photos that look alike", "photos"),
-    ("sharpness", "sharp", "Looking for blurry photos", "photos"),
-    ("screenshots", "shots", "Looking for screenshots", "photos"),
-    ("bestshot", "bestshot", "Finding the best shot of each group", "photos"),
+    ("tiles", "warmer", "Making Photo Thumbnails", "photos"),
+    ("posters", "posters", "Making Video Thumbnails", "videos"),
+    ("documents", "doc_looks", "Making Document Thumbnails", "documents"),
+    ("looks", "looks", "Finding Look-Alike Photos", "photos"),
+    ("sharpness", "sharp", "Finding Blurry Photos", "photos"),
+    ("screenshots", "shots", "Finding Screenshots", "photos"),
+    ("bestshot", "bestshot", "Picking the Best Shots", "photos"),
 )
 ASKED_FOR = {
-    "faces": "Looking for faces",
-    "pets": "Looking for pets",
-    "filedates": "Reading the dates in your files",
-    "printed": "Reading printed dates",
-    "transcribe": "Writing down what's said in videos",
-    "tones": "Checking the colors of your photos",
-    "aitags": "AI tags",
+    "faces": "Finding Faces",
+    "pets": "Finding Pets",
+    "filedates": "Identifying Incorrect Dates",
+    "printed": "Finding Printed Dates",
+    "transcribe": "Video Transcription",
+    "tones": "Checking Photo Colors",
+    "aitags": "AI Tags",
 }
 ORDER = ("scan", *(b[0] for b in BY_ITSELF), *ASKED_FOR)
 NOT_LISTED = {"ahead", "folders"}  # a part of something else, and a list somebody has open
@@ -266,28 +266,28 @@ def _scan(lib: Library, state) -> dict:
     if st:  # it knows how many once it has found them
         n = max(0, round(st["total"] - st["done"])) if st["total"] else None
         return _row("scan" if scan is state.scan else "phone_scan", st["label"], st, n, "files", None)
-    return _row("scan", "Looking for photos on the drive", None, None if scanner.unfinished(lib) else 0, "files", None)
+    return _row("scan", "Finding New Photos", None, None if scanner.unfinished(lib) else 0, "files", None)
 
 
 def _own_pages(lib: Library, going: set) -> list[dict]:
-    """What asks something first, so it starts on its own page."""
+    """What asks something first (which drive, or yes to the moves), so Start can't begin it: its button on the list opens its page."""
     from . import reorganize
 
     c, out = lib.conn(), []
 
-    def add(key, page, n, unit, time_, part=False):
-        out.append({"key": key, "page": page, "left": n, "unit": unit, "from": round(time_[0]), "to": round(time_[1]), "part": part})
+    def add(key, page, name, n, unit, time_, part=False):
+        out.append({"key": key, "page": page, "name": name, "left": n, "unit": unit, "from": round(time_[0]), "to": round(time_[1]), "part": part})
 
     if "reorganize" not in going:
         n = _count(lib, "reorganize", None, lambda: reorganize.waiting(lib)) or 0
         if n:
-            add("reorganize", "organize", n, "photos", takes("reorganize", "files", n))
+            add("reorganize", "organize", "Sorting Photos", n, "photos", takes("reorganize", "files", n))
     size = _count(lib, "bytes", None, lambda: c.execute("SELECT COALESCE(SUM(size),0) FROM photos WHERE status NOT IN ('missing','archived')").fetchone()[0])
     if size and "clone" not in going:
-        add("clone", "clone", size, "bytes", takes("clone", "bytes", 2 * size))  # written, then read back
+        add("clone", "clone", "Copying Drive", size, "bytes", takes("clone", "bytes", 2 * size))  # written, then read back
     if size and "secondcheck" not in going:  # both drives are read at the same time
         left = _count(lib, "secondcheck", None, lambda: secondcheck.bytes_left(lib))
-        add("secondcheck", "secondcheck", left or size, "bytes", takes("secondcheck", "bytes", left or size), part=bool(left))
+        add("secondcheck", "secondcheck", "Checking Second Copy", left or size, "bytes", takes("secondcheck", "bytes", left or size), part=bool(left))
     return out
 
 

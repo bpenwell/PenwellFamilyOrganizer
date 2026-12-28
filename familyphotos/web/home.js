@@ -1,5 +1,4 @@
-/* home.js: the strip under the search box on the Photos home page.
-   "On this day" (photos from today's date in earlier years) or, when there are none, the latest photos.
+/* home.js: the strip under the search box on the Photos home page: "On this day" (photos from today's date in earlier years).
    Loaded after app.js and uses its helpers ($, h, put, add, api, S, PREF, ...). Loads after the search box
    is ready and shows nothing if anything goes wrong. */
 (function () {
@@ -56,13 +55,11 @@
     }
     const seen = `handedHello.${S.lib.id}`;
     if (S.lib.handed_down && !PREF.get(seen, false)) {
-      const st = S.lib.stats || {};
       const card = h('section', { class: 'home-hello', 'aria-label': 'Welcome' },
         h('h2', {}, 'Welcome'),
         S.lib.note ? h('p', { class: 'hello-note' }, S.lib.note) : null,
-        h('p', {}, 'Your family made this copy for you. Search for a name, a place or a year, or let the app pick a photo.'),
+        h('p', {}, 'Your family made this copy for you. Look through the photos here, or search for a name, a place or a year.'),
         h('div', { class: 'row' },
-          typeof window.openLucky === 'function' && (st.photos || st.total) !== 0 ? h('button', { class: 'primary big', onclick: () => window.openLucky() }, 'Show me a photo') : null,
           h('button', { onclick: () => { PREF.set(seen, true); card.remove(); } }, 'Got it')));
       add(box, card);
     }
@@ -122,16 +119,7 @@
                 h('button', { class: 'link small', onclick: () => seeYear(g.year) }, `All of ${g.year}`)),
               row);
           })));
-        return;
       }
-      const latest = await apiRaw('/api/photos?order=desc&limit=40');
-      if (!stillHome(el)) return;
-      // only things with a picture: documents and unreadable files have no preview
-      const items = (latest.items || []).filter((p) => p.thumb).slice(0, 24);
-      if (!items.length) return;
-      put(el, h('section', { class: 'home-sec' },
-        h('h2', { class: 'home-h' }, 'Latest photos'),
-        h('div', { class: 'home-row' }, items.map((_, k) => tile(items, k)))));
     } catch (e) {
       /* the home page works fine without the strip */
     }

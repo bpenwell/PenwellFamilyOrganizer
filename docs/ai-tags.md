@@ -12,7 +12,7 @@ drive, together with the model and a pasted API key.
 | --- | --- | --- | --- |
 | **Hand-Down Drive cloud** (recommended) | the Hand-Down Drive website, on the family's behalf | included with a product key | `cloud` |
 | **Your own API key** | this computer, straight to Anthropic's Messages API | the family's Anthropic account | `own_key` |
-| **Your own AI agent** (scheduled runs) | any agent that follows [claude-tags-format.md](claude-tags-format.md) | whoever runs it | `files` |
+| **Your own AI agent** | an agent on this computer, such as Claude Code or Codex, given the prompt the page copies | the family's plan with that company | `files` |
 
 All three produce the same thing: a tag file in `_PhotoLibrary/claude-tags/` in the
 [tag file format](claude-tags-format.md), imported by `claude_tags.import_batch`. The folder names and the
@@ -55,8 +55,19 @@ only a count of requests per product key per month (`AIUSE#<key id>` / `<YYYY-MM
 
 ## Your own AI agent (`files`)
 
-Unchanged: the app writes `claude-work/next-events.json` (Make a new to-do list), the agent writes tag files, the
-app brings them in at start, when a drive opens, after a scan and every 5 minutes (or Bring in new tags now).
+The page is three steps: **Copy the prompt**, paste it into the agent, watch the tags come in.
+
+* The prompt (`familyphotos/agent_prompt.py`) says everything: this library's folder, the to-do list, what an answer
+  file looks like, the rules (the same text as `ai_prompt.SYSTEM`), and to change nothing else on the drive. Nobody has
+  to show the agent these docs. Pasted again, it goes on with the events no tag file answers yet.
+* Copying it also writes a fresh `claude-work/next-events.json`, and remembers in this computer's settings when and for
+  how many events (`ai_tags.agent`), so the page can say "5 of 9 events done".
+* While the page is open it looks every 10 seconds and brings new tag files in by itself. The app also does that at start,
+  when a drive opens, after a scan and every 5 minutes.
+* A file the app can't read never holds up the others (`claude_tags.unreadable`). The page offers a message to copy that
+  tells the agent which files and why. Corrected under the same name, they come in.
+* An agent on a schedule that follows [claude-tags-format.md](claude-tags-format.md) works as before.
+
 The old `/api/claude/worklist`, `/api/claude/import` and `/api/claude/cleanup` keep working; `/api/ai/worklist`,
 `/api/ai/import` and `/api/ai/cleanup` are the same.
 
@@ -67,6 +78,8 @@ The old `/api/claude/worklist`, `/api/claude/import` and `/api/claude/cleanup` k
 | `GET /api/ai/settings` | way, model, `has_key` and `key_hint` (never the key), consent per way, the job |
 | `POST /api/ai/settings` | `{provider}`, `{model}`, `{api_key}`, `{remove_key: true}`, `{agree: "cloud" \| "own_key"}` |
 | `GET /api/ai/preview` | how many events and photos are waiting, what is and isn't sent |
+| `GET /api/ai/agent` | the prompt, how many events the agent has done and has left, new and unreadable files |
+| `POST /api/ai/worklist` | write the to-do list for the agent (Copy the prompt) |
 | `POST /api/ai/run` | start the job (409 with the reason when the key or the agreement is missing) |
 | `/api/jobs/aitags/pause` \| `resume` \| `stop` | through the jobs system |
 

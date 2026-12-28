@@ -1,4 +1,4 @@
-"""Photos while the scan works, what comes after the last AI suggestion, and the ⓘ notes on the Surprise me page."""
+"""Photos while the scan works, what comes after the last AI suggestion, and the ⓘ notes on the Slideshow."""
 import json
 import os
 

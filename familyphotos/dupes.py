@@ -166,7 +166,7 @@ class LookHasher:
         self.stop = threading.Event()
         self.total = self.done = 0
         self.state = "starting"
-        self.ctl = jobs.Job("looks", "Looking for photos that look alike", stop=self.stop, busy=busy)
+        self.ctl = jobs.Job("looks", "Finding Look-Alike Photos", stop=self.stop, busy=busy)
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> "LookHasher":
@@ -1236,8 +1236,8 @@ def delete_files(lib: Library, ids: list[int], keep_id: int | None = None, job: 
     return {"moved": len(moved), "deleted": len(moved), "freed": freed, "errors": errors}
 
 
-ACTIONS = {"delete": ("Deleting photos", "Deleted"), "archive": ("Archiving photos", "Archived"),
-           "restore": ("Putting photos back", "Put back")}
+ACTIONS = {"delete": ("Deleting Photos", "Deleted"), "archive": ("Archiving Photos", "Archived"),
+           "restore": ("Putting Photos Back", "Put back")}
 
 
 class _Batch:

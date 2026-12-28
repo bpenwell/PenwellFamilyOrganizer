@@ -48,3 +48,8 @@
 .share-made .row { margin-top: 8px; }
 .share-to, .share-code-in { font: inherit; min-width: 0; }
 .share-to { flex: 1 1 200px; }
+.share-via .as-button.other { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.modal .share-field { display: grid; gap: 6px; margin: 0; }
+.modal .share-line { display: flex; margin: 0; }
+.modal .share-who label { margin: 0; }
+.share-who label[hidden], .share-why:empty { display: none; }
