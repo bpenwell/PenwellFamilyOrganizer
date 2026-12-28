@@ -9,7 +9,6 @@ from .test_app import scan
 from .test_faces import FakeEngine, run_faces
 from .test_merge_faces import name, tagged
 from .test_ui_manage import env, page  # noqa: F401
-from .manage_boxes import open_tool
 
 
 def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypatch):  # noqa: F811
@@ -23,16 +22,19 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
     run_faces(lib, FakeEngine())
     name(lib, "old print.png", 0, "Grandma Jo")
 
-    open_tool(page, "people")
-    page.click(".share-people-btn")
+    # it's also where somebody looks who wants to share something
+    page.evaluate("openTool('box-share')")
+    page.click(".box-row[data-tool=sharepeople]")
     page.wait_for_selector(".share-who label")
     assert page.is_disabled(".share-make")  # not before they say the people are fine with it
+    assert page.inner_text(".share-why") == "Tick the box above to go on."
+    assert page.input_value(".share-from") == ""  # never the library's name in the box for theirs
     page.click(".share-people .link:has-text('Pick nobody')")
     page.check(".share-who input[value='Grandma Jo']")
     page.fill(".share-from", "Theo")
     page.check(".share-agreed")
     page.screenshot(path=shots + "/s1-share.png")
-    assert page.inner_text(".share-make") == "Share 1 person"
+    assert page.inner_text(".share-make") == "Share 1 person" and not page.is_visible(".share-why")
     page.click(".share-make")
     page.wait_for_selector(".share-code")
     code = page.inner_text(".share-code")
@@ -98,7 +100,8 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
     page.click(".share-go")
     page.wait_for_selector(".merge-go", timeout=20000)
     page.screenshot(path=shots + "/s4-who.png", full_page=True)
-    assert "you both have" in page.inner_text(".merge-both")
+    assert "you both have" in page.inner_text(".merge-both") and not page.is_visible(".merge-key")
+    assert "Add the names Mia gave" in page.inner_text(".merge-intro") and page.inner_text(".merge-go") == "Add the names"  # only names are in a file
     for b in page.query_selector_all(".merge-ask:visible button[data-as=new]"):
         b.click()
     page.click(".merge-go")
@@ -111,4 +114,44 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
     page.click(".modal button.primary")
     page.wait_for_selector("text=Your library is as it was before", timeout=30000)
     assert not tagged(lib, "Sam") and tagged(lib, "Grandma Jo") == ["old print.png"]
+    assert not page.errors
+
+
+def test_a_file_that_fits_nothing_here_says_what_to_do(page, env, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("FAMILYPHOTOS_DOWNLOADS", str(tmp_path / "Downloads"))
+    os.makedirs(tmp_path / "Downloads")
+    code = "ABCD-EFGH-JKLM"
+    nobody_here = {"v": 1, "id": "other", "from": "Mia", "people": [{"name": "Nora", "pictures": []}], "photos": [["f" * 32, None, [[0]]]]}
+    (tmp_path / "Downloads" / "Shared people.hdpeople").write_bytes(sharefile.seal(nobody_here, code))
+    page.evaluate("openShared()")
+    page.fill(".share-code-in", code)
+    page.click(".share-go")
+    page.wait_for_selector(".warn:has-text('Ask Mia for a file with face pictures')", timeout=20000)
+    assert not page.query_selector(".merge-go") and page.is_visible("text=Open another file")
+    assert not page.errors
+
+
+def test_nobody_named_yet_leads_to_naming(page):  # noqa: F811
+    page.evaluate("openTool('box-share')")
+    page.click(".box-row[data-tool=sharepeople]")
+    page.click(".share-name-first")
+    page.wait_for_function("S.view === 'people' && !document.querySelector('.modal')")
+    assert not page.errors
+
+
+def test_without_a_key_it_is_said_before_the_questions(page, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    monkeypatch.setenv("FAMILYPHOTOS_DOWNLOADS", str(tmp_path / "Downloads"))
+    lib = Library(srv_mod.STATE.lib.drive_root, srv_mod.STATE.lib.lib_dir)
+    run_faces(lib, FakeEngine())
+    name(lib, "old print.png", 0, "Nora")
+    made = sharefile.make(lib, ["Nora"], False, "Mia")
+    page.route("**/api/licence", lambda r: r.fulfill(json={"unlocked": False, "level": "viewer", "why": ""}))
+    page.evaluate("openShared()")
+    page.fill(".share-code-in", made["code"])
+    page.click(".share-go")
+    page.wait_for_selector(".merge-key:has-text('Adding the names needs a product key')", timeout=20000)
+    page.click(".merge-key button")
+    page.wait_for_function("S.tool === 'licence'")
     assert not page.errors
