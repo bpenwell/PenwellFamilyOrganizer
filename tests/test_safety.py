@@ -79,7 +79,8 @@ def test_an_archive_waits_while_photos_are_being_hidden(base):  # noqa: F811
         assert st == 409
         busy.on = False
         srv_mod.STATE.deleting.thread.join(30)
-        assert srv_mod.STATE.deleting.result["archived"] == 1
+        gone = srv_mod.STATE.deleting
+        assert gone.result["archived"] == 1, (gone.running, gone.result)  # still at it, or why the file stayed
     finally:
         srv_mod.STATE.vault_job = None
 
