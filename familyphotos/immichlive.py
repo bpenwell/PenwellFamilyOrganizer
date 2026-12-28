@@ -138,8 +138,8 @@ class Line:
                     if kind == 9:
                         self.conn.sendall(frame(data[:125], 10))
                     elif kind == 1 and data[:2] == b"40":
-                        self._say("40" + json.dumps({"sid": uuid.uuid4().hex}))
                         self.ready = True
+                        self._say("40" + json.dumps({"sid": uuid.uuid4().hex}))
                     elif kind == 1 and (data[:2] == b"41" or data[:1] == b"1"):
                         return
         except (OSError, _Over):

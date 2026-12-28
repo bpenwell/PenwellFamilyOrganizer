@@ -118,7 +118,7 @@ def test_immich_that_is_open_but_stopped_is_told_from_one_that_was_closed(phone,
     phone.send(files[0])
     assert im.why("iPhone") == ""
     _until(lambda: im.why("iPhone") == "idle")
-    assert im.status()["phones"][0]["why"] == "idle" and im.status()["phones"][0]["state"] == "here"
+    _until(lambda: [(x["why"], x["state"]) for x in im.status()["phones"]] == [("idle", "here")])
     phone.send(files[1])
     assert im.why("iPhone") == ""  # it goes on
     _until(lambda: im.why("iPhone") == "idle")
