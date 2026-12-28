@@ -61,6 +61,12 @@ Immich can send without the import page, and the 10 and 30 minute stops don't ap
 * Finish keeps it on (it listens again 20 seconds later). Cancel, and Stop in Activity, turn it off.
 * Another network: it moves to this computer's new address by itself, and the phone has to sign in there once.
 * It needs a key, as every import. Turning it off never does.
+* **What the switch can't do.** It keeps this computer's side listening; when a phone sends in the background is up to the phone. Immich's guide
+  ([mobile backup](https://docs.immich.app/features/mobile-backup), [FAQ](https://docs.immich.app/FAQ), read December 2026): on an iPhone, Background App Refresh has to be on,
+  Low Power Mode stops it, and iOS picks the moment, more often for an app that is opened often. On Android some phones stop it to save battery. The turns are short, so the first
+  thousands of photos need Immich open. "What your phone needs" under the tick says this, open right after ticking (`phAlwaysNeeds`).
+* The computer has to be awake. For 10 minutes after a photo came in it doesn't fall asleep by itself (`WifiReceiver.AWAKE`, every kind of phone import). While it only waits it may
+  sleep, and then no phone reaches it.
 * Starting with the computer isn't built (see the GitHub issues).
 
 ## Which date a photo gets

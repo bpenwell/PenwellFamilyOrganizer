@@ -29,9 +29,11 @@ def test_turn_it_on_leave_the_page_and_turn_it_off(page, tmp_path, monkeypatch):
     _open(page)
     page.wait_for_selector(".ph-always")
     assert not page.is_checked(".ph-always-tick") and page.is_visible(".ph-card .ph-always")
+    assert not page.is_visible(".ph-always-needs")
     page.check(".ph-always-tick")
     page.wait_for_selector(".ph-always.on")
     page.wait_for_selector(".ph-type-box", state="visible")  # what to type into Immich
+    assert "Background App Refresh" in page.inner_text(".ph-always-needs")  # open right after the tick: the rest is up to the phone
     rx = srv_mod.STATE.wifi
     assert rx.always and always.on(srv_mod.STATE.lib)
     page.wait_for_timeout(1500)
@@ -53,7 +55,7 @@ def test_turn_it_on_leave_the_page_and_turn_it_off(page, tmp_path, monkeypatch):
 
     from .manage_boxes import open_import
     open_import(page)
-    page.wait_for_selector(".ph-always")
+    page.wait_for_selector(".ph-always-needs:not([open])")
     page.uncheck(".ph-always-tick")
     page.wait_for_selector(".ph-always:not(.on)")
     assert not rx.always and not always.on(srv_mod.STATE.lib)

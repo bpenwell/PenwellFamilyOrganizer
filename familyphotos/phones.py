@@ -1460,6 +1460,7 @@ class WifiReceiver:
     STALLED = 3          # a file sent again takes over from a connection that has been silent this long
     MANY = 200           # batches remembered: LocalSend's are one each, and 30,000 photos take over 30 of them
     NO_ANSWER = 45       # a file being checked that got nowhere for this long: the drive doesn't answer
+    AWAKE = 10 * 60      # this long after a phone last sent something the computer doesn't go to sleep by itself (iCloud's gaps are 5 minutes)
     PHONE_STALE = 25     # a phone that was sending and hasn't said anything for this long has probably gone to sleep
 
     def __init__(self, lib: Library, dest_rel: str, port: int = 0, ip: str | None = None):
@@ -1660,17 +1661,28 @@ class WifiReceiver:
         self.errors = [e for e in self.errors if e.get("key") != key]
 
     def _watch(self) -> None:
-        said = ""
+        said, awake = "", None  # (`awake` in this thread: Windows remembers it per thread)
         while not self.stop_event.wait(2.0):
+            if awake is None and self._sending_lately():
+                awake = jobs.awake().__enter__()
+            elif awake is not None and not self._sending_lately():
+                awake.__exit__()
+                awake = None
             try:
                 self._look()
             except Exception as e:  # noqa: BLE001 - one bad look must not end them all: photos would still come in and never be added
                 if str(e) != said:
                     diag.record("Import over Wi-Fi", e)
                 said = str(e)
+        if awake is not None:
+            awake.__exit__()
         # the family pressed Stop in Activity
         if not self.stopped_reason:
             self.stop("stopped")
+
+    def _sending_lately(self) -> bool:
+        """Then the computer has to stay awake. While it only waits for a phone (`always`) it may sleep."""
+        return bool(self.active) or time.time() - self.last_upload < self.AWAKE
 
     def _look(self) -> None:
         t = time.time()

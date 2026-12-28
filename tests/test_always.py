@@ -155,3 +155,24 @@ def test_a_phone_that_left_in_the_middle_is_not_in_the_bottom_bar_all_day(lib):
         p["at"] -= rx.OLD_NEWS + 1
     rx._sync_job()
     assert not rx.ctl.note and rx.ctl.label == "Ready for photos from your phone"
+
+
+def test_the_computer_stays_awake_while_photos_come_in_but_not_while_it_waits(lib, tmp_path, monkeypatch):
+    from familyphotos import jobs
+
+    said = []
+    monkeypatch.setattr(jobs.awake, "__enter__", lambda self: said.append("awake") or self)
+    monkeypatch.setattr(jobs.awake, "__exit__", lambda self, *exc: said.append("may sleep"))
+    rx = _on(lib)
+    phone = Phone(rx)
+    assert phone.sign_in()[0] == 201
+    time.sleep(2.5)  # it looks every two seconds
+    assert not said
+    assert phone.send(_photos(tmp_path, 1)[0])[0] == 201
+    _until(lambda: said == ["awake"], 10)
+    rx.last_upload -= rx.AWAKE + 1
+    _until(lambda: said == ["awake", "may sleep"], 10)
+    rx.last_upload = time.time()
+    _until(lambda: said[2:] == ["awake"], 10)
+    rx.stop("closed", wait=False)
+    _until(lambda: said[3:] == ["may sleep"], 10)
