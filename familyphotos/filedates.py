@@ -64,7 +64,7 @@ class Check:
     def __init__(self, lib: Library, busy=lambda: False):
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.stop = threading.Event()
-        self.ctl = jobs.Job("filedates", "Reading the dates in your files", stop=self.stop, unit="photos", busy=busy)
+        self.ctl = jobs.Job("filedates", "Identifying Incorrect Dates", stop=self.stop, unit="photos", busy=busy)
         self.found = 0
         self.unread = 0
         self.error_id = None

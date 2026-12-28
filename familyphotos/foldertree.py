@@ -203,7 +203,7 @@ class Tree:
 
     def _run(self) -> None:
         # not in the list of tasks: it's over when the page closes. The processor limit counts, and opening a photo comes first
-        job = jobs.Job("folders", "Reading the folders")
+        job = jobs.Job("folders", "Reading Folders")
         try:
             while True:
                 with self.cond:

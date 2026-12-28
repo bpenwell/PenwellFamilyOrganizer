@@ -73,7 +73,7 @@ def test_a_delete_and_a_hide_take_turns(held, env):  # noqa: F811
     st, r = _post(base, "/api/delete", {"action": "archive", "sets": [{"ids": [ids[gone]], "keep_id": None}], "confirm": True})
     assert st == 200, r
     _until(lambda: jobs.get("delete").status()["state"] == "waiting")
-    assert jobs.get("delete").status()["waiting_for"] == "Hiding photos"
+    assert jobs.get("delete").status()["waiting_for"] == "Hiding Photos"
     assert os.path.exists(os.path.join(env, *gone.split("/"))) and not {ids[hidden], ids[gone]} & set(_ids(base).values())
     _hide(base, [ids[last]])  # added to the hide that is at work: neither waits for the other for ever
     go.set()

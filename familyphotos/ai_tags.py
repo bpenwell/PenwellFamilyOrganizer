@@ -332,7 +332,7 @@ class AITagger:
         self.lib = Library(lib.drive_root, lib.lib_dir)
         self.way, self.key, self.model = way, key, model_id
         self.stop = threading.Event()
-        self.ctl = jobs.Job("aitags", "AI tags", stop=self.stop, busy=busy, unit="events")
+        self.ctl = jobs.Job("aitags", "AI Tags", stop=self.stop, busy=busy, unit="events")
         self.thread = threading.Thread(target=self._run, name="ai-tags", daemon=True)
         self.state = "starting"
         self.done = self.total = self.skipped = 0

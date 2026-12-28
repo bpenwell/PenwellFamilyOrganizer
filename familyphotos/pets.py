@@ -442,7 +442,7 @@ def _remember(db_path: str, value: str) -> None:
 
 class _Ctl(jobs.Job):
     def __init__(self, db_path: str, stop, busy):
-        super().__init__("pets", "Looking for pets", stop=stop, unit="photos", busy=busy)
+        super().__init__("pets", "Finding Pets", stop=stop, unit="photos", busy=busy)
         self.db_path = db_path
 
     def pause(self) -> None:
