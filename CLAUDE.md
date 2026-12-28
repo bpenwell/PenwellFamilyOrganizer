@@ -114,7 +114,13 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     website, which only passes on "Mia shared 12 people with you" inside a family plan (`tell`, `waiting`; `POST /api/shares`, never names, code or file). Names set by hand, up to 8 face pictures each and photo fingerprints, never face codes, file names or dates. Opening checks every value and makes a small library of it (`Shared`, a
     `merge.Source`), so Names and tags brings it in with the same questions and undo. The receiver's app measures the pictures (`person_refs`), only after a yes to faces, and
     uses them only for people with fewer than `faces.OWN_ENOUGH` faces named there; where it knows somebody well, another name goes to "Compare them" (`careful`)
-  * `labels.py` Manage › Family folders (`web/labels.js`): what each folder is, at any depth. Family = in the library
+  * `ownfolders.py` Manage › Folders › Your folders (`web/folders.js`, the tool key is `labels`; it was Family folders): the drive's folders like in File Explorer, what each
+    one is for (labels: Family, Property, Work or one's own; a folder can have several, and the ones inside follow it), and photos moved into a folder by hand ("Move to folder…" in Photos,
+    an open photo, look-alikes, Similar and a sort's preview). A photo has the label of the folder it's in: ask `Places` (`goes`, `own`), never the path. Copy drive, its update and Check copy take
+    only the ticked labels, and nothing on the copy may name what stayed (`clone._forget_labels`; `tests/test_clone_labels.py` looks for leaks): a new table that names a photo, person or place goes there too.
+    Sorting leaves folders of one's own and photos put somewhere by hand alone. The page never waits for a count or a label (the family asked for this).
+    A move by hand is a `Reorganizer` run (`server._move_by_hand`); `to_place` holds photos until their files have followed, and `_finish_moves` ends one that was cut off
+  * `labels.py` which folders are in the library at all (private, left out, added; `web/labels.js` goes through them), at any depth. Family = in the library
     (`scanner.picked_folders`); work, private and unlabelled folders aren't in the catalog at all, so no reader has to leave them out. Private is
     never offered for a scan or copy (`private_check`, `left_out`); every scan's `skip` comes from `left_out`. `leave` takes photos out with
     their tiles and work-list lines; `clone._forget_left` keeps every word about them out of a copy.
@@ -122,7 +128,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `goThrough` (labels.js) asks folder by folder (`to_check`, `peek` read the drive, `hold_back` first takes the unanswered ones out); the yeses are scanned together at the end
   * `foldertree.py` the folder list of Refresh and Import › From drive (`folderTree` in app.js), read ahead by a thread while the list is open
     (folders on screen first, `/api/folders/ahead`); a folder's count is everything in it, however deep. In Refresh a folder with photos in the
-    library is ticked and locked: nothing leaves the library there, only in Family folders (the family asked for this)
+    library is ticked and locked: nothing leaves the library there, only in Your folders (the family asked for this)
   * `oldfolders.py` Manage › Original folders (`web/original.js`): every folder as it was first seen, from `lineage.origins`, with the kept photo
     standing in for a deleted copy and `also in` folders of other drives; read-only, cached per catalog change
   * `folderlist.py` the first folders as web pages on the drive (`_PhotoLibrary/Original folders/`), for a computer without the app: made when asked, again after each sort (`refresh`),
@@ -169,7 +175,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `rescue.py` a damaged or lost catalog: `mend` ("Repair my library") reads every row that is left into a new one with the same ids, `adopt` does it when a library
     opens that was started over (files set aside, pieces in FOUND.000, spare copies older than the library; only while nobody changed anything in the new one), so the
     scan reads only what is missing. `mend_marker` makes library.json again. During a long scan `snapshots.Keeper` saves a copy about every hour (`halfway`)
-  * `reorganize.py` Manage › Folders (was Organize folders, then Sort into folders): layouts (year/month, year/event, year + old folder name, year, person,
+  * `reorganize.py` Manage › Folders › Sort photos (was Organize folders, then Sort into folders, then Folders): layouts (one's own order of `LEVELS`, or year/month, year/event, year + old folder name, year, person,
     place), `plan` writes `plans/reorganize-<run>.json` (preview, nothing moves), `Reorganizer` job applies it
     (undo line in `plans/undo-reorganize-<run>.jsonl` before each move, `lineage.record`, sidecars along, never
     over another file) or undoes it; `meta.reorganize` keeps the options so new photos are counted on the Manage card; folders never touched, at any depth: `never_moves` (nothing out, nothing in; saved on the tick by `set_never`); options `months` (name/number/legacy), `decades`, `undated`, `videos` (together merges split photo/video folders)
@@ -287,7 +293,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage tools `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
     `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
-    `suggest.js` search suggestions, `organize.js` Folders page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` Surprise me (full-screen random photo, themes, slideshow) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
+    `suggest.js` search suggestions, `organize.js` Sort photos page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` Surprise me (full-screen random photo, themes, slideshow) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
 * `.github/workflows/build.yml` tests, builds and releases for Windows and Linux; `mac.yml` does the same for Macs beside it and adds the .dmg files to the release
   when they pass, because GitHub's Macs can keep a job waiting. `tools/build_app.py` makes the Mac and Linux downloads; `tests/smoke_app.py` and
   `tests/smoke_update.py` open and update the finished download. Something new that depends on the system gets a check there.

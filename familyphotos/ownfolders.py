@@ -129,7 +129,10 @@ def names(lib: Library) -> list[str]:
     except (ValueError, TypeError):
         made = []
     used = [x for r in Places(lib).rows.values() if r["label"] for x in parts(r["label"])]
-    return list({x.lower(): x for x in reversed([FAMILY, *READY, *made, *sorted(used)])}.values())[::-1]
+    out: dict[str, str] = {}
+    for x in (FAMILY, *READY, *made, *sorted(used)):
+        out.setdefault(x.lower(), x)
+    return list(out.values())
 
 
 def used(lib: Library) -> list[str]:

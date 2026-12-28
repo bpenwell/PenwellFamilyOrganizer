@@ -36,7 +36,7 @@ If key sharing turns out to matter, the optional activation call below can be ad
 | Updates, activity, pause and stop jobs | ✓ | ✓ |
 | Tag, name everyone, people details, fix dates, AI tagging | | ✓ |
 | Duplicates, blurry, archive, delete, crop, sharpen | | ✓ |
-| Import, Folders, hide photos, speech to text | | ✓ |
+| Import, sorting and moving photos into folders, hide photos, speech to text | | ✓ |
 
 The app enforces this on the server: every `POST` not in `licensing.FREE_POSTS` (or under `/api/jobs/`)
 answers **402** `{"error", "licence_needed": true}` when the computer isn't unlocked, and the page opens the
