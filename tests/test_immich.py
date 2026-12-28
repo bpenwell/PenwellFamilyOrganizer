@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from familyphotos import immich, importclock, phones
+from familyphotos import immich, importclock, jobs, phones
 
 from .sample_drive import _img
 from .test_app import env  # noqa: F401
@@ -413,12 +413,12 @@ def test_an_import_that_starts_while_the_last_one_closes_gets_its_address_back(w
     assert p.sign_in()[0] == 201 and p.im.port == home
     keeps = http.client.HTTPConnection(rx.ip, home, timeout=5)  # the app keeps its connection for the next question
     assert p.ask("GET", "/api/users/me", conn=keeps)[0] == 200
+    jobs.forget("phone_wifi")  # a new import ends the last one at once, and on a busy machine it had let go of the port before the new one asked (#361)
     new = phones.WifiReceiver(lib, "From phones", port=0).start()  # the last one still has the port
     try:
         new.use_immich()
         meanwhile = new.immich.port
-        # (seen once on Windows, #361: say whether the first one had let go of the port by itself)
-        assert meanwhile != home, (rx.on, rx.stopped_reason, rx.immich.closed.is_set(), rx.immich.home, rx.immich.port, rx.immich.ports(), new.immich.ports())
+        assert meanwhile != home and rx.on
         rx.stop("finished")
         _until(lambda: new.immich.port == home)
         with pytest.raises((OSError, http.client.HTTPException)):  # not answered by the one that is over
