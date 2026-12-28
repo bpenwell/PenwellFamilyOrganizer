@@ -164,6 +164,11 @@ def _guess(root: str, sample: list[tuple[str, int]]) -> str | None:
 
 
 # ------------------------------------------------------------------ the check
+_TWIN = "EXISTS (SELECT 1 FROM there t WHERE t.low=here.low AND t.size=here.size)"
+_TO_READ = ("SELECT COALESCE(SUM(size),0) FROM here WHERE state IS NULL",
+            f"SELECT COALESCE(SUM(size),0) FROM there WHERE digest IS NULL AND size IN (SELECT size FROM here WHERE state IS NULL AND NOT {_TWIN})")
+
+
 class Check:
     """how: "new" reads everything, "again" only what changed or wasn't right the last time (a stopped check goes on this way too),
     "fill" first copies over what was missing."""
@@ -404,12 +409,9 @@ class Check:
         self.saved = time.monotonic()
         self.done = 0
         self.files = 0
-        twin = "EXISTS (SELECT 1 FROM there t WHERE t.low=here.low AND t.size=here.size)"
+        twin = _TWIN
         self.of = c.execute("SELECT COUNT(*) FROM here WHERE state IS NULL").fetchone()[0]
-        rest = f"(SELECT size FROM here WHERE state IS NULL AND NOT {twin})"
-        self.ctl.progress(0, sum(c.execute(q).fetchone()[0] for q in (
-            "SELECT COALESCE(SUM(size),0) FROM here WHERE state IS NULL",
-            f"SELECT COALESCE(SUM(size),0) FROM there WHERE digest IS NULL AND size IN {rest}")), "")
+        self.ctl.progress(0, sum(c.execute(q).fetchone()[0] for q in _TO_READ), "")
         self.ctl.note = ""
         # first at the same place on both drives, reading both at once
         again = 0  # differed at the same place: maybe it's somewhere else on the copy
@@ -628,6 +630,18 @@ def last(lib: Library) -> dict | None:
         if not about or about["library"] != (lib.info or {}).get("id") or about["drive"] != copycheck._drive(lib):
             return None
         return {**about, "started": _meta(c, "started"), "result": _meta(c, "result")}
+    finally:
+        c.close()
+
+
+def bytes_left(lib: Library) -> int:
+    """How much a check that was stopped on the way still has to read, on both drives. 0: none was."""
+    was = last(lib)
+    if not was or was["result"]:
+        return 0
+    c = _open(lib)
+    try:
+        return sum(c.execute(q).fetchone()[0] for q in _TO_READ)
     finally:
         c.close()
 
