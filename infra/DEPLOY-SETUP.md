@@ -117,7 +117,7 @@ lists what's still missing before taking real orders, and checks the live site a
   "Licence keys and sign-in links for buyers of Hand-Down Drive, a desktop photo app; only people who bought
   or asked for a sign-in link are emailed; about 100 a month." Approval takes about a day.
 * **Budget alarm**: add the repository variable `ALERT_EMAIL` (your email; kept out of the public repo) and
-  the next deploy emails you at 80% of $1 a month.
+  the next deploy emails you at 80% of $10 a month.
 * **Test, then go live**: `deploy.py stripe` opens (and closes, unpaid) a payment page for every plan and drive with the
   website's own key, so a missing permission shows there. The live site never sells while Stripe is in test mode. Then follow
   [LAUNCH-DAY.md](../website/LAUNCH-DAY.md).

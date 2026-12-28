@@ -32,8 +32,9 @@ is in **[DEPLOY-SETUP.md](DEPLOY-SETUP.md)**.
 
 Secrets live in SSM Parameter Store (SecureString, free) under `/handdowndrive/`: `licence-signing-key`,
 `session-key`, `stripe-secret-key` and `stripe-webhook-secret`. The stack writes `/handdowndrive/site-url`. Cloud tagging
-(`POST /api/tag`, docs/ai-tags.md) is why the function may run 70 s and CloudFront waits 60 s for it; its model,
-effort and monthly requests per key come from the cdk.json context `aiModel`, `aiEffort`, `aiMonthlyRequests`.
+(`POST /api/tag`, docs/ai-tags.md) needs no key: the function asks Amazon Bedrock with its own AWS role. It is why the function may
+run 70 s and CloudFront waits 60 s for it. Its model, effort and spending caps come from the cdk.json context `aiModel`, `aiEffort`,
+`aiDailyUsd` and `aiMonthlyUsd`.
 
 The steps around the deploy are one command each in [`deploy.py`](deploy.py) (CloudShell or your computer):
 `secrets` makes or asks for those four, `stripe` makes the Stripe products and webhook and stores its secret
@@ -63,7 +64,7 @@ Settings in `cdk.json` › `context` (or `-c key=value`), none secret:
   `stripeAutomaticTax`: `true` once a tax registration is added in Stripe Tax.
 * `posthogKey` + `posthogHost`: analytics (empty `posthogKey` turns them off). See `website/README.md`.
 * `alertEmail` (better: the `ALERT_EMAIL` repository variable, this repo is public): an AWS Budget that emails at 80% of
-  `monthlyBudgetUsd` ($1; it watches the whole AWS account), an SNS topic with two alarms (trouble in the API's log, 5xx answers) and SES bounces and complaints
+  `monthlyBudgetUsd` ($10; it watches the whole AWS account), an SNS topic with two alarms (trouble in the API's log, 5xx answers) and SES bounces and complaints
   to the same address. AWS emails a link to confirm once; nothing arrives before that. The `cdk diff` on pull requests runs without the
   address, so it lists these as removed: they aren't, the deploy has it.
 
@@ -99,7 +100,20 @@ Stripe charges per sale, not per month: 2.9% + $0.30 for US cards (about $1.43 o
 plus 0.5% with Stripe Tax on and 1.5% more for cards from outside the US.
 Traffic spikes only cost more past the free allowances; the Budget alarm is the backstop.
 
-Cloud tagging is the one piece that costs per use, and it is billed by Anthropic, not AWS: each request is one
-event (up to 12 small previews) sent to the model in `aiModel`. Set a monthly spend limit on the Anthropic key,
-and keep `aiMonthlyRequests` (per product key) in line with it. Lambda time while it waits stays inside the free
-allowance at low volume.
+Cloud tagging is the one piece that costs per use. It is on the AWS bill, under Bedrock: about $0.17 for 1,000 photos (an estimate).
+
+## AI tags
+
+The deploy sets it up by itself (`handdowndrive_infra/ai_setup/`): it makes a Bedrock project named `hand-down-drive-cloud` that
+keeps nothing (`dataRetention` mode `none`), and says hello to the model. When that doesn't work, the site deploys anyway and
+AI tags stay closed. `https://handdowndrive.com/api/tag/check` says whether the AI answers, and why not. To run the setup
+again, raise `SETUP` in `site_stack.py`.
+
+What keeps the cost down, from the inside out:
+
+* each plan has a number of photos (`ai_photos` in `website/backend/tiers.json`: 20,000 Personal, 40,000 Family) and an amount of money behind it ($5 for 20,000);
+* one key can ask 12 times a minute;
+* the whole service stops at `aiDailyUsd` ($5) a day and `aiMonthlyUsd` ($25) a month, and an alarm email says so. The app tells people to try again later.
+
+From CloudShell: `python3 infra/deploy.py ai` shows what was used, `ai off` closes it at once without a deploy, `ai on` opens it again,
+and `ai add <email> <photos>` gives one customer more photos.

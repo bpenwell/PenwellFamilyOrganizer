@@ -21,7 +21,6 @@ from .test_app import scan
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "website" / "backend"))
-from kinshelf_web import ai_prompt as site_prompt  # noqa: E402
 from kinshelf_web import licence as site_licence  # noqa: E402
 from kinshelf_web.app import App, Request  # noqa: E402
 from kinshelf_web.config import Settings  # noqa: E402
@@ -307,67 +306,7 @@ def test_cloud_job_through_the_website(lib, monkeypatch):
     assert st["state"] == "done" and st["events_done"] == waiting and st["applied"] > 0, st
     assert seen and seen[0].get_header("Authorization") == "Bearer " + key
     assert all(f.startswith("ai-cloud-") for f in os.listdir(os.path.join(lib.lib_dir, "claude-tags")))
-    assert site.store.ai_usage[f"{CLAIMS['id']} " + __import__("time").strftime("%Y-%m", __import__("time").gmtime())] == len(seen)
-
-
-# ------------------------------------------------------------------ the website route
-def tag_call(site, key=None, ctx=None, images=None, headers=None):
-    ctx = ctx or {"event_id": 5, "mode": "event", "folder": "Pictures/Lake", "start": "2005-07-04T10:00:00",
-                  "photos": [{"n": 1, "path": "Pictures/Lake/a.jpg"}]}
-    images = [{"n": 1, "media_type": "image/jpeg", "data": "AAAA"}] if images is None else images
-    h = dict(headers or {})
-    if key:
-        h["Authorization"] = "Bearer " + key
-    status, _, body = site.handle(Request("POST", "/api/tag", {}, h, json.dumps({"context": ctx, "images": images}).encode()))
-    return status, json.loads(body)
-
-
-def test_website_tag_route_fake_mode():
-    site = App(Settings(licence_key=SIGNING, ai_monthly_requests=2))
-    key = site_licence.make_key(SIGNING, CLAIMS)
-    assert tag_call(site)[0] == 401
-    assert tag_call(site, site_licence.make_key("55" * 32, CLAIMS))[0] == 401  # another site's key
-    st, d = tag_call(site, key)
-    assert st == 200, d
-    ev = d["tags"]["events"][0]
-    assert ev["event_id"] == 5 and ev["name"] == "Lake 2005" and d["tags"]["photos"][0]["path"] == "Pictures/Lake/a.jpg"
-    assert tag_call(site, key, images=[{"n": 3, "media_type": "image/jpeg", "data": "A"}])[0] == 400
-    assert tag_call(site, key)[0] == 200
-    st, d = tag_call(site, key)
-    assert st == 402 and "this month" in d["error"]
-    site.store.add_revoked(CLAIMS["id"])
-    assert tag_call(site, key)[0] == 403
-
-
-def test_website_tag_route_with_anthropic(monkeypatch):
-    # deployed without an Anthropic key: not switched on
-    live = Settings(licence_key=SIGNING, payments="stripe", origin_secret="s3cret")
-    site = App(live, payments=object())
-    key = site_licence.make_key(SIGNING, CLAIMS)
-    st, d = tag_call(site, key, headers={"X-Origin-Secret": "s3cret"})
-    assert st == 503 and "isn't ready yet" in d["error"]
-    # with one: the request goes to the Messages API and the answer comes back as a tag file
-    live.anthropic_api_key = "sk-ant-server"
-    calls = []
-
-    def post(api_key, body, timeout=0, **kw):
-        calls.append((api_key, body))
-        ctx = {"event_id": 5, "mode": "event", "folder": "Pictures/Lake", "start": "2005",
-               "photos": [{"n": 1, "path": "Pictures/Lake/a.jpg"}]}
-        return {"stop_reason": "end_turn", "content": [{"type": "text", "text": json.dumps(
-            site_prompt.fake_answer(ctx, [{"n": 1}]))}]}
-
-    monkeypatch.setattr(site_prompt, "post_messages", post)
-    st, d = tag_call(site, key, headers={"X-Origin-Secret": "s3cret"})
-    assert st == 200 and d["tags"]["events"][0]["name"] == "Lake 2005"
-    assert calls[0][0] == "sk-ant-server" and calls[0][1]["model"] == "claude-opus-5-5"
-
-    def busy(*a, **kw):
-        raise site_prompt.AIError("Anthropic turned the API key down.", 401)
-
-    monkeypatch.setattr(site_prompt, "post_messages", busy)
-    st, d = tag_call(site, key, headers={"X-Origin-Secret": "s3cret"})
-    assert st == 503 and "API key" not in d["error"]  # the server's key troubles stay on the server
+    assert site.store.counters("AIUSE#" + CLAIMS["email"], "TOTAL")["photos"] > 0
 
 
 # ------------------------------------------------------------------ over HTTP: the Viewer lock
