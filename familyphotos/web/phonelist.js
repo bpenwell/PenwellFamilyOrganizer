@@ -2,8 +2,10 @@
 /* Import › From phone: the phones that are signed in with Immich, each with a sign-in of its own (phonelogins.py). The list is on the page before
    anything is sent and at its foot during an import, so a second phone can be added while the first one sends. */
 
-const phState = (p) => p.why === 'icloud' && p.state !== 'out' ? 'Waiting for photos kept in iCloud' : p.why === 'idle' && p.state === 'here' ? 'Immich is open, but isn\'t sending'
-  : { sending: 'Sending photos', here: 'Here now', away: 'Seems to be on mobile data', out: 'Signed out', moved: 'Sign in again: this computer has a new address' }[p.state] || (p.ago == null ? 'Not here now' : `Last here ${phAgo(p.ago)}`);
+// What a phone is doing: the same state all the while it sends (`Immich.status`), so the line never jumps between two photos
+const phDoing = (p) => ['icloud', 'idle'].includes(p.why) && !['sending', 'out', 'moved'].includes(p.state) ? p.why : p.state;
+const phState = (p) => ({ sending: 'Sending', paused: 'Paused', here: 'Connected', icloud: 'Waiting for photos kept in iCloud', idle: 'Immich is open, but not sending', away: 'Seems to be on mobile data', out: 'Signed out',
+  moved: 'Sign in again: this computer has a new address' }[phDoing(p)] || (p.ago == null ? 'Not connected' : `Last connected ${phAgo(p.ago)}`));
 const phAgo = (s) => s < 90 ? 'a moment ago' : s < 5400 ? `${Math.round(s / 60)} minutes ago` : s < 129600 ? `${plural(Math.round(s / 3600), 'hour')} ago` : `${plural(Math.round(s / 86400), 'day')} ago`;
 const phOf = (w, device) => ((w.immich || {}).phones || []).find((p) => p.name === device);
 
@@ -121,16 +123,18 @@ function phKnown(im) {
   return k.untold ? { text: 'Close Immich on your phone and open it again. Then it skips the photos your drive already has.', now: true } : null;
 }
 
-// Redrawn only when something on it changed, so nothing moves under the pointer
-function phPhoneList(host, w, redraw) {
+// Redrawn only when something on it changed, so nothing moves under the pointer. `counts`: how many ever came from each phone, left out while
+// photos come in and on the finish screen, where the big line counts them
+function phPhoneList(host, w, redraw, counts = false) {
   const list = (w.immich || {}).phones || [];
   const known = phKnown(w.immich || {});
-  const key = JSON.stringify([known, list.map((p) => [p.id, p.name, p.named, phState(p), p.sent])]);
+  const key = JSON.stringify([known, list.map((p) => [p.id, p.name, p.named, phState(p), counts && p.sent])]);
   if (host.dataset.key === key) return;
   host.dataset.key = key;
   put(host, h('b', { class: 'ph-type-head' }, list.length > 1 ? 'Your phones' : 'Your phone'),
-    h('ul', { class: 'ph-phones' }, list.map((p) => h('li', { 'data-state': p.why || p.state },
-      h('div', { class: 'ph-phone-row' }, h('b', {}, p.name), h('span', { class: 'small muted ph-phone-state' }, `${phState(p)}${p.sent ? ` · ${plural(p.sent, 'photo')} saved` : ''}`)),
+    h('ul', { class: 'ph-phones' }, list.map((p) => h('li', { 'data-state': phDoing(p) },
+      h('div', { class: 'ph-phone-row' }, h('b', {}, p.name), h('span', { class: 'small ph-phone-state' }, h('i', { 'aria-hidden': 'true' }), h('span', {}, phState(p))),
+        counts && p.sent ? h('span', { class: 'small muted ph-phone-sent' }, `${plural(p.sent, 'photo')} saved`) : null),
       h('div', { class: 'ph-phone-do small' }, h('button', { class: 'link', onclick: () => phNamePhone(p, redraw) }, p.named ? 'Rename' : 'Name it'),
         h('button', { class: 'link', onclick: () => phAddPhone(p) }, 'Sign in again'), h('button', { class: 'link', onclick: () => phRemovePhone(p, redraw) }, 'Remove'))))),
     known ? h('div', { class: 'ph-known small' + (known.now ? ' now' : ''), role: 'status' }, known.text, known.tip ? [' ', infoTip(known.tip)] : null) : null,

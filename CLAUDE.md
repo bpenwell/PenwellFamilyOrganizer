@@ -253,7 +253,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     others still arrive; the scan takes them (`take`) if the file is still the same. Nothing goes into the catalog from there; videos are left to the scan
   * `importclock.py` where the time of a LocalSend batch goes: every moment is given to what the import was waiting for (phone, Wi-Fi, a step at the drive),
     never thread time added up. `begin`/`step`/`end` do nothing outside an import. The last 10 in `import-times.json` (app data folder, counts and seconds
-    only) and in Report problem; the finish screen has one bar of phone, Wi-Fi and drive, only from a minute up (`words`, `phTimes`; the family asked for no more than that)
+    only) and in Report problem; the finish screen has one bar of phone, Wi-Fi and drive, only from a minute up, with what took most of it and one tip for a faster import (`words`, `phTimes`; the family asked for this)
   * `originals.py` for the browser fallback: did the iPhone send originals or the picker's smaller copies? Judged from the file (JPG/H.264 signed by an
     iPhone that saves HEIC/HEVC); the phone page asks (`looks` route) before sending and holds the batch (phase `held`), always with
     "Send these anyway" (Most Compatible cameras save JPG). Never put `image/heic` in the iPhone `accept` list (Safari converts JPGs)

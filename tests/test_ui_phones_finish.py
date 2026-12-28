@@ -293,8 +293,16 @@ def test_the_finish_screen_says_what_took_the_time(wifi, monkeypatch):  # noqa: 
     ph.send(1, 2)
     ph.say("finished", total=2, sent=2, bytes_total=100, bytes_sent=100)
     pg.wait_for_selector(".ph-times:visible")
-    assert pg.inner_text(".ph-times b") == "Took 1 min 35 s" and "%" not in pg.inner_text(".ph-times")
-    assert [t.strip() for t in pg.locator(".ph-times-key > span").all_inner_texts()] == ["Wi-Fi 1 min 10 s", "Drive 25 s"]
+    assert pg.inner_text(".ph-times b") == "Took 1 min 35 s, mostly sending over Wi-Fi" and "%" not in pg.inner_text(".ph-times")
+    assert [" ".join(t.split()) for t in pg.locator(".ph-times-key li").all_inner_texts()] == ["Sending over Wi-Fi 1 min 10 s", "Saving to your drive 25 s"]
+    assert "For a faster import, keep the phone close to your Wi-Fi router." in pg.inner_text(".ph-times-tip")
     wide = [pg.locator(f".ph-times-bar i[data-who={w}]").bounding_box()["width"] for w in ("wifi", "drive")]
     assert 2.4 < wide[0] / wide[1] < 3.2  # as long as the time it took
     shots(pg, "times")
+    said = "([t, app, n]) => { const el = document.createElement('div'); phTimes(el, t, app, n); return [el.querySelector('b').textContent, (el.querySelector('.ph-times-tip') || {}).textContent || '']; }"
+    phone, wifi_, drive = ({"who": w, "label": label, "secs": 0} for w, label, _ in importclock.PARTS)
+    slow = {"secs": 660, "parts": [{**phone, "secs": 360}, {**wifi_, "secs": 75}, {**drive, "secs": 182}]}
+    first, tip = pg.evaluate(said, [slow, "Immich", 1])
+    assert first == "Took 11 min, mostly waiting for your phone" and tip.startswith("For a faster import, keep Immich open and the phone's screen on.")
+    even = {"secs": 660, "parts": [{**phone, "secs": 300}, {**wifi_, "secs": 60}, {**drive, "secs": 300}]}
+    assert pg.evaluate(said, [even, "LocalSend", 2]) == ["The last batch took 11 min", ""]  # no single thing to blame, so no advice
