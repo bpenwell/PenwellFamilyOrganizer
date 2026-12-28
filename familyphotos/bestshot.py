@@ -24,6 +24,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import sqlite3
 import threading
 import time
 
@@ -49,10 +50,15 @@ def ensure_schema(c) -> None:
               " sharp REAL, eyes REAL, facing REAL, quality REAL, v INTEGER)")
     c.execute("CREATE INDEX IF NOT EXISTS ix_fq_photo ON face_quality(photo_id)")
     c.execute("CREATE TABLE IF NOT EXISTS people_hint (photo_id INTEGER PRIMARY KEY, faces INTEGER, checked_at TEXT)")
-    have = {r[1] for r in c.execute("PRAGMA table_info(people_hint)")}
+    columns = lambda: {r[1] for r in c.execute("PRAGMA table_info(people_hint)")}  # noqa: E731
+    have = columns()
     for col in ("body REAL", "face REAL", "v INTEGER"):
         if col.split()[0] not in have:
-            c.execute(f"ALTER TABLE people_hint ADD COLUMN {col}")
+            try:
+                c.execute(f"ALTER TABLE people_hint ADD COLUMN {col}")
+            except sqlite3.OperationalError:  # the job and a page asked at the same moment, and the other one was first
+                if col.split()[0] not in columns():
+                    raise
     c.commit()
 
 
