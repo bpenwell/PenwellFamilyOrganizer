@@ -339,3 +339,16 @@ def test_birthdays_and_links_in_a_file_are_checked():
     assert [p["born"] for p in out["people"]] == ["", "2001", "2001-02"] and out["people"][1]["aka"] == ["S 1", "a b"]
     assert out["links"] == [(0, 1, "parent")]
     assert sharefile._checked({"people": [{"name": "Alex"}], "photos": []})["links"] == []  # an older app's file
+
+
+def test_the_email_is_checked_here_before_anything_is_accepted(monkeypatch):
+    from familyphotos import licensing
+
+    monkeypatch.setattr(sharefile, "_key", lambda: "KEY")
+    monkeypatch.setattr(licensing, "_site_post", lambda *a: pytest.fail("the website isn't asked"))
+    monkeypatch.setattr(licensing, "read_key", lambda key, *a: {"email": "Dad@example.com"})
+    sharefile.check_email(" dad@Example.com ")
+    monkeypatch.setattr(licensing, "read_key", lambda key, *a: None)
+    for email in ("dad@example.com", "", None):
+        with pytest.raises(sharefile.CantShare, match="isn't the email"):
+            sharefile.check_email(email)
