@@ -44,6 +44,9 @@ drive (`drives.folder_libraries`, `in_folder` in library.json).
 With labels on folders (ownfolders.py: Family, Property, Work ...) only the ticked ones go (`going`). What stays leaves nothing on the copy:
 no file, preview, name, tag, event or folder name (`stay_ids`, `_forget_left`, `_forget_labels`). The copy keeps the ticked labels in library.json.
 
+Without labels too, the copy doesn't tell about photos that aren't on it: archived ones that weren't ticked, private ones and ones that were
+deleted here (`_forget_gone`, `_forget_people`, `_tag_files`). tests/test_clone_privacy.py looks for leaks.
+
 A finished copy of this library can be brought up to date later: see clone_update.py.
 """
 from __future__ import annotations
@@ -73,6 +76,7 @@ CHUNK = 8 * 1024 * 1024
 HEADROOM = 256 * 1024 * 1024  # keep a little room free on the target
 FAT_MAX = 4 * 1024 ** 3 - 1   # the biggest file a FAT32 drive can hold
 START_HERE = "START HERE.txt"
+CAMERA = re.compile(r"[a-z]{0,4}[_-]?[a-z]?\d[\d_\-~(). ]*(\.mp)?\.[a-z0-9]{2,5}", re.I)  # a name a camera gave: IMG_2041.HEIC says nothing
 LOOSE = "."  # the choice for files at the very top of the drive, in no folder
 
 # folders that are Windows' or macOS's own, never family files: the scan's list, with the old names for app data
@@ -336,6 +340,8 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
     label_of: dict[str, str] = {}  # path -> label
     apart: dict[str, list[str]] = {}  # folder -> names of the photos in it whose label doesn't go
     stays: set[str] = set()  # what the app made of photos that stay here: previews, by path
+    shown: set[str] = set()  # ...and of the ones that go
+    ids: set[int] = set()    # photos the copy may have
     for r in c.execute("SELECT id, path, folder, filename, kind, status, thumb, archived_from FROM photos ORDER BY path"):
         # missing: not family files any more as far as the app knows; offered if they're back (never the private ones)
         if r["status"] == "missing" or is_private(r["path"]) or (r["archived_from"] and is_private(r["archived_from"])):
@@ -358,7 +364,13 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
         if r["status"] == "archived":
             seen.add(norm(r["path"]))
             if not include_archive:
+                p.stay_ids.add(r["id"])
+                if r["thumb"]:
+                    stays.add(norm(f"{drives.LIB_DIR}/{r['thumb']}"))
                 continue
+        ids.add(r["id"])
+        if r["thumb"]:
+            shown.add(norm(f"{drives.LIB_DIR}/{r['thumb']}"))
         if only is not None and r["path"] not in only:
             continue
         folders.setdefault(r["folder"], []).append(r)
@@ -432,6 +444,8 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
     for folder, names in apart.items():  # what belongs to a photo that stays, stays (unless a photo that goes has it too)
         seen.update(norm(f"{folder}/{n}" if folder else n) for name in names for n in _beside(name))
 
+    stays -= shown
+
     # 2. the app, at the top of the copy
     apps = _apps_for_copy(lib)
     for exe, name in apps:
@@ -456,15 +470,15 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
             if top and (low in CATALOG_FILES or low.startswith(("catalog.sqlite", ".tmp-")) or (
                     low == portable.INFO and _app_exe())):  # it says which version is on this drive
                 continue
-            if p.apart and (inside.split("/")[0].lower() == "claude-tags" or top and low == "known-places.json"):
-                continue  # they name photos and places that stay here (_catalog writes the places that go)
+            if inside.split("/")[0].lower() == "claude-tags" or top and low == "known-places.json":
+                continue  # they name photos and places that stay here or were deleted (_catalog writes what goes)
             rel = f"{drives.LIB_DIR}/{f}" if top else f"{drives.LIB_DIR}/{inside}/{f}"
             if norm(rel) in seen or norm(rel) in stays or low == "stories.json" and top:  # the copy gets its own (Cloner._catalog)
                 continue
             if going is not None and group == "archive" and not ownfolders.goes(places.label(inside.partition("/")[2]), going):
                 continue
             of = _made_for(inside, f)
-            if of is not None and of in p.stay_ids:
+            if of is not None and of not in ids:  # stays here, or was deleted
                 continue
             try:
                 add(os.path.join(d, f), rel, os.path.getsize(os.path.join(d, f)), group)
@@ -1135,6 +1149,11 @@ class Cloner:
         out.execute("CREATE TEMP TABLE staying (id INTEGER PRIMARY KEY, path TEXT, ev INTEGER)")
         out.executemany("INSERT INTO staying VALUES (?,?,?)", [(i, path, ev) for i, path, status, ev in left])
         out.execute("CREATE TEMP TABLE staying_tags AS SELECT DISTINCT tag_id FROM photo_tags WHERE photo_id IN (SELECT id FROM staying)")
+        is_private = labels.private_check(self.lib)
+        on: dict[str, bool] = {}  # who is on photos that stay -> on a private one?
+        for path, name in out.execute("SELECT s.path, t.name FROM staying s JOIN photo_tags pt ON pt.photo_id=s.id JOIN tags t ON t.id=pt.tag_id"
+                                      " WHERE t.grp='People' AND pt.status!='rejected'"):
+            on[name] = on.get(name, False) or is_private(path)
         for t in vault._photo_tables(out):
             out.execute(f'DELETE FROM "{t}" WHERE photo_id IN (SELECT id FROM staying)')
         out.execute("DELETE FROM stories WHERE target='photo' AND target_key IN (SELECT path FROM staying)")
@@ -1143,6 +1162,7 @@ class Cloner:
         empty = "SELECT ev FROM staying WHERE ev IS NOT NULL AND ev NOT IN (SELECT event_id FROM photos WHERE event_id IS NOT NULL)"
         out.execute(f"DELETE FROM stories WHERE target='event' AND CAST(target_key AS INTEGER) IN ({empty})")
         out.execute(f"DELETE FROM events WHERE id IN ({empty})")
+        self._forget_people(out, on)
         out.execute("DROP TABLE staying_tags")
         out.execute("DROP TABLE staying")
         out.execute("DELETE FROM meta WHERE key IN (?,?)", (labels.KEY, labels.CHECKED))
@@ -1167,6 +1187,107 @@ class Cloner:
                 out.execute("UPDATE meta SET value=? WHERE key='reorganize'", (json.dumps({**o, "keep": [], "loose": []}),))
         except (ValueError, TypeError):
             pass
+
+    def _forget_people(self, out: sqlite3.Connection, on: dict[str, bool]) -> None:
+        """Whoever is only on photos that stay here isn't named on the copy. Somebody the family linked to others (a grandfather whose only
+        photo is in the archive) stays on the family's map, unless a private photo is what knows them."""
+        for name, private in on.items():
+            if out.execute("SELECT 1 FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE t.grp='People' AND t.name=? COLLATE NOCASE"
+                           " AND pt.status!='rejected'", (name,)).fetchone():
+                continue
+            there = {r[0] for r in out.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "person_links" in there:
+                if not private and out.execute("SELECT 1 FROM person_links WHERE a=? COLLATE NOCASE OR b=? COLLATE NOCASE", (name, name)).fetchone():
+                    continue
+                out.execute("DELETE FROM person_links WHERE a=? COLLATE NOCASE OR b=? COLLATE NOCASE", (name, name))
+            out.execute("DELETE FROM people WHERE name=? COLLATE NOCASE", (name,))
+            out.execute("DELETE FROM stories WHERE target='person' AND target_key=? COLLATE NOCASE", (name,))
+            out.execute("DELETE FROM photo_tags WHERE tag_id IN (SELECT id FROM tags WHERE grp='People' AND name=? COLLATE NOCASE)", (name,))
+            out.execute("DELETE FROM tags WHERE grp='People' AND name=? COLLATE NOCASE", (name,))
+            if "person_refs" in there:
+                out.execute("DELETE FROM person_refs WHERE person=? COLLATE NOCASE", (name,))
+            if "faces" in there:
+                out.execute("UPDATE faces SET person=NULL, person_source=NULL, match=NULL WHERE person=? COLLATE NOCASE", (name,))
+                for i, no in out.execute("SELECT id, rejected FROM faces WHERE rejected IS NOT NULL").fetchall():
+                    left = [x for x in no.split("\n") if x.lower() != name.lower()]
+                    if len(left) != len(no.split("\n")):
+                        out.execute("UPDATE faces SET rejected=? WHERE id=?", ("\n".join(left) or None, i))
+
+    def _forget_gone(self, out: sqlite3.Connection) -> None:
+        """What the app remembers of photos that were deleted here: names, folders, stories. Two things stay. A copy that was cleared out
+        for one that goes along keeps its first folder (oldfolders.py), and a name a camera gave stays without its folder, so that a phone
+        doesn't bring the deleted photo back (phones.Known)."""
+        there = {r[0] for r in out.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        is_private = labels.private_check(self.lib)
+        out.execute("DELETE FROM stories WHERE target='photo' AND target_key NOT IN (SELECT path FROM photos)")
+        out.execute("DELETE FROM events WHERE id NOT IN (SELECT event_id FROM photos WHERE event_id IS NOT NULL)")
+        out.execute("DELETE FROM stories WHERE target='event' AND CAST(target_key AS INTEGER) NOT IN (SELECT id FROM events)")
+        # (a person nobody has a photo of may have been typed in for the family's map, so people stay)
+        out.execute("DELETE FROM tags WHERE grp!='People' AND id NOT IN (SELECT tag_id FROM photo_tags)")
+        for t in vault._photo_tables(out):  # what was said in a deleted video, for one
+            if t != "origins":
+                out.execute(f'DELETE FROM "{t}" WHERE photo_id IS NULL OR photo_id NOT IN (SELECT id FROM photos)')
+        if "pets" in there:  # a pet that is only on photos that stay: neither "maybe Rex" nor "not Rex"
+            pets = {r[0].lower() for r in out.execute("SELECT name FROM tags WHERE grp='Pets'")}
+            for i, name, source, no in out.execute("SELECT id, name, source, rejected FROM pets WHERE source='suggested' OR rejected IS NOT NULL").fetchall():
+                maybe = source == "suggested" and (name or "").lower() not in pets
+                out.execute("UPDATE pets SET name=?, source=?, match=CASE WHEN ? THEN NULL ELSE match END, rejected=? WHERE id=?",
+                            (None if maybe else name, None if maybe else source, maybe, _names_left(no or "", pets), i))
+        if "file_changes" in there:
+            out.executemany("DELETE FROM file_changes WHERE id=?", [(i,) for i, a, b in out.execute("SELECT id, from_path, to_path FROM file_changes").fetchall()
+                                                                    if is_private(a or "") or is_private(b or "")])
+        if "origins" in there:
+            here = {r[0] for r in out.execute("SELECT id FROM photos")}
+            same = {k for r in out.execute("SELECT content_key FROM photos UNION SELECT content_key FROM origins WHERE photo_id IN (SELECT id FROM photos)") for k in r if k}
+            for pid, path, name, key in out.execute("SELECT photo_id, orig_path, orig_filename, content_key FROM origins").fetchall():
+                if pid in here:
+                    if is_private(path or ""):  # it was in a private folder first: that goes along without a word
+                        out.execute("UPDATE origins SET (orig_path, orig_filename, orig_folder)=(SELECT path, filename, folder FROM photos WHERE id=?)"
+                                    " WHERE photo_id=?", (pid, pid))
+                elif key in same and not is_private(path or ""):
+                    pass
+                elif CAMERA.fullmatch(name or ""):
+                    out.execute("UPDATE origins SET orig_path=NULL, orig_folder=NULL, content_key=NULL, dhash=NULL, taken_at=NULL WHERE photo_id=?", (pid,))
+                else:
+                    out.execute("DELETE FROM origins WHERE photo_id=?", (pid,))
+        if "phone_imports" in there:
+            known = {r[0] for r in out.execute("SELECT path FROM photos")}
+            if "origins" in there:
+                known |= {r[0] for r in out.execute("SELECT orig_path FROM origins WHERE photo_id IN (SELECT id FROM photos)")}
+            for i, name, path in out.execute("SELECT rowid, name, path FROM phone_imports WHERE path IS NOT NULL").fetchall():
+                if path in known:
+                    continue
+                if CAMERA.fullmatch(name or ""):
+                    out.execute("UPDATE phone_imports SET path=NULL WHERE rowid=?", (i,))
+                else:
+                    out.execute("DELETE FROM phone_imports WHERE rowid=?", (i,))
+
+    def _tag_files(self, out: sqlite3.Connection) -> None:
+        """The answers of the AI tags and the places the family named, without the photos, events and places that aren't on the copy."""
+        have = {r[0] for r in out.execute("SELECT path FROM photos")}
+        events = {r[0] for r in out.execute("SELECT id FROM events")}
+        folder = os.path.join(self.lib.lib_dir, "claude-tags")
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else ():
+            data = paths.read_json(os.path.join(folder, name)) if name.lower().endswith(".json") else None
+            if not isinstance(data, dict):
+                continue
+            for k, fits in (("photos", lambda x: x.get("path") in have), ("events", lambda x: x.get("event_id") in events)):
+                if isinstance(data.get(k), list):
+                    data[k] = [x for x in data[k] if isinstance(x, dict) and fits(x)]
+            os.makedirs(os.path.join(self.dest_lib, "claude-tags"), exist_ok=True)
+            paths.write_json(os.path.join(self.dest_lib, "claude-tags", name), data)
+        if not os.path.isfile(claude_tags.known_places_path(self.lib)):
+            return
+        known = claude_tags.load_known_places(self.lib)
+        used = {r[0].lower() for r in out.execute("SELECT t.name FROM tags t WHERE t.grp='Places' AND EXISTS (SELECT 1 FROM photo_tags WHERE tag_id=t.id)")}
+        keep = []
+        for x in known["places"]:
+            was = x.get("confirmed_photos") or []
+            x["confirmed_photos"] = [f for f in was if f in have]
+            if x["confirmed_photos"] or not was or str(x.get("tag") or x.get("name") or "").removeprefix("Places/").lower() in used:
+                keep.append(x)
+        known["places"] = keep
+        paths.write_json(os.path.join(self.dest_lib, "known-places.json"), known)
 
     def _forget_labels(self, out: sqlite3.Connection) -> None:
         """A copy with only some labels: nothing else in its catalog says what was in the other folders. The photos themselves are gone from
@@ -1296,8 +1417,11 @@ class Cloner:
                     if path not in plan.known and i not in plan.stay_ids and status not in ("missing", "archived"):
                         self._miss("errors", path, "It was added or moved here while the copy was being made.")
                 self._forget_left(out, left)
+                self._forget_gone(out)
                 if self.going is not None:
                     self._forget_labels(out)
+                else:
+                    self._tag_files(out)
                 out.executemany("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?"
                                 " AND status!='archived') WHERE id=?", [(e, e) for e in {x[3] for x in left if x[3]}])
                 out.commit()

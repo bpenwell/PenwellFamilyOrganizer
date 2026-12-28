@@ -5,7 +5,7 @@ import shutil
 
 from PIL import Image
 
-from familyphotos import clone, clone_update, copycheck, drives, jobs, labels, licensing, lineage, people, scanner
+from familyphotos import clone, clone_update, copycheck, drives, jobs, labels, licensing, lineage, people, scanner, transcribe
 from familyphotos.catalog import Library
 
 from .test_app import call, env, lib, scan  # noqa: F401
@@ -441,3 +441,41 @@ def test_finish_the_update_without_a_file_that_cant_be_read(lib, env, tmp_path, 
     st = u.finish_without()
     assert st["finished"] and "up to date" in st["detail"]
     assert clone_update.whats_new(lib, gift).summary()["files"] == 0
+
+
+def test_speech_to_text_made_here_since_goes_to_the_copy(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    _made(lib, gift).close()
+    c = lib.conn()
+    transcribe.ensure_schema(c)
+    one, two = [r[0] for r in c.execute("SELECT id FROM photos WHERE status='ok' AND content_key IS NOT NULL ORDER BY id LIMIT 2")]
+    for pid, state in ((one, "done"), (two, "partial")):
+        c.execute("INSERT INTO transcript_segments VALUES (?, 0, 900, 'happy birthday')", (pid,))
+        c.execute("INSERT INTO transcript_progress(photo_id, done_ms, state) VALUES (?, 900, ?)", (pid, state))
+    c.commit()
+    assert _update(lib, gift).result["names"] == 1
+    copy = _open(gift)
+    path = c.execute("SELECT path FROM photos WHERE id=?", (one,)).fetchone()[0]
+    assert [tuple(r) for r in copy.conn().execute("SELECT p.path, s.text FROM transcript_segments s JOIN photos p ON p.id=s.photo_id")] == [(path, "happy birthday")]
+    assert os.listdir(os.path.join(copy.lib_dir, "transcripts"))
+    copy.close()
+    assert _update(lib, gift).result["names"] == 0
+
+
+def test_an_update_doesnt_name_who_is_only_in_photos_that_stay(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    _made(lib, gift).close()
+    rel = "Diary/IMG_77.jpg"
+    _photo(env, rel, "green")
+    scan(lib)
+    lib.set_tag(_id(lib, rel), "People", "Zoe Quill", "user")
+    lib.set_tag(_id(lib, rel), "Places", "Town/Quill house", "user")
+    lib.conn().commit()
+    labels.set_label(lib, "Diary", "private")
+    for target, key in (("person", "Zoe Quill"), ("place", "Quill house")):
+        lib.save_story(target, key, "Between us.")
+    assert _update(lib, gift).result["finished"]
+    copy = _open(gift)
+    assert not copy.conn().execute("SELECT 1 FROM stories WHERE body='Between us.'").fetchone()
+    assert not copy.conn().execute("SELECT 1 FROM people WHERE name='Zoe Quill'").fetchone()
+    copy.close()
