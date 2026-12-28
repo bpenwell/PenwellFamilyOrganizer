@@ -74,8 +74,9 @@
 .viewer .face-pick .face-maybe { position: absolute; box-sizing: border-box; min-width: 0; min-height: 0; padding: 0; border: 3px solid #fff; border-radius: 6px; background: none; box-shadow: 0 0 0 2px rgba(0,0,0,.5); cursor: pointer; }
 .viewer .face-pick .face-maybe.on, .viewer .face-pick .face-maybe:hover, .viewer .face-pick .face-maybe:focus-visible { border-color: #ffd166; background: none; }
 .viewer .face-pick div.face-maybe { pointer-events: none; }
-.face-ask { position: absolute; z-index: 5; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; width: max-content; max-width: calc(100% - 24px); box-sizing: border-box;
+.viewer .face-ask { position: absolute; z-index: 5; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; width: max-content; max-width: calc(100% - 24px); box-sizing: border-box;
   padding: 10px 14px; border-radius: 10px; background: rgba(20,14,10,.92); color: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.5); }
+body.working .viewer .face-ask { bottom: calc(var(--strip) + 10px); }  /* above the working strip, its buttons too */
 .viewer.picking .nav { visibility: hidden; }
 
 .person-details textarea { width: 100%; }

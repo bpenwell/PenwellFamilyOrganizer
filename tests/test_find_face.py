@@ -10,6 +10,7 @@ from .test_app import call, env, lib, server  # noqa: F401  (fixtures and helper
 from .test_faces import BASE, FakeEngine, face_ids, run_faces
 from .test_sideways_faces import _engine, _photo
 from .test_ui import app_url, page  # noqa: F401  (fixtures)
+from .test_ui_bottom import STRIP
 
 PHOTO = "Pictures/2005 Lake Trip/DSC0002.jpg"
 SPOT = (0.62, 0.55, 0.08, 0.1)  # nobody was found here
@@ -195,6 +196,21 @@ def test_the_page_asks_about_the_face_it_found(page, monkeypatch):  # noqa: F811
     page.click("#toast .toast-act")  # Undo
     page.wait_for_selector(".vface-missing")
     assert faces.without_face(lib, pid) == ["Sam"] and not page.errors
+
+
+@pytest.mark.parametrize("width", [1280, 600])
+def test_the_question_moves_up_for_the_bar_at_the_bottom(page, monkeypatch, width):  # noqa: F811
+    _open(page, monkeypatch, Closer)
+    page.set_viewport_size({"width": width, "height": 800})  # after the click: a narrow window has no "Find face"
+    ask = page.locator(".viewer .face-ask")
+    page.wait_for_function("!document.body.classList.contains('working')")  # nothing loads any more
+    low = ask.bounding_box()
+    page.evaluate(STRIP)
+    page.wait_for_timeout(400)  # the bar slides in
+    up, strip = ask.bounding_box(), page.locator("#workbar.on").bounding_box()
+    assert up["y"] < low["y"] and up["y"] + up["height"] <= strip["y"]
+    page.evaluate("() => { WORK.job = null; renderWorkbar(); }")
+    assert ask.bounding_box() == low and not page.errors
 
 
 def test_a_box_can_be_drawn(page, monkeypatch):  # noqa: F811

@@ -457,6 +457,8 @@ def test_asked_before_looking_for_faces_and_all_of_it_can_be_deleted(page, monke
     page.click("nav.tabs button:has-text('Manage')")
     open_tool(page, "people")
     page.click(".face-status button:text-is('Look for faces')")
+    why, dialog = page.locator(".modal .face-ask").bounding_box(), page.locator(".modal").bounding_box()
+    assert dialog["y"] < why["y"] and why["y"] + why["height"] < dialog["y"] + dialog["height"]  # the words are in the dialog
     page.click(".modal button.face-yes")
     page.locator(".modal").wait_for(state="detached")
     assert started == [1] and faces.agreed(lib)
