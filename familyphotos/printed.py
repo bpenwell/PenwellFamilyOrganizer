@@ -644,7 +644,7 @@ class PrintedJob:
             if not os.path.isfile(path):
                 return False
             secs, wide = tapedates.about(path)
-            reads, frames = [], tapedates.stills(path, wide)
+            reads, frames, began = [], tapedates.stills(path, wide), self.ctl.active_seconds()
             for t, img in frames:
                 if not (self._go_on(c, eng) if not asked else self.ctl.checkpoint()):
                     return None
@@ -658,6 +658,8 @@ class PrintedJob:
             if not os.path.isfile(path):
                 return False
             self._save(c, r, tapedates.days(reads))
+            if secs:
+                jobs.tell_speed("printed", "video seconds", secs, self.ctl.active_seconds() - began)
             return True
         finally:
             if frames:

@@ -366,6 +366,7 @@ function manageHub(v) {
     const prog = manageProgress(m);
     put(box,
       typeof window.viewerNote === 'function' ? window.viewerNote() : null,
+      window.pausedNote(m),
       empty ? h('section', { class: 'next-up first-up' }, h('div', { class: 'next-kicker' }, 'Start here'),
         h('h3', {}, 'No photos on this drive yet'), window.firstPhotos()) : nextUpCard(m, prog, (again) => (again ? load(true) : draw(manageSummary))),
       h('h3', { class: 'box-ask' }, 'What would you like to do?'),

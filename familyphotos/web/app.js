@@ -1232,7 +1232,7 @@ async function watchJobs() {
   if (!$('header.top')) return;  // no library open
   const st = await api('/api/jobs').catch(() => null);
   if (!st) { jobsTimer = setTimeout(watchJobs, 5000); return; }  // no answer: keep what's shown, ask again
-  const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && (j.total || j.note));
+  const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && (j.total || j.note || j.state === 'paused'));  // one that was paused before a restart hasn't counted yet
   if (live.length) {
     // an import from a phone comes first: someone is holding that phone. Then a check of a second copy, which somebody started by hand
     const main = live.find((j) => PHONE_JOBS.includes(j.key)) || live.find((j) => j.key === 'secondcheck' && j.state === 'working') || live.find((j) => j.key === 'compare' && j.state === 'working') || live.find((j) => j.state === 'working') || live[0];
@@ -1248,7 +1248,7 @@ async function watchJobs() {
 }
 function openJobs() {
   const box = h('div', { class: 'jobs' });
-  modal('Activity', box, (close) => [h('button', { onclick: close }, 'Close')]);
+  modal('Activity', box, (close) => [h('button', { onclick: close }, 'Close'), h('button', { onclick: () => { close(); closeViewerQuiet(); openTool('longtasks'); } }, 'See all tasks')]);
   jobsPanel(box);
 }
 
@@ -3568,6 +3568,8 @@ const TOOLS = [
     () => typeof window.aiTagsPanel === 'function'],
   ['run', 'transcribe', '♪', 'Speech', 'Search what people say in your home videos.',
     (m) => (m.speech ? `${window.speechHours(m.speech.hours)} of long videos to do` : ''), panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
+  ['run', 'longtasks', '◔', 'Long tasks', 'Everything that takes a while, and how long. Start or resume it here.',
+    (m) => (m.paused ? `${m.paused.toLocaleString()} paused` : ''), panelOf('longTasksPanel'), () => typeof window.longTasksPanel === 'function'],
   ['more', 'jobs', '≡', 'Activity', 'See what the app is working on, or pause it.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
   ['more', 'videos', '▶', 'Video thumbnails', 'The small picture you see for each video.',
