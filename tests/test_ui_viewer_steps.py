@@ -3,6 +3,7 @@ and next/previous follow the photos on the screen the photo was opened from.
 
 Skipped when Playwright or a Chromium build isn't installed. CI installs both.
 """
+import os
 import re
 import time
 
@@ -186,4 +187,30 @@ def test_swipe_and_touchpad(page):  # noqa: F811
     pg.wait_for_function(f"{CUR} === {ids[at + 1]}")
     pg.wait_for_timeout(300)
     assert pg.evaluate(CUR) == ids[at + 1]
+    assert pg.errors == []
+
+
+def test_similar_photos_say_why_and_only_what_belongs_is_ticked(page):  # noqa: F811
+    pg = page
+
+    def answer(route):
+        items = pg_items[:3]
+        for x, why, together in zip(items, (["Same day", "Same place"], ["Nearby"], ["Looks alike"]), (True, False, True)):
+            x.update(why=why, together=together, closeness=60, archived=False)
+        route.fulfill(json={"items": items})
+
+    pg_items = pg.evaluate("S.items.slice(1, 4).map((x) => ({...x}))")
+    pg.route(re.compile(r"/api/similar/"), answer)
+    _open(pg)
+    pg.wait_for_selector(".viewer .similar-tile")
+    assert pg.locator(".viewer .similar-tile").first.get_attribute("title").endswith("Same day · Same place")
+    pg.click(".viewer .similar-move")
+    pg.wait_for_selector(".similar-pick")
+    boxes = pg.locator(".similar-pick input")
+    assert [boxes.nth(i).is_checked() for i in range(4)] == [True, True, False, True]  # the open photo comes first
+    assert pg.locator(".similar-pick label span.small").all_inner_texts() == ["This photo", "Same day · Same place", "Nearby", "Looks alike"]
+    assert pg.is_visible("button:text-is('Pick a folder for 3…')")
+    pg.wait_for_timeout(400)
+    if shot := os.environ.get("SHOT"):
+        pg.screenshot(path=shot)
     assert pg.errors == []
