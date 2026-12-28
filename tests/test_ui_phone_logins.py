@@ -46,7 +46,7 @@ def test_two_phones_each_with_their_own_sign_in(page, tmp_path):  # noqa: F811
     for f in files[3:]:
         mom.send(f)
     page.wait_for_selector(".ph-line:has-text(\"from Dad's phone so far\")")
-    page.wait_for_selector(".ph-phones-foot:has-text('3 photos saved')")
+    page.wait_for_function("document.querySelectorAll('.ph-phones-foot li[data-state=sending]').length === 2")
     _shot(page, "3-both-sending")
     page.wait_for_selector(".ph-finale .ph-done-line:has-text(\"3 from Dad's phone\")", timeout=45000)
     assert "3 from Mom's phone" in page.inner_text(".ph-done-line")
@@ -85,7 +85,7 @@ def test_the_page_says_why_a_phone_went_quiet(page, tmp_path, monkeypatch):  # n
     there["yes"] = True
     for f in files[1:3]:
         phone.send(f)
-    page.wait_for_selector(".ph-phones-foot:has-text('Sending'), .ph-phones-foot:has-text('Here now')")
+    page.wait_for_selector(".ph-phones-foot:has-text('Sending'), .ph-phones-foot:has-text('Connected')")
     im.pace["Mom's phone"]["at"] -= 301
     phone.send(files[3])
     page.wait_for_selector(".ph-phone.stale .ph-line:has-text('waiting for photos kept in iCloud')", timeout=15000)

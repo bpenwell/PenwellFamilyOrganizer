@@ -463,6 +463,21 @@ def test_a_phone_that_knows_an_old_address_has_to_sign_in_again(phone):
     assert phone.im.status()["phones"][0]["state"] == "here"
 
 
+def test_a_phone_is_called_sending_from_its_first_photo_to_its_last(phone, tmp_path, monkeypatch):
+    """The line on the import page said "Here now" between two photos and "Sending photos" during one."""
+    monkeypatch.setattr(immich.Immich, "QUIET", 3)
+    monkeypatch.setattr(immich.Immich, "_moving", lambda self, device: False)  # never seen in the middle of one
+    state = lambda: phone.im.status()["phones"][0]["state"]  # noqa: E731
+    assert phone.ask("GET", "/api/users/me")[0] == 200 and state() == "here"
+    for f in _photos(tmp_path, 3):
+        assert phone.send(f)[0] == 201 and state() == "sending"
+    monkeypatch.setattr(type(phone.im.rx), "PHONE_STALE", 0.5)
+    _until(lambda: state() == "paused")  # as the page above it says
+    _until(lambda: state() == "here")
+    phone.im.links.phones[phone.im.seen.logins.all()[0]["id"]]["at"] -= immich.Immich.HERE
+    assert state() == "quiet"
+
+
 def test_one_bad_look_does_not_end_the_import(wifi, monkeypatch):  # noqa: F811
     _, rx = wifi
     looks = []
