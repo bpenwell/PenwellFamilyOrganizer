@@ -5,23 +5,21 @@
 (function () {
   const num = (n) => n.toLocaleString();
 
-  // ---- at the start + added - cleared = now
+  // ---- at the start + added - removed = now
   function story(s) {
-    const cleared = (s.deleted || 0) + (s.archived || 0), same = s.photos != null && !s.added && !cleared;
-    const end = h('div', { class: 'prog-end prog-now' }, h('span', {}, 'In your library now'), h('b', {}, num(s.now)),
-      h('span', {}, s.videos === s.now && s.now ? (s.now === 1 ? 'video' : 'videos') : s.now === 1 ? 'photo' : 'photos',
-        same ? `, the same as at the start on ${fmtDate(s.at)}` : s.videos && s.videos < s.now ? `, ${num(s.videos)} of them ${s.videos === 1 ? 'a video' : 'videos'}` : ''));
+    const removed = (s.deleted || 0) + (s.archived || 0), same = s.photos != null && !s.added && !removed;
+    const end = h('div', { class: 'prog-end prog-now' }, h('span', {}, s.videos && s.videos === s.now ? 'Videos Now' : 'Photos Now'), h('b', {}, num(s.now)),
+      h('span', {}, same ? `No change since ${fmtDate(s.at)}` : s.videos && s.videos < s.now ? `Including ${plural(s.videos, 'video')}` : ''));
     // the drive is still being read, or nothing changed yet: one number, not the same one twice
     if (s.photos == null || same) return h('section', { class: 'prog-story one' }, end);
     const where = [s.deleted ? `${num(s.deleted)} deleted for good` : '', s.archived ? `${num(s.archived)} in the Archive` : ''].filter(Boolean).join(', ');
     return h('section', { class: 'prog-story' },
-      h('div', { class: 'prog-end prog-start' },
-        h('span', {}, s.handed ? 'When this copy was first opened' : s.about ? 'At the start, about' : 'At the start',
-          s.about ? infoTip('This drive was in use before the app began to count, so the start is worked out from the days your photos came in.') : null),
-        h('b', {}, num(s.photos)), h('span', {}, `${s.photos === 1 ? 'photo' : 'photos'} on ${fmtDate(s.at)}`)),
+      h('div', { class: 'prog-end prog-start' }, h('span', {}, 'Photos at Start'), h('b', {}, num(s.photos)),
+        h('span', {}, s.handed ? `Copy first opened ${fmtDate(s.at)}` : s.about ? `Estimate for ${fmtDate(s.at)}` : fmtDate(s.at),
+          s.about ? infoTip('The app didn\'t keep this number yet when you started. It\'s estimated from the days your photos were added.') : null)),
       h('ul', { class: 'prog-thread' },
-        s.added ? h('li', {}, h('b', {}, `+${num(s.added)}`), ' added since') : null,
-        cleared ? h('li', {}, h('b', {}, `−${num(cleared)}`), ' cleared', infoTip(`${where}.`)) : null),
+        s.added ? h('li', {}, h('b', {}, `+${num(s.added)}`), ' Added') : null,
+        removed ? h('li', {}, h('b', {}, `−${num(removed)}`), ' Removed', infoTip(`${where}.`)) : null),
       end);
   }
 
@@ -32,7 +30,7 @@
     const all = Array.from({ length: last - first + 1 }, (_, i) => first + i);
     const every = [1, 2, 5, 10, 20, 50].find((x) => all.length / x <= 9);
     const open = (y) => { S.mode = 'gallery'; S.q = ''; resetFilterOnly(); S.f.year = String(y); openTab('photos'); };
-    return h('section', { class: 'prog-years' }, h('h3', {}, 'Photos from each year'),
+    return h('section', { class: 'prog-years' }, h('h3', {}, 'Photos by Year'),
       h('div', { class: 'prog-bars' }, all.map((y, i) => {
         const some = n.get(y) || 0, words = `${y}: ${plural(some, 'photo')}`;
         const side = i < all.length * 0.12 ? ' left' : i > all.length * 0.88 ? ' right' : '';
@@ -56,7 +54,7 @@
     if (!list.length) { box.remove(); return; }
     const p = list.find((x) => x.name === who) || list[0];
     put(box,
-      h('h3', {}, `${plural(p.photos, 'photo')} of ${p.name}`),
+      h('h3', {}, `${p.name} · ${plural(p.photos, 'photo')}`),
       h('div', { class: 'prog-prints' }, p.pictures.map((x, i) => h('button', { 'aria-label': `${p.name}, ${x.taken_at ? fmtDate(x.taken_at) : 'no date'}`,
         onclick: () => openViewerList(p.pictures, i) }, picture(x, true)))),
       list.length > 1 ? h('div', { class: 'prog-faces' }, list.map((x) => h('button', { class: x === p ? 'on' : '', 'aria-pressed': String(x === p),
@@ -67,12 +65,12 @@
   // ---- what was done
   function done(x) {
     const list = [
-      [x.people, 'person named', 'people named'], [x.faces, 'face named by hand', 'faces named by hand'],
-      [x.faces_app, 'face the app recognized', 'faces the app recognized'], [x.copies, 'extra copy cleared', 'extra copies cleared'],
-      [x.dates, 'date fixed', 'dates fixed'], [x.events, 'event confirmed', 'events confirmed'], [x.stories, 'story written', 'stories written'],
+      [x.people, 'Person Named', 'People Named'], [x.faces, 'Face You Named', 'Faces You Named'],
+      [x.faces_app, 'Face the App Named', 'Faces the App Named'], [x.copies, 'Duplicate Removed', 'Duplicates Removed'],
+      [x.dates, 'Date Fixed', 'Dates Fixed'], [x.events, 'Event Confirmed', 'Events Confirmed'], [x.stories, 'Story Written', 'Stories Written'],
     ].filter(([n]) => n > 0).map(([n, one, many]) => [num(n), n === 1 ? one : many]);
-    if (x.freed >= 1e6) list.splice(list.findIndex(([, w]) => w.startsWith('extra')) + 1 || list.length, 0, [fmtBytes(x.freed), 'freed on your drive']);
-    return list.length ? h('section', { class: 'prog-done' }, h('h3', {}, 'Done so far'),
+    if (x.freed >= 1e6) list.splice(list.findIndex(([, w]) => w.startsWith('Duplicate')) + 1 || list.length, 0, [fmtBytes(x.freed), 'Space Freed']);
+    return list.length ? h('section', { class: 'prog-done' }, h('h3', {}, 'Done'),
       h('dl', {}, list.map(([n, words]) => h('div', {}, h('dt', {}, words), h('dd', {}, n))))) : null;
   }
 
@@ -99,19 +97,19 @@
     const known = !manageError && Object.keys(m).length;
     put(box,
       h('div', { class: 'prog-left-head' },
-        open.length || !known ? h('h3', {}, 'What\'s left', infoTip('Press "That\'s enough" when you have done all you want in a step. New photos won\'t bring it back, and you can open it again.'))
-          : h('h3', {}, 'All caught up'),
+        open.length || !known ? h('h3', {}, 'To Do', infoTip('Had enough of a step? Press "Mark done". New photos won\'t bring it back, but "Reopen" does.'))
+          : h('h3', {}, 'All Caught Up'),
         go ? h('button', { class: 'primary', onclick: () => goStep(go) }, `Next: ${go.title} ›`)
           : h('button', { class: 'primary', onclick: () => { S.mode = 'gallery'; openTab('photos'); } }, 'Browse photos')),
-      known ? null : h('p', { class: 'prog-soft' }, 'The steps couldn\'t be counted. Your photos are fine. ',
+      known ? null : h('p', { class: 'prog-soft' }, 'This list didn\'t load. Your photos are fine. ',
         h('button', { class: 'link', onclick: (e) => busy(e.currentTarget, 'Counting…', () => guard(() => loadManageSummary())).then(redraw) }, 'Try again')),
       h('ul', {}, [...open, ...over].map((st) => {
         const ok = stepEnough(st, m);
         return h('li', { class: ok ? 'done' : '', 'data-step': st.key },
           h('button', { class: 'link prog-step', onclick: () => goStep(st) }, ok ? withIcon('check', st.title) : st.title),
           h('span', { class: 'prog-soft' }, line(st, m)),
-          ok || stepLeft(st, m) > 0 ? h('button', { class: 'link prog-enough', 'aria-label': `${ok ? 'Open again' : 'That\'s enough'}: ${st.title}`,
-            onclick: (e) => setEnough(e.currentTarget, st, !ok, redraw) }, ok ? 'Open again' : 'That\'s enough') : null);
+          ok || stepLeft(st, m) > 0 ? h('button', { class: 'link prog-enough', 'aria-label': `${ok ? 'Reopen' : 'Mark done'}: ${st.title}`,
+            onclick: (e) => setEnough(e.currentTarget, st, !ok, redraw) }, ok ? 'Reopen' : 'Mark done') : null);
       })));
   }
 
@@ -123,13 +121,13 @@
     const [d] = await Promise.all([guard(() => api('/api/progress')), loadManageSummary().catch(() => null)]);
     if (!here()) return;
     if (!d) {
-      put(box, h('p', {}, 'Your progress couldn\'t be counted. Your photos are fine.'),
+      put(box, h('p', {}, 'Your progress didn\'t load. Your photos are fine.'),
         h('div', {}, h('button', { onclick: () => window.progressPanel(box) }, 'Try again')));
       return;
     }
     const left = h('section', { class: 'prog-left' });
     // empty prints keep the place of the photos, which can take a few seconds with many names
-    const people = d.named ? h('section', { class: 'prog-people' }, h('h3', {}, 'Finding your people…'),
+    const people = d.named ? h('section', { class: 'prog-people' }, h('h3', {}, 'Loading People…'),
       h('div', { class: 'prog-prints waiting', 'aria-hidden': 'true' }, Array.from({ length: 8 }, () => h('span')))) : null;
     put(box, story(d.story), people, h('div', { class: 'prog-two' }, done(d.done), left), byYear(d.years));
     drawLeft(left, manageSummary);
