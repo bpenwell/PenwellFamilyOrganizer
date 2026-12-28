@@ -83,6 +83,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `Engine` reads a blank line of the widest size first: with a narrow one first, OpenCV 5.1 ends the whole app on Windows at the next wide one
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
+  * `circles.py` who stands together on the People map (`viewPeopleMap` in people.js): links somebody entered hold tightest (the family asked for this), a couple with their children is a home, and a child
+    with a family has a home of its own under the parents' one, joined by lines; everybody else by the photos they share, measured against how many each is in. Flat on purpose, with no graph library
   * `diag.py` error ids with stack traces, "Report problem" details (was Copy diagnostics), watches every catalog save (who holds the
     write lock, saves over 2 s logged), finds other copies of the app still running
   * `licensing.py` product keys (docs/licensing.md): offline Ed25519 check of website keys, key in settings.json and on
