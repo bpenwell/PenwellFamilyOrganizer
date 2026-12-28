@@ -62,10 +62,9 @@ def _where(lib: Library, params: dict) -> tuple[str, list, list[dict], list[str]
     phrases: list[str] = []
     for ch in chips:
         if ch["type"] == "tag":
-            qs = ",".join("?" * len(ch["tag_ids"]))
-            where += (f" AND (p.id IN (SELECT photo_id FROM photo_tags WHERE status!='rejected' AND tag_id IN ({qs}))"
-                      f" OR {SAID})")
-            args += list(ch["tag_ids"]) + [_like(ch["phrase"])]
+            sql, targs = search.build_where(lib, {}, [ch])
+            where += f" AND (({sql}) OR {SAID})"
+            args += targs + [_like(ch["phrase"])]
             phrases.append(ch["phrase"])
         elif ch["type"] == "birthday" and ch in spoken:  # "Theo's birthday": the date, or Theo and "birthday" said
             sql, bargs = search.build_where(lib, {}, [ch])

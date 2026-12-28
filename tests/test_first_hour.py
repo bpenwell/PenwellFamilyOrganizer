@@ -39,7 +39,7 @@ def test_search_finds_apostrophes_either_way(lib):  # noqa: F811
     scan(lib)
     both = ["Grandma's 80th.jpg", "Grandma’s garden.jpg"]
     assert _names(lib, "grandma's") == both
-    assert _names(lib, "grandmas") == both
+    assert set(both) <= set(_names(lib, "grandmas"))  # and "letter from grandma": a plural finds the one too
     assert not search.parse_query(lib, "' - ;")  # punctuation alone isn't a word
 
 
