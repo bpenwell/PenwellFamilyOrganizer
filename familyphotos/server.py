@@ -18,7 +18,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, ahead, ai_tags, always, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, longtasks, merge,
+from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, longtasks, merge,
                metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress
 from .catalog import Library, now
@@ -2205,8 +2205,7 @@ def _start_wifi(lib: Library, dest: str, ip: str = ""):
     """Receive from phones (call with the lock held)."""
     from . import phones
 
-    keep = always.on(lib) and licensing.unlocked_for(lib)
-    rx = phones.WifiReceiver(lib, dest, ip=ip or (always.address(lib) if keep else "") or None)
+    rx = phones.WifiReceiver(lib, dest, ip=ip or None)
 
     def stopped(folders, rx=rx):
         rx.adding = bool(folders)
@@ -2215,71 +2214,8 @@ def _start_wifi(lib: Library, dest: str, ip: str = ""):
     rx.on_stop = stopped
     rx.waits_for = _phone_waits_for
     rx.on_quiet = lambda folders, n, rx=rx: _wifi_quiet(rx, folders, n)
-    rx.always = keep
     STATE.wifi = rx.start()
-    if keep:
-        rx._sync_job()
-        try:
-            rx.use_immich()
-        except phones.CantImport:  # (noted already) LocalSend and the phone page still work
-            pass
-        if ip:
-            always.turn(lib, True, ip)
     return rx
-
-
-def _always_look(now: bool = False) -> None:
-    """"Import new photos automatically": is it on for this library, and listening on the right address?"""
-    from . import phones
-
-    lib, rx = STATE.lib, STATE.wifi
-    if lib is None or STATE.closing or not always.on(lib):
-        return
-    moved = bool(rx and rx.on and rx.always and rx.net_state() == "changed")  # (outside the lock: a network can take its time)
-    if drive_gone(lib):
-        return
-    with STATE.lock:
-        if STATE.closing or STATE.lib is not lib or not always.on(lib):
-            return
-        if not licensing.unlocked_for(lib):
-            if rx is not None:
-                rx.always = False
-            return
-        rx = STATE.wifi
-        if rx is not None and rx.lib.lib_dir == lib.lib_dir:
-            if rx.on and not (moved and rx.always and not rx.active):
-                if rx.always and rx.immich is None:
-                    rx.use_immich()
-                return
-            if rx.on:
-                rx.stop("closed", wait=False)
-            elif rx.stopped_reason in ("cancelled", "stopped", "") and rx.always:
-                always.turn(lib, False)  # somebody stopped it ("": a moment ago, `_watch` hasn't written the reason yet)
-                return
-            elif rx.adding or (not now and time.time() - rx.stopped_at < always.AFTER):
-                return
-        try:
-            _start_wifi(lib, phones.options(lib)["dest"]).last_pc = 0.0  # nobody has the import page open for it
-            always.trouble = ""
-        except phones.CantImport as e:
-            always.trouble = str(e)
-
-
-def _keep_receiving() -> None:
-    while not AUTO_IMPORT_STOP.wait(always.EVERY):
-        try:
-            _always_look()
-        except Exception as e:  # noqa: BLE001 - tried again at the next look
-            if str(e) != always.trouble:
-                diag.record("Import new photos automatically", e)
-            always.trouble = str(e)
-
-
-def always_status(lib: Library) -> dict:
-    rx = STATE.wifi
-    on = always.on(lib)
-    listening = bool(on and rx and rx.on and rx.always and rx.immich and not rx.immich.deaf() and rx.lib.lib_dir == lib.lib_dir and rx.net_state() == "ok")
-    return {"on": on, "listening": listening, "trouble": always.trouble if on and not listening else ""}
 
 
 def phones_post(path: str, body: dict) -> dict:
@@ -2379,25 +2315,6 @@ def phones_post(path: str, body: dict) -> dict:
                 dest = phones.clean_dest(lib, body.get("dest"))
                 phones.save_options(lib, dest)
                 return _start_wifi(lib, dest, str(body.get("ip") or "")).status()
-        if path in ("/api/phones/always", "/api/phones/always/off"):
-            want = path == "/api/phones/always"
-            why = phones.can_import(lib) if want else None
-            if why:
-                raise ApiError(409, why)
-            with STATE.lock:
-                rx = STATE.wifi if STATE.wifi and STATE.wifi.on and not STATE.wifi.closing else None
-                always.turn(lib, want, rx.ip if rx else "")
-                if rx:
-                    rx.last_phone = time.time()  # turned off: from now on it ends like any import
-                    if want:
-                        rx.use_immich()
-                    rx.always = want
-                    rx._sync_job()
-            if want and not rx:
-                if STATE.wifi:
-                    STATE.wifi.always = False  # it was stopped before: that doesn't count any more
-                _always_look(now=True)
-            return always_status(lib)
         if path == "/api/phones/wifi/immich":  # whole albums, with the Immich app: the import page's first choice
             rx = STATE.wifi
             if rx is None or not rx.on:
@@ -2428,8 +2345,6 @@ def phones_post(path: str, body: dict) -> dict:
             if rx is None:
                 return {"on": False}
             # Cancel stops at once; the phone still has a half-sent file. Finish waits for files on their way.
-            if body.get("cancel") and rx.always:
-                always.turn(lib, False)
             rx.stop("cancelled" if body.get("cancel") else "finished" if body.get("finish") else "closed",
                     wait=not body.get("cancel"))
             return rx.status()
@@ -3582,8 +3497,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(STATE.deleting.status() if STATE.deleting else {"state": "none"})
         if path == "/api/phones":
             return self._json(phones_info())
-        if path == "/api/phones/always":
-            return self._json(always_status(STATE.require_lib()))
         if path == "/api/phones/preview":
             return self._json(phones_preview((params.get("source") or [""])[0], (params.get("refresh") or [""])[0] == "1"))
         if path == "/api/phones/shown":
@@ -5248,5 +5161,4 @@ def make_server(port: int = 0) -> platforms.WebServer:
     merge.clean_up()
     if not os.environ.get("FAMILYPHOTOS_NO_AUTOIMPORT"):
         threading.Thread(target=_auto_import_loop, daemon=True).start()
-        threading.Thread(target=_keep_receiving, daemon=True).start()
     return srv
