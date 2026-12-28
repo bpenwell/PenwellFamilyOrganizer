@@ -74,7 +74,7 @@ function phAddPhone(again) {
       const come = again ? (one && !one.password ? one : null) : known && list.find((p) => !known.includes(p.id));
       if (come && form.el.isConnected) {
         put(form.el);
-        put(status, h('div', { class: 'ph-connected' }, h('span', {}, h('b', {}, `✓ ${come.name} is signed in.`), ' Choose albums in Immich and turn on Enable Backup.')));
+        put(status, h('div', { class: 'ph-connected' }, h('span', {}, h('b', {}, withIcon('check', `${come.name} is signed in.`)), ' Choose albums in Immich and turn on Enable Backup.')));
         return;
       }
       known = known || list.map((p) => p.id);

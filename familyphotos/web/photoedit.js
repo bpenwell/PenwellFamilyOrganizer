@@ -23,7 +23,7 @@ function photoTagChip(it, t, after, canEdit) {
   t.status === 'review' && canEdit ? h('button', { class: 'link tag-keep', 'aria-label': 'Keep tag', title: 'The AI wasn\'t sure. Keep it?', onclick: async () => {
     const r = await guard(() => api('/api/review', { decisions: [{ photo_id: it.id, tag_id: t.id, accept: true }] }));
     if (r) { setReviewCount(r.remaining); after(); }
-  } }, '✓') : null,
+  } }, icon('check')) : null,
   editable ? h('button', { class: 'link tag-x', 'aria-label': 'Remove tag', title: 'Take it off this photo', onclick: async () => {
     // gone at once; the catalog catches up in the background and the tag comes back only if that fails
     chip.classList.add('removing');

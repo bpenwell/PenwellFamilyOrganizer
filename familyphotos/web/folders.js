@@ -67,8 +67,8 @@ function folderNav({ at = '', onpick, ondrop, target }) {  // `target`: photos g
   };
   const row = (path, f) => {
     const kids = h('ul', { hidden: true });
-    const turn = h('button', { type: 'button', class: 'tree-turn' + (f && !f.more && !f.reading ? ' none' : ''), 'aria-expanded': 'false', 'aria-label': `Folders in ${folderName(path)}`, onclick: () => (kids.hidden ? open() : shut()) }, '▸');
-    const shut = () => { kids.hidden = true; turn.textContent = '▸'; turn.setAttribute('aria-expanded', 'false'); };
+    const turn = h('button', { type: 'button', class: 'tree-turn' + (f && !f.more && !f.reading ? ' none' : ''), 'aria-expanded': 'false', 'aria-label': `Folders in ${folderName(path)}`, onclick: () => (kids.hidden ? open() : shut()) }, icon('right'));
+    const shut = () => { kids.hidden = true; put(turn, icon('right')); turn.setAttribute('aria-expanded', 'false'); };
     const fill = (list) => {
       const have = new Map([...kids.children].map((li) => [li._path, li]));
       have.forEach((li, p) => { if (!list.some((x) => x.path === p)) { li.remove(); rows.delete(p); } });
@@ -80,7 +80,7 @@ function folderNav({ at = '', onpick, ondrop, target }) {  // `target`: photos g
       if (!list) return;
       fill(list);
       kids.hidden = !list.length;
-      turn.textContent = kids.hidden ? '▸' : '▾';
+      put(turn, icon(kids.hidden ? 'right' : 'down'));
       turn.setAttribute('aria-expanded', String(!kids.hidden));
       if (now != null) mark(now);
       if (target && list.length === 1 && !path) rows.get(list[0].path).open();  // only one folder on the drive: what's in it
@@ -293,7 +293,7 @@ window.labelsPanel = async function foldersPanel(box) {
 
   const putTag = (tag, f) => {
     const more = f.tags_inside || [];
-    put(tag, h('span', { class: 'fo-tag-name' }, tagOf(f)), more.length ? h('span', { class: 'small' }, ` + ${more.length === 1 ? more[0] : `${more.length} more`}`) : null, h('span', { 'aria-hidden': 'true' }, ' ▾'));
+    put(tag, h('span', { class: 'fo-tag-name' }, tagOf(f)), more.length ? h('span', { class: 'small' }, ` + ${more.length === 1 ? more[0] : `${more.length} more`}`) : null, icon('down'));
     tag.title = more.length ? `Folders inside have other labels: ${more.join(', ')}` : '';
     tag.setAttribute('aria-label', `Label of ${f.name}: ${tagOf(f)}${more.length ? `, and inside ${more.join(', ')}` : ''}`);
   };
@@ -362,7 +362,7 @@ window.labelsPanel = async function foldersPanel(box) {
   const tile = (it, i) => {
     const c = h('div', { class: 'cell fo-shot' + (picked.has(it.id) ? ' selected' : ''), 'data-i': i, tabindex: 0, role: 'button', 'aria-label': `${it.filename}. Enter opens it, Space picks it.`, title: `${it.filename}\n${fmtDate(it.taken_at, true)}`, style: { '--r': String(cellRatio(it)) }, draggable: 'true' },
       it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb), loading: 'lazy', decoding: 'async', alt: it.filename, draggable: 'false' }) : h('div', { class: 'noimg' }, it.filename),
-      it.kind === 'video' ? h('span', { class: 'vid' }, '▶ video') : null, h('span', { class: 'sel', 'aria-hidden': 'true', onclick: (e) => { e.stopPropagation(); toggle(i, e.shiftKey); } }));
+      it.kind === 'video' ? h('span', { class: 'vid' }, withIcon('play', 'video')) : null, h('span', { class: 'sel', 'aria-hidden': 'true', onclick: (e) => { e.stopPropagation(); toggle(i, e.shiftKey); } }));
     c.addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey || picked.size) toggle(i, e.shiftKey); else openViewerList(photos, i, redraw); });
     c.addEventListener('keydown', (e) => { if (e.key === 'Enter') openViewerList(photos, i, redraw); if (e.key === ' ') { e.preventDefault(); toggle(i); } });
     c.addEventListener('dragstart', (e) => { FOLD.drag = { ids: picked.has(it.id) ? [...picked] : [it.id], from: at }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', it.filename); });
@@ -436,7 +436,7 @@ window.labelsPanel = async function foldersPanel(box) {
     S.folderAt = path;
     syncRoute(); shownKey = routeKey(location.hash);
     const parts = path ? path.split('/') : [];
-    put(crumbs, parts.length ? h('button', { type: 'button', class: 'fo-up', title: 'Up one folder', 'aria-label': 'Up one folder', onclick: () => open(upOf(path)) }, '↑') : null,
+    put(crumbs, parts.length ? h('button', { type: 'button', class: 'fo-up', title: 'Up one folder', 'aria-label': 'Up one folder', onclick: () => open(upOf(path)) }, icon('arrowup')) : null,
       ['', ...parts].map((p, i) => [i ? h('span', { class: 'muted', 'aria-hidden': 'true' }, '›') : null, i === parts.length ? h('b', {}, i ? p : folderName('')) : h('button', { type: 'button', class: 'link', onclick: () => open(parts.slice(0, i).join('/')) }, i ? p : folderName(''))]));
     nav.show(path);
     if (!keep) { put(shots); photos = []; total = null; drawBar(); }

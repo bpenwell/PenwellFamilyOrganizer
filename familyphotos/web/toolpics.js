@@ -34,9 +34,9 @@ window.viewThumbs = async function viewThumbs(v, again) {
   const pages = Math.max(1, Math.ceil(r.total / TH.per));
   const go = (p) => { TH.page = Math.max(0, Math.min(pages - 1, p)); reload(true); };
   const pager = () => h('span', { class: 'pager' },
-    h('button', { disabled: TH.page === 0, onclick: () => go(TH.page - 1), 'aria-label': 'Previous page' }, '‹'),
+    h('button', { disabled: TH.page === 0, onclick: () => go(TH.page - 1), 'aria-label': 'Previous page' }, icon('left')),
     h('span', { class: 'small' }, r.total ? `${(TH.page * TH.per + 1).toLocaleString()}–${Math.min(r.total, (TH.page + 1) * TH.per).toLocaleString()} of ${r.total.toLocaleString()}` : '0'),
-    h('button', { disabled: TH.page >= pages - 1, onclick: () => go(TH.page + 1), 'aria-label': 'Next page' }, '›'));
+    h('button', { disabled: TH.page >= pages - 1, onclick: () => go(TH.page + 1), 'aria-label': 'Next page' }, icon('right')));
   const keep = async (ids, on) => {
     if (!await guard(() => api('/api/thumbnails/keep', { ids, on }))) return;
     toast(on ? `Kept ${plural(ids.length, 'picture')}. ${ids.length === 1 ? 'It won\'t' : 'They won\'t'} be listed again.` : `Put ${plural(ids.length, 'picture')} back on the list.`);

@@ -75,7 +75,7 @@
     return h('button', { class: 'lt-row lt-page', 'data-page': p.page, onclick: () => openTool(p.page) }, h('span'),
       h('div', { class: 'lt-text' }, h('div', {}, h('b', {}, t.title)),
         h('div', { class: 'small muted' }, [p.part ? 'Not finished' : '', leftWords(p), p.part ? 'It goes on where it stopped.' : PAGE_LINES[p.page]].filter(Boolean).join(' · '))),
-      h('b', { class: 'lt-time' }, taskTime(p.from, p.to)), h('span', { class: 'step-go', 'aria-hidden': 'true' }, '›'));
+      h('b', { class: 'lt-time' }, taskTime(p.from, p.to)), h('span', { class: 'step-go', 'aria-hidden': 'true' }, icon('right')));
   }
 
   window.longTasksPanel = function (box) {
@@ -116,11 +116,11 @@
           h('div', { class: 'lt-text' }, h('b', {}, t.name), h('div', { class: 'small muted' }, 'Paused')), h('b', { class: 'lt-time' }),
           h('button', { onclick: (e) => busy(e.currentTarget, '…', async () => { await guard(() => api(`/api/jobs/${t.key}/resume`, {})); await load(true); }) }, 'Resume')))] : null,
         todo.length ? [h('h3', {}, 'To do'), todo.map((t) => pickRow(t, drawGo))] : null,
-        !going.length && !paused.length && !todo.length ? h('p', { class: 'lt-none' }, '✓ Everything here is done. New photos bring new tasks.') : null], force);
+        !going.length && !paused.length && !todo.length ? h('p', { class: 'lt-none' }, withIcon('check', 'Everything here is done. New photos bring new tasks.')) : null], force);
       fill(pages, last.pages, () => (last.pages.length ? [h('h3', {}, 'On their own page'), last.pages.map(pageRow)] : []), force);
       fill(done, finished.map((t) => t.key), () => {
         if (!finished.length) return [];
-        const d = h('details', { class: 'lt-done', open: LT.open }, h('summary', {}, `Done (${finished.length})`), h('ul', {}, finished.map((t) => h('li', { 'data-task': t.key }, `✓ ${t.name}`))));
+        const d = h('details', { class: 'lt-done', open: LT.open }, h('summary', {}, `Done (${finished.length})`), h('ul', {}, finished.map((t) => h('li', { 'data-task': t.key }, withIcon('check', t.name)))));
         d.addEventListener('toggle', () => { LT.open = d.open; });
         return d;
       }, force);

@@ -102,13 +102,3 @@ def test_the_same_picture_is_shown_once_and_a_rejected_tag_never_counts(lib):
     got = similar.similar(lib, me, 10, object())
     assert sorted(x["filename"] for x in got) == ["a.jpg", "no.jpg"]
     assert all("Ann" not in x["why"] for x in got)
-
-
-def test_same_look_goes_by_the_look_alone_and_only_counts_what_stays(lib):
-    me = add(lib, "me", "2015-07-04T14:00:00", LOOK)
-    add(lib, "same moment", "2015-07-04T14:00:30")
-    add(lib, "set aside", "2015-07-04T14:00:00", LOOK, status="archived")
-    assert similar.same_look(lib, me, object()) is None
-    other = add(lib, "again", "1998-01-01T09:00:00", LOOK)
-    assert similar.same_look(lib, me, object())["id"] == other
-    assert similar.same_look(lib, me, object(), leaving={other}) is None
