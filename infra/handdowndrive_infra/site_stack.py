@@ -353,7 +353,7 @@ class HandDownDriveSiteStack(cdk.Stack):
     def _ai(self, fn, model):
         """The AI behind POST /api/tag: a Bedrock project that keeps nothing (ai_setup/setup.py makes it), and permission for the site to ask
         this one model through it. No key. SETUP goes up to have a deploy try again when the first one couldn't finish."""
-        SETUP = "1"
+        SETUP = "2"
         us = model.startswith("us.")
         bedrock = lambda kind, name, **kw: self.format_arn(service="bedrock", resource=kind, resource_name=name, **kw)  # noqa: E731
         # the US profile sends a request to whichever of these three has room
@@ -367,16 +367,18 @@ class HandDownDriveSiteStack(cdk.Stack):
             timeout=cdk.Duration.minutes(4), log_group=logs.LogGroup(
                 self, "AiSetupLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY))
         setup.add_to_role_policy(iam.PolicyStatement(
-            actions=["bedrock:ListProjects", "bedrock:CreateProject", "bedrock:GetProject", "bedrock:UpdateProject"], resources=["*"]))
+            actions=["bedrock:ListProjects", "bedrock:CreateProject", "bedrock:GetProject", "bedrock:UpdateProject",
+                     "bedrock:GetFoundationModelAvailability"], resources=["*"]))
         setup.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[*may_ask, bedrock("project", "*")]))
         # the first call to a model signs the account up for it. Only this function may, and nobody outside can reach it
         setup.add_to_role_policy(iam.PolicyStatement(
-            actions=["aws-marketplace:Subscribe", "aws-marketplace:ViewSubscriptions"], resources=["*"]))
+            actions=["aws-marketplace:Subscribe", "aws-marketplace:Unsubscribe", "aws-marketplace:ViewSubscriptions"], resources=["*"]))
         project = cdk.CustomResource(
             self, "AiProject", resource_type="Custom::AiProject", properties={"Model": model, "Setup": SETUP},
             service_token=cr.Provider(self, "AiSetupProvider", on_event_handler=setup).service_token)
         project.node.add_dependency(setup.role)
         fn.add_environment("KINSHELF_AI_PROJECT", project.get_att_string("ProjectId"))
+        cdk.CfnOutput(self, "AiSetupSays", value=project.get_att_string("Says"))   # why not, when the AI doesn't answer
         fn.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[*may_ask, bedrock("project", "*")]))
 
     def _alerts(self, alert_email, fn, log_group):
