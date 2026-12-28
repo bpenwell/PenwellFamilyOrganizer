@@ -115,7 +115,7 @@ Headings and labels are short titles with capitals, one to four words, because e
 
 ## Small things
 
-* Sentence case everywhere: "Copy drive", not "Copy Drive". Only the names of tasks and the headings above them have capitals (see Tasks in Activity). No full stop on titles, buttons and statuses.
+* Sentence case everywhere: "Copy drive", not "Copy Drive". Only the names of tasks and the headings above them (see Tasks in Activity) and the titles on the Progress page have capitals. No full stop on titles, buttons and statuses.
 * Numbers as digits, with commas: 1,240 photos. "1 photo", never "1 photo(s)".
 * Contractions are good: "can't", "you're", "it's".
 * No em dashes, arrow chains, "etc." or "e.g." Write "for example" or "such as".
