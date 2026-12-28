@@ -1,5 +1,5 @@
 'use strict';
-/* Manage › Folders (reorganize.py; the internal key stays `organize`): pick how the folders should look,
+/* Manage › Folders › Sort photos (reorganize.py; the internal key stays `organize`): pick how the folders should look,
    fine-tune, preview every move with the photos in front, then move the files as a job with a progress bar.
    Nothing is copied or deleted, names never overwrite each other, and each run can be undone from this page. */
 
@@ -22,14 +22,16 @@ const ORG_LINES = {
   year: 'Just one folder for each year.',
   person: 'A folder for each named person.',
   place: 'A folder for each place tagged.',
+  custom: 'Pick the order yourself.',
 };
 const ORG_TIPS = { person: true, place: true };
 const ORG_MONTHS = [['name', 'July'], ['number', '07'], ['legacy', '2009-07 July']];
 const ORG_MONTH_LAYOUTS = ['year_month', 'year_event'];
+const ORG_LEVELS = [['place', 'Place'], ['year', 'Year'], ['month', 'Month'], ['event', 'Event'], ['person', 'Person'], ['folder', 'Folder it was in']];
 
 // The example folders of a layout, as a list of folder names (the file name is added when drawn). Worked out
 // here so the cards follow the month style and decades options as they change.
-function orgExample(layout, months, decades) {
+function orgExample(layout, months, decades, levels) {
   const year = '2009';
   const month = { name: 'July', number: '07', legacy: '2009-07 July' }[months] || 'July';
   const day = { name: 'July 4 Lake trip', number: '07-04 Lake trip', legacy: '2009-07-04 Lake trip' }[months] || 'July 4 Lake trip';
@@ -38,7 +40,7 @@ function orgExample(layout, months, decades) {
     const parts = l && l.example ? l.example.split('/') : [];
     return parts.length > 1 ? parts.slice(0, -1) : null;
   };
-  let parts = {
+  let parts = layout === 'custom' ? levels.flatMap((l) => ({ place: ['USA', 'Maine'], year: [year], month: [month], event: [day], person: ['Alex'], folder: ['Lake trip'] }[l])) : {
     year_month: [year, month],
     year_event: [year, day],
     year_folder: [year, 'Lake trip'],
@@ -77,6 +79,8 @@ window.organizePanel = async function organizePanel(box) {
   const info = await guard(() => api('/api/reorganize'));
   if (!info) { couldntLoad(box, () => window.organizePanel(box)); return; }
   ORG.info = info;
+  const within = window.ORG_PRESET || '';  // only inside one folder, asked for on the Folders page
+  window.ORG_PRESET = null;
   ORG.preview = null;
   const o = { months: 'name', decades: false, undated: 'folder', videos: 'together', names: 'keep', ...info.options };
   if (!ORG_MONTHS.some(([k]) => k === o.months)) o.months = 'name';
@@ -92,6 +96,19 @@ window.organizePanel = async function organizePanel(box) {
       h('span', { class: 'small muted org-line' }, ORG_LINES[l.key] || l.blurb),
       trees[l.key]);
   }));
+
+  // -- "Your own order": what the folders are named after, from the outside in
+  let levels = (o.levels || ['place', 'year', 'month']).slice();
+  const levelRow = h('div', { class: 'org-levels', role: 'group', 'aria-label': 'Your own order' });
+  const drawLevels = () => {
+    const free = ORG_LEVELS.filter(([k]) => !levels.includes(k));
+    const change = (next) => { levels = next; drawLevels(); drawExamples(); stale(); };
+    put(levelRow, levels.map((l, i) => [i ? h('span', { class: 'muted', 'aria-hidden': 'true' }, '›') : null, h('span', { class: 'org-level' },
+      i ? h('button', { type: 'button', title: 'One step out', 'aria-label': `Move ${ORG_LEVELS.find(([k]) => k === l)[1]} one step out`, onclick: () => { const n = levels.slice(); [n[i - 1], n[i]] = [n[i], n[i - 1]]; change(n); } }, '‹') : null,
+      h('b', {}, ORG_LEVELS.find(([k]) => k === l)[1]),
+      levels.length > 1 ? h('button', { type: 'button', 'aria-label': `Leave out ${ORG_LEVELS.find(([k]) => k === l)[1]}`, onclick: () => change(levels.filter((x) => x !== l)) }, '×') : null)]),
+    free.length ? h('select', { 'aria-label': 'Add a folder inside', onchange: (e) => { e.stopPropagation(); change([...levels, e.target.value]); } }, h('option', { value: '' }, '+ Add'), free.map(([k, label]) => h('option', { value: k }, label))) : null);
+  };
 
   // -- step 2: fine-tune
   const monthSeg = h('div', { class: 'org-seg', role: 'radiogroup', 'aria-label': 'Month folder names' },
@@ -159,6 +176,8 @@ window.organizePanel = async function organizePanel(box) {
 
   const val = (name, dflt) => (box.querySelector(`input[name=${name}]:checked`) || {}).value || dflt;
   const options = () => ({
+    levels,
+    within,
     layout: val('org-layout', 'year_month'),
     dest: dest.value,
     scope: val('org-scope', 'all'),
@@ -174,8 +193,9 @@ window.organizePanel = async function organizePanel(box) {
   });
   const drawExamples = () => {
     const op = options();
-    for (const [k, el] of Object.entries(trees)) put(el, orgMiniTree(orgExample(k, op.months, op.decades)));
-    monthRow.hidden = !ORG_MONTH_LAYOUTS.includes(op.layout);
+    for (const [k, el] of Object.entries(trees)) put(el, orgMiniTree(orgExample(k, op.months, op.decades, levels)));
+    monthRow.hidden = !(op.layout === 'custom' ? levels.some((l) => l === 'month' || l === 'event') : ORG_MONTH_LAYOUTS.includes(op.layout));
+    levelRow.hidden = op.layout !== 'custom';
   };
   // a changed option makes the preview out of date
   const stale = () => { if (ORG.preview) { ORG.preview = null; put(out, h('p', { class: 'small muted org-stale' }, 'Options changed. Preview again to see the moves.')); } };
@@ -202,15 +222,18 @@ window.organizePanel = async function organizePanel(box) {
   }
   const step = (n, title, ...kids) => h('section', { class: 'org-step' }, h('h3', { class: 'org-step-h' }, h('span', { class: 'org-num', 'aria-hidden': 'true' }, n), title), ...kids);
   put(box,
-    h('p', { class: 'org-lead' }, 'Put your photos and videos into tidy folders. You see every move first.', infoTip(ORG_SAFETY)),
+    h('p', { class: 'org-lead' }, within ? `Only the photos in “${within.split('/').join(' › ')}” move, and they stay inside it.` : 'Put your photos and videos into tidy folders. You see every move first.', infoTip(ORG_SAFETY)),
+    within ? h('p', {}, h('button', { class: 'link', onclick: () => window.organizePanel(box) }, 'Sort all your photos instead')) : null,
     info.cant ? h('p', { class: 'org-cant' }, info.cant, ' You can still preview.') : null,
     info.busy ? h('p', { class: 'org-cant' }, info.busy) : null,
     waitingMoves(info.held, () => window.organizePanel(box)),
     old,
-    step(1, 'How should your folders look?', layoutCards),
+    step(1, within ? `How should the folders inside “${within.split('/').pop()}” look?` : 'How should your folders look?', layoutCards, levelRow),
     step(2, 'Fine-tune', h('div', { class: 'org-opts' }, monthRow, decades, together, keep, work, undated, more)),
     step(3, 'Check the moves', h('div', { class: 'row' }, previewBtn), out),
     runsBox);
+  drawLevels();
+  if (within) { more.hidden = true; if (keep) keep.hidden = true; old.remove(); }
   drawExamples();
   drawRuns(runsBox, info.runs, () => window.organizePanel(box));
   if (info.job && ['working', 'paused', 'waiting', 'stopping'].includes(info.job.state)) orgProgress(info.job.undo, () => window.organizePanel(box));
@@ -266,6 +289,7 @@ function showPreview(out, p, reload) {
   if (!p.count) {
     put(out, h('p', { class: 'org-none' }, p.left_work
       ? `Nothing to move. ${plural(p.left_work, 'photo stays', 'photos stay')} with the documents or programs in the same folder.`
+      : p.left_own && p.left_own === p.considered ? `Nothing to move. ${plural(p.left_own, 'photo stays', 'photos stay')} in your own folders.`
       : p.left_kept ? `Nothing to move. ${plural(p.left_kept, 'file stays', 'files stay')} in the folders that are never touched.`
       : p.considered
       ? `Nothing to move. ${p.considered === 1 ? 'Your photo is' : `All ${plural(p.considered, 'photo')} are`} in the right place already.`
@@ -287,6 +311,7 @@ function showPreview(out, p, reload) {
     joins.map((j) => h('li', { class: 'org-joins' }, orgJoins(j))),
     p.left_outside ? h('li', { class: 'org-left-outside' }, `${plural(p.left_outside, 'file')} stay${one(p.left_outside, 's', '')} in folders that aren't part of your library.`) : null,
     p.left_undated ? h('li', {}, `${plural(p.left_undated, 'photo')} without a sure date stay${one(p.left_undated, 's', '')} where ${one(p.left_undated, 'it is', 'they are')}.`) : null,
+    p.left_own ? h('li', { class: 'org-left-own' }, `${plural(p.left_own, 'photo')} stay${one(p.left_own, 's', '')} in your own folders: ${p.own_folders.slice(0, 5).join(', ')}${p.own_folders.length > 5 ? ' and more' : ''}.`) : null,
     p.left_kept ? h('li', { class: 'org-left-kept' }, `${plural(p.left_kept, 'file')} stay${one(p.left_kept, 's', '')} in the folders that are never touched: ${p.kept.slice(0, 5).join(', ')}${p.kept.length > 5 ? ' and more' : ''}.`) : null,
     p.left_work ? h('li', { class: 'org-left-work' }, `${plural(p.left_work, 'photo')} stay${one(p.left_work, 's', '')} with the documents or programs in the same folder. `,
       p.work_folders.length ? h('details', {}, h('summary', {}, 'See the folders'), h('ul', {}, p.work_folders.map((f) => h('li', {}, f || 'Top of the drive')))) : null) : null,

@@ -6,7 +6,7 @@ sorted into the family's folders, without anyone pressing anything (the family a
 
 1. a scan of just those folders: dates, previews, events, and the name of the phone as a tag (`tag_phones`). `fix_dates` runs before the events are made: a picture without
    a date of its own (a screenshot, a saved message) gets the date the phone had for it, instead of 1 January;
-2. `sort_plan`: the same plan file as Manage › Folders, for these photos only, with the layout picked there
+2. `sort_plan`: the same plan file as Sort photos, for these photos only, with the layout picked there
    (or its first choice: year, then month). `reorganize.Reorganizer` applies it, with its undo file, so an import can be
    put back from that page like any other sorting;
 3. `done`: the photos leave the queue, and faces are looked for.
@@ -22,7 +22,7 @@ from __future__ import annotations
 import os
 from datetime import datetime, timedelta
 
-from . import lineage, metadata, reorganize
+from . import lineage, metadata, ownfolders, reorganize
 from .catalog import Library, now
 
 FRESH = timedelta(days=2)  # a phone's date this close to the import may only be the day it was sent
@@ -134,10 +134,13 @@ def follow_dates(lib: Library, ids: list[int]) -> list[str]:
     c = lib.conn()
     ensure_schema(c, lib.db_path)
     o = {**reorganize.default_options(), **(reorganize.saved_options(lib) or {})}
-    out = []
+    places, out = ownfolders.Places(lib), []
     for pid in ids:
         r = c.execute("SELECT path FROM photos WHERE id=? AND status NOT IN ('missing','archived')", (pid,)).fetchone()
-        if r and (o.get("applied") or r["path"].lower().startswith(o["dest"].lower() + "/")):
+        mine = places.own(r["path"].rpartition("/")[0]) if r else None
+        if mine and not mine["layout"]:
+            continue  # in a folder of its own, which doesn't go by date
+        if r and (mine or o.get("applied") or r["path"].lower().startswith(o["dest"].lower() + "/")):
             out.append(r["path"])
             queue(c, r["path"])
     c.commit()

@@ -129,6 +129,14 @@ class Tree:
         self._go_on()
         return node
 
+    def again(self, path: str) -> Node | None:
+        """Read one folder once more: somebody made a folder in it, or moved photos."""
+        node = self.reach(path)
+        if node is not None:
+            self._read(node)
+        self._go_on()
+        return node
+
     def ahead(self, paths: list[str], counts: list[str] = (), wait: float = WAIT) -> dict:
         """The folders on screen, which go before all the others: `paths` as far as they're read, each with the ones inside;
         `counts` only for how many photos were found in them by now."""
