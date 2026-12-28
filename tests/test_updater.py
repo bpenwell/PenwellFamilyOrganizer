@@ -253,7 +253,9 @@ def test_macs_never_hold_back_a_release_and_get_only_what_was_tested():
     assert "not acquired by Runner" in again and "checks: read" in again
     # only what is missing is done again, and never without an end; mac-again.yml knows the releases by the name mac.yml gives them
     assert "rerun-failed-jobs" in again and '"$TRY" -ge 6' in again and "gh workflow run" not in again
-    assert "'Mac downloads for'" in mac and "'Mac downloads for'" in again and "workflows: [Mac]" in again and mac.startswith("name: Mac\n")
+    assert "'Mac downloads for'" in mac and 'startswith(\\"Mac downloads for\\")' in again
+    # started by mac.yml itself, also when a job was "cancelled": GitHub sends no workflow_run for a run that a workflow started
+    assert "gh workflow run mac-again.yml" in jobs["mac_again"] and "if: ${{ always() && " in jobs["mac_again"] and "\n  workflow_run:" not in again
     # one release at a time, the newest of those that wait, and the one at work finishes: else a release every half hour means no Mac file ever
     top = mac[:mac.index("\njobs:\n")]
     assert "inputs.publish && github.run_attempt == 1 && 'release'" in top and "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in top
