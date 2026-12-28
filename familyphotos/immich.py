@@ -43,6 +43,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import unquote, urlparse
 
 from . import homename, immichlive, importclock, knownsums, livephotos, metadata, paths, phonelogins, platforms
+from .catalog import add_column
 
 HTTP_PORT = 53319
 VERSION = (4, 0, 1)       # the Immich we answer like: the app asks for nothing newer than this knows
@@ -98,7 +99,7 @@ class Seen:
             self.db.execute("CREATE TABLE IF NOT EXISTS sums (n INTEGER PRIMARY KEY AUTOINCREMENT, lib TEXT NOT NULL,"
                             " sha1 TEXT NOT NULL, id TEXT NOT NULL, kind TEXT, taken TEXT, at TEXT, UNIQUE(lib, sha1))")
             if "drive" not in {r[1] for r in self.db.execute("PRAGMA table_info(sums)")}:  # 0: a phone sent it; else the last look at the drive that found it
-                self.db.execute("ALTER TABLE sums ADD COLUMN drive INTEGER NOT NULL DEFAULT 0")
+                add_column(self.db, "sums", "drive INTEGER NOT NULL DEFAULT 0")
             self.db.executemany("INSERT OR IGNORE INTO meta VALUES (?, ?)", [("user", str(uuid.uuid4())), ("computer", str(uuid.uuid4()))])
         self.user, self.computer = (self.db.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()[0] for k in ("user", "computer"))
         self.logins = phonelogins.Logins(self.db, self.lock, self.user)
