@@ -127,7 +127,7 @@ app's own settings folder.
 Every push to `main` runs the tests on Windows and Linux, builds `HandDownDrive.exe` and `HandDownDrive-linux.AppImage`, opens and
 updates both the way a person would, and publishes them as the release for the version in `familyphotos/__init__.py`
 (`.github/workflows/build.yml`). The same is done beside it on two kinds of Mac, and the `.dmg` files join that release when they pass
-(`.github/workflows/mac.yml`), one release at a time and only the newest of those that wait, because GitHub has few Macs. `python tools/build_app.py` makes the download for the Mac or Linux computer it runs on. The version and
+(`.github/workflows/mac.yml`), one release at a time and only the newest of those that wait, because GitHub has few Macs. `mac-again.yml` does the jobs again that got none. `python tools/build_app.py` makes the download for the Mac or Linux computer it runs on. The version and
 `CHANGELOG.md` are updated by that build from the notes in `changes/`, so a pull request adds a note there and never
 bumps the version itself (see `changes/README.md`).
 

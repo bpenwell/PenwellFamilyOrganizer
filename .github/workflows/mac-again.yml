@@ -1,0 +1,53 @@
+name: Mac, again
+
+# A job that GitHub found no Mac for is given up, after a quarter of an hour or after three hours. When that happened to a release, only
+# those jobs are done again, a few times: what passed stays, and the downloads join the release once all of it has passed.
+# A test that fails is never tried again. A run can't start its own jobs again while it is going, so this is a workflow of its own.
+
+on:
+  workflow_run:
+    workflows: [Mac]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  again:
+    # not for pull requests, nor for a try by hand that isn't published (mac.yml names the runs)
+    if: >-
+      github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion != 'success'
+      && startsWith(github.event.workflow_run.display_title, 'Mac downloads for')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write   # starts the jobs again
+      checks: read   # GitHub's note on a job it gave up
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          TRY: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[] | select(.name | test("^mac_(tests|app)"))
+            | "\(.conclusion) after \(.steps | length) steps: \(.id) \(.name)"' | tee jobs.txt
+          grep -v '^success ' jobs.txt > missed.txt || true
+          # A job that was given up is "cancelled" and has no steps
+          if [ ! -s missed.txt ] || grep -qv '^cancelled after 0 steps: ' missed.txt; then
+            echo "Something failed on a Mac, so it isn't tried again"
+            exit 0
+          fi
+          # A run that a newer one replaced, or that somebody stopped, looks the same: only GitHub's note on the job says that no Mac was free
+          for job in $(sed 's/^cancelled after 0 steps: \([0-9]*\) .*/\1/' missed.txt); do
+            if ! gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" --jq '.[].message' | grep -q 'not acquired by Runner'; then
+              echo "This run was stopped or replaced by a newer one, so it isn't tried again"
+              exit 0
+            fi
+          done
+          # Nothing passed yet and a newer version is at it: that one needs the Macs more
+          newer=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mac.yml/runs?event=workflow_dispatch&per_page=30" --jq "[.workflow_runs[]
+            | select(.id > $RUN and .status != \"completed\" and (.display_title | startswith(\"Mac downloads for\")))] | length")
+          if [ "$newer" -gt 0 ] && ! grep -q '^success ' jobs.txt; then echo "A newer version has its turn, so this one isn't tried again"; exit 0; fi
+          if [ "$TRY" -ge 6 ]; then echo "No Mac was free in 6 tries. Start the workflow Mac by hand for this release later"; exit 1; fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs"
+          echo "Trying these again: $(cut -d' ' -f6- missed.txt | paste -sd, -)"

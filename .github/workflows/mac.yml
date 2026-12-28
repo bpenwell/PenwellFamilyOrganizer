@@ -34,17 +34,15 @@ on:
         description: "Put the downloads with that version's release"
         type: boolean
         default: true
-      try:
-        description: "Which try this is (it tries again by itself when GitHub had no Mac free)"
-        default: "1"
 
 permissions:
   contents: read
 
 # Releases take turns: one at a time, and of those that wait only the newest is kept (GitHub cancels the one that waited before it).
 # The one at work is never stopped for a newer one: with a release every half hour and hours of waiting for a Mac, none would ever finish.
+# What mac-again.yml tries again is a job or two of a release that is nearly done: that waits for nobody and takes nobody's turn.
 concurrency:
-  group: mac-${{ github.event.pull_request.number || inputs.publish && 'release' || inputs.ref }}
+  group: mac-${{ github.event.pull_request.number || inputs.publish && github.run_attempt == 1 && 'release' || inputs.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -170,40 +168,3 @@ jobs:
           done
           echo "$tag never came out, so nothing was added"
           exit 1
-
-  # A job that got no Mac in a quarter of an hour is given up by GitHub. It is then "cancelled" and has no steps, and !cancelled() is
-  # false here, so this asks with always(). A run that a newer one replaced, or that somebody stopped, looks the same: only GitHub's
-  # note on the job says that no Mac was free. Then all of it is tried again, a few times, unless a newer version waits for its turn: one more
-  # try would take its place. A test that fails is never tried again
-  mac_again:
-    needs: [mac_tests, mac_app]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publish && (needs.mac_tests.result != 'success' || needs.mac_app.result != 'success') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write   # starts this workflow again
-      checks: read   # GitHub's note on a job it gave up
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          REF: ${{ inputs.ref }}
-          TRY: ${{ inputs.try }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[]
-            | select(.name | test("^mac_(tests|app)")) | select(.conclusion != "success")
-            | "\(.conclusion) after \(.steps | length) steps: \(.id) \(.name)"' | tee missed.txt
-          if [ ! -s missed.txt ] || grep -qv '^cancelled after 0 steps: ' missed.txt; then
-            echo "Something failed on a Mac, so it isn't tried again"
-            exit 0
-          fi
-          for job in $(sed 's/^cancelled after 0 steps: \([0-9]*\) .*/\1/' missed.txt); do
-            if ! gh api "repos/$GITHUB_REPOSITORY/check-runs/$job/annotations" --jq '.[].message' | grep -q 'not acquired by Runner'; then
-              echo "This run was stopped or replaced by a newer one, so it isn't tried again"
-              exit 0
-            fi
-          done
-          newer=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mac.yml/runs?event=workflow_dispatch&per_page=30" --jq "[.workflow_runs[]
-            | select(.id != $GITHUB_RUN_ID and .status != \"completed\" and (.display_title | startswith(\"Mac downloads for\")))] | length")
-          if [ "$newer" -gt 0 ]; then echo "A newer version is waiting for the Macs, so this one isn't tried again"; exit 0; fi
-          if [ "$TRY" -ge 6 ]; then echo "No Mac was free in 6 tries. Start this workflow by hand with $REF later"; exit 1; fi
-          gh workflow run mac.yml --repo "$GITHUB_REPOSITORY" --ref main -f "ref=$REF" -f publish=true -f "try=$((TRY + 1))"
