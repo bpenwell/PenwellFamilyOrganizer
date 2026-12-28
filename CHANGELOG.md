@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.85.0 — 2026-12-28
+
+You can now email shared people from Gmail, Outlook.com or Yahoo Mail, with the message already written.
+
+- On the People page, press Share people. Add the file to the email yourself, and give them the code by phone or text.
+- The email tells them where to get the app and what to press.
+- A note that someone shared people with you now stays until you've opened their file.
+
 ## 2.84.2 — 2026-12-28
 
 The search page is calmer: ideas from your own photos now roll through the search box one at a time, instead of rows of buttons.
