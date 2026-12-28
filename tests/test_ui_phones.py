@@ -64,7 +64,7 @@ def page(env, tmp_path, monkeypatch):  # noqa: F811
             job.stop.set()
 
 
-SETUP = (".ph-qr", ".ph-how", ".ph-lead", ".ph-always-place", ".ph-help", ".ph-finish")
+SETUP = (".ph-qr", ".ph-how", ".ph-lead", ".ph-later", ".ph-help", ".ph-finish")
 
 
 def test_import_from_a_card_sorts_them_and_shows_their_year(page):
