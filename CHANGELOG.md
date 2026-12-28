@@ -2,6 +2,18 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.88.1 — 2026-12-28
+
+The Progress page is easier to read, with short, clear labels.
+
+- The top line now reads Photos at Start, Added, Removed and Photos Now.
+- "That's enough" is now called "Mark done", and "Open again" is "Reopen".
+
+Long tasks now have shorter names, such as "Video Transcription" and "Finding Faces", and they are all in one list.
+
+- Open Manage, then Clean up, then Long tasks.
+- Sorting photos, copying your drive and checking your second copy are on that list too, each with a button that opens its page.
+
 ## 2.88.0 — 2026-12-28
 
 You can now look through random photos right on the search page, with the name of your drive under them.

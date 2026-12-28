@@ -26,7 +26,7 @@ import uuid
 from collections import Counter
 from datetime import datetime
 
-from . import claude_tags, datefix, diag, dupes, faces, jobs, lineage, paths, people, tagkinds, transcribe
+from . import claude_tags, clone, datefix, diag, dupes, faces, jobs, lineage, paths, people, tagkinds, transcribe
 from .catalog import Library, now
 from .metadata import UNCERTAIN_SOURCES
 
@@ -501,31 +501,26 @@ def _better_date(s, p) -> bool:
     return not (s["date_source"] in UNCERTAIN_SOURCES or not s["date_source"] or (not guess and (s["date_source"] != "user" or s["taken_at"] == p["taken_at"])))
 
 
-def something_to_add(s, d, pairs, person) -> set[int]:
-    """The photos there that know something their photo here doesn't: a name, a tag, a date, a story. Only these are gone through;
-    most photos of a big drive have nothing to add. Reads each table once. `person`: their name for somebody -> the name here."""
-    out: set[int] = set()
+def speech_to_add(s, d, pairs) -> set[int]:
+    """The videos there with their speech written down that have none here."""
+    heard = {r[0] for r in s.execute("SELECT t.photo_id FROM transcript_progress t JOIN photos p ON p.id=t.photo_id WHERE t.state='done' AND p.kind='video'")}
+    here = {r[0] for r in d.execute("SELECT photo_id FROM transcript_segments UNION SELECT photo_id FROM transcript_progress")} if heard else set()
+    ours = {r[0] for r in d.execute(f"SELECT id FROM photos WHERE {LIVE}")} - here if heard else set()
+    return {sid for sid in heard if any(same and pid in ours for pid, same in pairs.get(sid, ()))}
+
+
+def pets_to_add(s, d, pairs) -> set[int]:
+    """The photos there with a pet's name that isn't on them here."""
+    return _tags_to_add(s, d, pairs, lambda n: n, "t.grp='Pets'")
+
+
+def _tags_to_add(s, d, pairs, person, which: str, but: set[int] | frozenset = frozenset()) -> set[int]:
+    sql = f"SELECT pt.photo_id, t.grp, t.name, pt.source, pt.status, pt.confidence FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE {which}"
     here = {pid for v in pairs.values() for pid, _ in v}
-    FIELDS = "id, path, kind, taken_at, date_source, priority"
-    ours = {r["id"]: r for r in d.execute(f"SELECT {FIELDS} FROM photos WHERE {LIVE}") if r["id"] in here}
-    told: dict[str, set[str]] = {}
-    for path, body in s.execute("SELECT target_key, body FROM stories WHERE target='photo'"):
-        told.setdefault(path, set()).add(body)
-    told_here = {(r[0].lower(), r[1]) for r in d.execute("SELECT target_key, body FROM stories WHERE target='photo'")} if told else set()
-    heard = {r[0] for r in s.execute("SELECT photo_id FROM transcript_progress WHERE state='done'")}
-    heard_here = {r[0] for r in d.execute("SELECT photo_id FROM transcript_segments UNION SELECT photo_id FROM transcript_progress")} if heard else set()
-    scanned, scanned_here = ({r[0] for r in c.execute("SELECT photo_id FROM face_scans")} for c in (s, d))
-    for r in s.execute(f"SELECT {FIELDS} FROM photos"):
-        for pid, same in pairs.get(r["id"], ()):
-            p = ours.get(pid)
-            if p is not None and (any((p["path"].lower(), x) not in told_here for x in told.get(r["path"], ())) or r["priority"] == 1 and p["priority"] == 0 or _better_date(r, p) or _other_date(r, p) or same and (
-                    r["id"] in scanned and pid not in scanned_here or r["kind"] == "video" and r["id"] in heard and pid not in heard_here)):
-                out.add(r["id"])
-    tags = {(r[0], r[1], r[2].lower()): (r[3], r[4]) for r in d.execute(
-        "SELECT pt.photo_id, t.grp, t.name, pt.source, pt.status FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id") if r[0] in here}
-    for sid, grp, name, source, status, sure in s.execute(
-            "SELECT pt.photo_id, t.grp, t.name, pt.source, pt.status, pt.confidence FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"):
-        if sid in out or sid not in pairs:
+    tags = {(r[0], r[1], r[2].lower()): (r[3], r[4]) for r in d.execute(sql) if r[0] in here}
+    out: set[int] = set()
+    for sid, grp, name, source, status, sure in s.execute(sql):
+        if sid in but or sid in out or sid not in pairs:
             continue
         name = person(name) if grp == "People" else name
         for pid, same in pairs[sid] if name else ():
@@ -535,6 +530,30 @@ def something_to_add(s, d, pairs, person) -> set[int]:
             old = tags.get((pid, grp, name.lower()))
             if old is None or by_hand and (old[0] != "user" or old[1] != status):
                 out.add(sid)
+    return out
+
+
+def something_to_add(s, d, pairs, person, keep: list[str] | tuple = ()) -> set[int]:
+    """The photos there that know something their photo here doesn't: a name, a tag, a date, a story. Only these are gone through;
+    most photos of a big drive have nothing to add. Reads each table once. `person`: their name for somebody -> the name here.
+    `keep`: what isn't wanted (clone.KEEPABLE)."""
+    out: set[int] = set()
+    here = {pid for v in pairs.values() for pid, _ in v}
+    FIELDS = "id, path, kind, taken_at, date_source, priority"
+    ours = {r["id"]: r for r in d.execute(f"SELECT {FIELDS} FROM photos WHERE {LIVE}") if r["id"] in here}
+    told: dict[str, set[str]] = {}
+    for path, body in s.execute("SELECT target_key, body FROM stories WHERE target='photo'"):
+        told.setdefault(path, set()).add(body)
+    told_here = {(r[0].lower(), r[1]) for r in d.execute("SELECT target_key, body FROM stories WHERE target='photo'")} if told else set()
+    scanned, scanned_here = ({r[0] for r in c.execute("SELECT photo_id FROM face_scans")} for c in (s, d))
+    for r in s.execute(f"SELECT {FIELDS} FROM photos"):
+        for pid, same in pairs.get(r["id"], ()):
+            p = ours.get(pid)
+            if p is not None and (any((p["path"].lower(), x) not in told_here for x in told.get(r["path"], ())) or r["priority"] == 1 and p["priority"] == 0 or _better_date(r, p) or _other_date(r, p) or same and r["id"] in scanned and pid not in scanned_here):
+                out.add(r["id"])
+    if "speech" not in keep:
+        out |= speech_to_add(s, d, pairs)
+    out |= _tags_to_add(s, d, pairs, person, "t.grp!='Pets'" if "pets" in keep else "1", out)
     faces_here: dict[int, list] = {}
     for f in d.execute("SELECT photo_id, x, y, w, h, person, person_source, status, match, rejected FROM faces"):
         if f["photo_id"] in here:
@@ -564,7 +583,8 @@ def something_to_add(s, d, pairs, person) -> set[int]:
 class _Writer:
     """Makes the changes and notes how to take each one back. The caller commits, so both are saved or neither."""
 
-    def __init__(self, src: Library, dst: Library, who: dict[str, str | None], label: str, run: str, crop=None, careful: bool = False):
+    def __init__(self, src: Library, dst: Library, who: dict[str, str | None], label: str, run: str, crop=None, careful: bool = False, keep: list[str] | tuple = ()):
+        self.keep = keep  # what isn't wanted (clone.KEEPABLE)
         self.src, self.dst, self.who, self.label, self.run = src, dst, who, label, run
         self.s, self.d = src.conn(), dst.conn()
         self.crop = crop or (lambda fid: None)
@@ -618,7 +638,7 @@ class _Writer:
             self.n["favorites"] += 1
         for st in self.s.execute("SELECT * FROM stories WHERE target='photo' AND target_key=?", (s["path"],)).fetchall():
             self.story(st, "photo", p["path"], pid)
-        if s["kind"] == "video" and same:
+        if s["kind"] == "video" and same and "speech" not in self.keep:
             self._speech(sid, pid)
         self.n["photos"] += sum(v for k, v in self.n.items() if k != "kept") > before
 
@@ -646,6 +666,8 @@ class _Writer:
     def _tags(self, sid: int, pid: int, same: bool) -> None:
         for r in self.s.execute("SELECT t.grp, t.name, pt.* FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.photo_id=?", (sid,)).fetchall():
             name, source = r["name"], r["source"]
+            if r["grp"] == "Pets" and "pets" in self.keep:
+                continue
             if source in ("face", "pet"):  # a face's name comes with its face (pets are looked for again here); without one only what somebody named by hand
                 if same and source == "face" or r["confidence"] < 1:
                     continue
@@ -898,7 +920,8 @@ class _Writer:
         self.srt = []
 
 
-def _bring(src: Library, dst: Library, pairs, who, label: str, run: str, job: jobs.Job | None = None, crop=None, careful: bool = False) -> tuple[Counter, bool]:
+def _bring(src: Library, dst: Library, pairs, who, label: str, run: str, job: jobs.Job | None = None, crop=None, careful: bool = False,
+           keep: list[str] | tuple = ()) -> tuple[Counter, bool]:
     """Everything, photo by photo. Returns what was done and whether it got to the end."""
     d = dst.conn()
     for fn in (ensure_schema, lineage.ensure_schema, transcribe.ensure_schema, datefix.ensure_schema):
@@ -914,10 +937,10 @@ def _bring(src: Library, dst: Library, pairs, who, label: str, run: str, job: jo
     d.execute("DELETE FROM meta WHERE key=?", (faces.BG_DONE,))  # who is in the background is worked out again
     d.commit()
     faces._edited(dst)
-    w = _Writer(src, dst, who, label, run, crop, careful)
+    w = _Writer(src, dst, who, label, run, crop, careful, keep)
     whole = True
     try:
-        todo = something_to_add(src.conn(), d, pairs, w.person)
+        todo = something_to_add(src.conn(), d, pairs, w.person, keep)
         if job is not None:
             job.total = len(todo)
         for i, (sid, here) in enumerate(((k, v) for k, v in pairs.items() if k in todo), 1):
@@ -1225,7 +1248,11 @@ class Look:
             self.pairs, self.counts = match_photos(s, d)
             self.plan = people_plan(self.source.lib, self.lib, self.pairs, self.source.extra())
             here = {e["name"].lower(): e["here"] for e in self.plan if e["kind"] == "same"}
-            self.counts["to_add"] = len(something_to_add(s, d, self.pairs, lambda n: here.get(n.lower(), n)))
+            # speech and pets by themselves, so the page can leave either out without asking again
+            rest = something_to_add(s, d, self.pairs, lambda n: here.get(n.lower(), n), clone.KEEPABLE)
+            speech, pets = speech_to_add(s, d, self.pairs), pets_to_add(s, d, self.pairs)
+            self.counts.update(to_add=len(rest | speech | pets), to_add_rest=len(rest), to_add_speech=len(rest | speech), to_add_pets=len(rest | pets),
+                               speech=len(speech), pets=len(pets))
             before = recall(self.lib, self.source.id)
             for e in self.plan:
                 e["new_name"] = free_name(self.lib, e["name"], self.source.label) if people.find(self.lib, e["name"]) else e["name"]
@@ -1262,9 +1289,9 @@ class Look:
 class Merger:
     """The job ("merge"): bring it over, or (`undo_run`) take a run back."""
 
-    def __init__(self, lib: Library, look: Look | None = None, answers: dict | None = None, undo_run: str | None = None):
+    def __init__(self, lib: Library, look: Look | None = None, answers: dict | None = None, undo_run: str | None = None, keep: list[str] | None = None):
         self.lib = Library(lib.drive_root, lib.lib_dir)
-        self.look, self.undo_run = look, undo_run
+        self.look, self.undo_run, self.keep = look, undo_run, clone.kept_back(keep)
         self.run = undo_run or uuid.uuid4().hex[:12]
         if look is not None:
             self.who = decide(self.lib, look.plan, {**{e["name"]: e["answer"] for e in look.plan if e.get("answer")}, **(answers or {})}, look.source.label)
@@ -1286,7 +1313,7 @@ class Merger:
 
     def status(self) -> dict:
         return {**self.ctl.status(), "undo": bool(self.undo_run), "run": self.run, "result": self.result, "error": self.error, "error_id": self.error_id,
-                "from": self.look.source.label if self.look else "",
+                "from": self.look.source.label if self.look else "", "kept_back": self.keep,
                 "shared": bool(self.look and self.look.source.shared)}
 
     def _run(self) -> None:
@@ -1297,7 +1324,7 @@ class Merger:
                 state = "done" if self.result["whole"] else "stopped"
             else:
                 src = self.look.source
-                n, whole = _bring(src.lib, self.lib, self.look.pairs, self.who, src.label, self.run, self.ctl, None if src.shared else src.crop, careful=src.shared)
+                n, whole = _bring(src.lib, self.lib, self.look.pairs, self.who, src.label, self.run, self.ctl, None if src.shared else src.crop, careful=src.shared, keep=self.keep)
                 self.result = {**self.look.counts, **n}
                 state = "done" if whole else "stopped"
         except Exception as e:  # noqa: BLE001

@@ -181,7 +181,8 @@ is `infra/DEPLOY-SETUP.md`. Left to do:
 | The site's API failing again and again | AWS email, `HandDownDriveSite-ServerErrorAlarm` |
 | An email that bounced, or was marked as spam | AWS email with the address in it (`"notificationType"` or `"eventType": "Bounce"`): usually a typo, so `orders.py change-email` |
 | The site doesn't answer | GitHub email about *Is the website up* (every 4 hours) or a red *Website and infra* deploy |
-| AWS costs near $1 | AWS Budgets email |
+| AWS costs near $10 | AWS Budgets email |
+| AI tags reached their limit for the day or month | AWS email, `HandDownDriveSite-TroubleAlarm`; the log says `AI TAGS STOPPED` |
 
 Test it once after the first deploy (it sends one alarm email and changes nothing):
 
@@ -191,6 +192,11 @@ aws cloudwatch set-alarm-state --region us-east-2 --alarm-name HandDownDriveSite
 
 What went wrong is in CloudWatch › Log groups › the ApiLogs group: search `Traceback` or `wasn't sent`. An alarm emails when trouble starts,
 not again while it goes on.
+
+### AI tags cost too much, or answer badly
+
+`python3 infra/deploy.py ai off` closes them at once, without a deploy. The app tells people to try again later, and the tags they have stay.
+`python3 infra/deploy.py ai` shows what was used, and `ai on` opens them again. More in `infra/README.md`, "AI tags".
 
 ### A bad website deploy
 
