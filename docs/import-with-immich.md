@@ -98,7 +98,7 @@ import that is off looks the same from the phone as a computer that is switched 
 * **Not answering**: every 15 seconds the app asks itself what a phone asks first, at the same address. After two misses it listens anew; after three the page says that the phone can't reach this
   computer. This can't see a firewall or the Wi-Fi in between.
 * **Another address**: each phone's last address is kept, so the list says "Sign in again: this computer has a new address".
-* Only that message says to close and open both apps. The line that always said so is gone (the family asked for this): a phone that goes quiet gets
+* Only the message that the phone can't reach this computer says to close and open both apps. The line that always said so is gone (the family asked for this): a phone that goes quiet gets
   "Open Immich on your phone to continue" after 25 seconds, and an import without a phone turns itself off after 30 minutes.
 
 ## Why there is no automatic import
