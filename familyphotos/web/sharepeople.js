@@ -24,42 +24,60 @@
     const close = modal('Share people', box, (x) => [h('button', { onclick: x }, 'Cancel'), go], 'sticky');
     const r = await guard(() => api('/api/share'));
     if (!r) return close();
+    // people who are only on photos in a folder labelled Work, Property ... aren't offered
+    const back = r.kept_back ? h('p', { class: 'small muted share-back' }, `${plural(r.kept_back, 'person isn\'t', 'people aren\'t')} listed, because they're only in photos labelled ${r.kept_labels.join(' or ')}. `,
+      infoTip('Only photos in Family folders count here. You can change what a folder is for in Your folders.')) : null;
     if (!r.people.length) {
-      go.remove();
-      return put(box, h('p', {}, 'Nobody has a name you gave yet. Name a few faces first, then share them here.'));
+      const people = h('button', { class: 'primary share-name-first', onclick: () => { close(); S.sub = null; openTab('people'); } }, 'Name faces');
+      if (S.view === 'people') go.remove(); else go.replaceWith(people);
+      return put(box, h('p', {}, r.kept_back ? 'Nobody here can be shared yet. Name a few faces in your family photos first.' : 'You haven\'t named anyone yet. Name a few faces first, then share them here.'), back);
     }
-    const picked = new Set(r.people.map((p) => p.name));
+    const mine = r.people.filter((p) => !p.from);  // names a relative sent are theirs to share: not ticked by themselves
+    const picked = new Set(mine.map((p) => p.name));
     const agreed = h('input', { type: 'checkbox', class: 'share-agreed' });
     const pictures = h('input', { type: 'checkbox', class: 'share-pictures', checked: true });
-    const from = h('input', { type: 'text', class: 'share-from', value: r.from, maxlength: 80 });
+    const details = h('input', { type: 'checkbox', class: 'share-details' });
+    const from = h('input', { type: 'text', class: 'share-from', value: PREF.get('shareFrom', ''), placeholder: 'For example, Theo', maxlength: 80 });
+    const why = h('p', { class: 'small muted share-why', role: 'status' });
     const all = h('button', { class: 'link small', onclick: () => {
       const on = picked.size < r.people.length;
       boxes.forEach((b) => { b.checked = on; if (on) picked.add(b.value); else picked.delete(b.value); });
       says();
     } });
     const boxes = [];
+    // a long list: type part of a name. Who is ticked stays ticked, also while it isn't shown
+    const find = h('input', { type: 'text', class: 'share-find', placeholder: 'Find a name', 'aria-label': 'Find a name', oninput: () => {
+      const q = find.value.trim().toLowerCase();
+      boxes.forEach((b) => { b.closest('label').hidden = !b.value.toLowerCase().includes(q); });
+    } });
     const says = () => {
       go.disabled = !picked.size || !agreed.checked;
       go.textContent = picked.size ? `Share ${plural(picked.size, 'person', 'people')}` : 'Share people';
+      why.textContent = !picked.size ? 'Pick at least one person.' : agreed.checked ? '' : 'Tick the box above to go on.';
       all.textContent = picked.size < r.people.length ? 'Pick everyone' : 'Pick nobody';
     };
     agreed.addEventListener('change', says);
     put(box,
       h('p', {}, 'Send the names you gave to someone in your family. They don\'t need your drive. ', infoTip('The app makes one locked file for you to email. In it are the names, small pictures of their faces, and which photos they are in. None of your photos go along, and nothing is sent to Hand-Down Drive.')),
       h('div', { class: 'row' }, h('b', {}, 'Who do you want to share?'), all),
+      r.people.length > 12 ? find : null,
       h('div', { class: 'share-who' }, r.people.map((p) => {
-        const b = h('input', { type: 'checkbox', value: p.name, checked: true, onchange: () => { if (b.checked) picked.add(p.name); else picked.delete(p.name); says(); } });
+        const b = h('input', { type: 'checkbox', value: p.name, checked: !p.from, onchange: () => { if (b.checked) picked.add(p.name); else picked.delete(p.name); says(); } });
         boxes.push(b);
         return h('label', {}, b, p.face_id ? h('img', { src: `/face/${p.face_id}`, alt: '', loading: 'lazy' }) : h('span', { class: 'noface', 'aria-hidden': 'true' }, p.name.slice(0, 1).toUpperCase()),
-          h('span', {}, p.name, ' ', h('span', { class: 'small muted' }, plural(p.photos, 'photo'))));
+          h('span', {}, p.name, ' ', h('span', { class: 'small muted' }, plural(p.photos, 'photo'), p.from ? h('span', { class: 'share-whose' }, ` · from ${p.from}`) : null)));
       })),
+      mine.length < r.people.length ? h('p', { class: 'small muted share-theirs' }, 'Names someone sent you aren\'t ticked. Ask them before you pass those on.') : null,
+      back,
       h('label', { class: 'share-line' }, pictures, h('span', {}, 'Include up to 8 small face pictures of each person ', infoTip('With them, their app can also look for these people in photos only they have.'))),
-      h('label', { class: 'share-line' }, 'Your name, so they know who it\'s from ', from),
-      h('label', { class: 'share-line' }, agreed, h('span', {}, 'The people I picked are fine with this. For a child, a parent is.')));
+      r.details ? h('label', { class: 'share-line' }, details, h('span', {}, 'Include birthdays, nicknames and how they\'re related ', infoTip('Only for the people you picked, and only what you entered in the app. Notes, addresses, work and school never go along.'))) : null,
+      h('label', { class: 'share-field' }, 'Your name, so they know who it\'s from', from),
+      h('label', { class: 'share-line' }, agreed, h('span', {}, 'The people I picked are fine with this. For a child, a parent is.')), why);
     says();
     go.addEventListener('click', async () => {
-      const made = await busy(go, 'Making the file…', () => guard(() => api('/api/share/make', { people: [...picked], pictures: pictures.checked, from: from.value, agreed: true })));
+      const made = await busy(go, 'Making the file…', () => guard(() => api('/api/share/make', { people: [...picked], pictures: pictures.checked, details: details.checked, from: from.value, agreed: true })));
       if (!made) return;
+      PREF.set('shareFrom', from.value.trim());
       close();
       shareMade(made);
     });
@@ -148,12 +166,12 @@
       says();
     } });
     put(box,
-      r.files.length ? [h('p', {}, 'Found in your Downloads folder:'),
+      r.files.length ? [h('p', {}, r.files.length > 1 ? 'Found in your Downloads folder. Pick the one you were sent.' : 'Found in your Downloads folder:'),
         r.files.map((f, i) => h('label', { class: 'share-line' }, h('input', { type: 'radio', name: 'share-file', value: f.file, checked: !i, onchange: () => { file = f.file; own = null; chosen.value = ''; says(); } }),
           h('span', {}, f.file, ' ', h('span', { class: 'small muted' }, fmtDate(f.at))))),
         h('details', { class: 'small' }, h('summary', {}, 'It\'s another file'), chosen)]
         : [h('p', {}, who ? `Save the file from ${who}'s email to your Downloads folder, then pick it here.` : 'Pick the file you got by email.', ' Its name ends in ', h('b', {}, ENDING), '.'), chosen],
-      h('label', { class: 'share-line' }, 'The code they gave you ', code), err,
+      h('label', { class: 'share-field' }, 'The code they gave you', code), err,
       h('p', { class: 'small muted' }, 'You\'ll see who is in it before anything is added.'));
     says();
     code.focus();

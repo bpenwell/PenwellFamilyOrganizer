@@ -296,7 +296,7 @@ function cloneIntro(est) {
   return h('div', { class: 'clone-intro' },
     h('h2', {}, 'Copy drive'),
     h('ul', { class: 'clone-how muted' },
-      h('li', {}, 'Copies your photos, names, tags and stories, and the app'),
+      h('li', {}, 'Copies your photos, names, tags and stories, and the app ', infoTip('What the app learned about faces goes along, so it knows them there too. So does what you wrote about people, such as birthdays, where they live and notes.')),
       h('li', {}, 'Hidden photos never go'),
       stay.length ? h('li', { class: 'clone-private' }, `Private and left-out folders stay here: ${cloneNames(stay.map((p) => p.replace(/\//g, ' › ')))}`) : null));
 }

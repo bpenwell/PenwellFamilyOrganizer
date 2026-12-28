@@ -817,9 +817,15 @@ class _Writer:
                         self.story(st, "photo", r[0], ids[0])
             self.d.commit()
 
-    def people(self) -> None:
+    def shared_places(self, pairs) -> set[str]:
+        """The places there (lower case, their own name without the town) that a photo on both drives was taken at. The others are none of
+        this family's business: where a house is, or a story about it."""
+        at = "SELECT pt.photo_id, t.name FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE t.grp='Places' AND pt.status!='rejected'"
+        return {x.strip().lower() for pid, name in self.s.execute(at) if pairs.get(pid) for x in (name, *name.split("/"))}
+
+    def people(self, places: set[str] = frozenset()) -> None:
         """Birth dates, nicknames, details and links; only gaps are filled. How someone is related ("my brother") is left out:
-        that depends on whose drive it is."""
+        that depends on whose drive it is. `places`: the ones whose stories come along (`shared_places`)."""
         for n, name in self.who.items():
             if not name:
                 continue
@@ -852,12 +858,13 @@ class _Writer:
                 self.undo("link", a=a, b=b, kind=r["kind"])
         for st in self.s.execute("SELECT * FROM stories WHERE target IN ('person','place')").fetchall():
             key = self.person(st["target_key"]) if st["target"] == "person" else st["target_key"]
-            if key and (st["target"] == "place" or self.dst.tag_id("People", key, create=False)):
+            if key and (key.lower() in places if st["target"] == "place" else self.dst.tag_id("People", key, create=False)):
                 self.story(st, st["target"], key)
         self.d.commit()
 
-    def places(self, by_path: dict[str, list[int]]) -> None:
-        theirs = claude_tags.load_known_places(self.src)["places"]
+    def places(self, by_path: dict[str, list[int]], shared: set[str]) -> None:
+        theirs = [p for p in claude_tags.load_known_places(self.src)["places"]
+                  if p["name"].lower() in shared or any(by_path.get(q) for q in p.get("confirmed_photos") or [])]
         if not theirs:
             return
         data = claude_tags.load_known_places(self.dst)
@@ -927,8 +934,9 @@ def _bring(src: Library, dst: Library, pairs, who, label: str, run: str, job: jo
         if whole:
             w.pictures()
             w.events(pairs)
-            w.people()
-            w.places({r["path"]: [pid for pid, _ in pairs[r["id"]]] for r in src.conn().execute("SELECT id, path FROM photos") if r["id"] in pairs})
+            shared = w.shared_places(pairs)
+            w.people(shared)
+            w.places({r["path"]: [pid for pid, _ in pairs[r["id"]]] for r in src.conn().execute("SELECT id, path FROM photos") if r["id"] in pairs}, shared)
     except BaseException:
         d.rollback()
         d.execute("UPDATE merge_runs SET state='stopped' WHERE run=?", (run,))

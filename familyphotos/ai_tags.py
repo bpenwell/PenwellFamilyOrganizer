@@ -392,7 +392,7 @@ class AITagger:
         try:
             events = pending_events(self.lib)
             self.total = len(events)
-            self.state = "working" if events else "done"
+            self.state = "working"
             self.ctl.progress(0, self.total, "")
             for ev in events:
                 if not self.ctl.checkpoint():
@@ -428,19 +428,20 @@ class AITagger:
                 self.done += 1
                 self.ctl.progress(self.done, self.total)
             if self.state != "failed":
-                self.state = "stopped" if self.stop.is_set() else "done"
-                if self.state == "done" and not self.total:
+                state = "stopped" if self.stop.is_set() else "done"
+                if state == "done" and not self.total:
                     self.message = "Every event already has tags."
-                elif self.state == "done":
+                elif state == "done":
                     # what the page over there says too (it counts every photo of an event-wide suggestion)
                     left = claude_tags.review_count(self.lib.conn())
                     self.message = (f"Tagged {diag.n_of(self.done - self.skipped, 'event')}: {diag.n_of(self.applied, 'tag')} added, "
                                     f"{left:,} waiting under AI suggestions."
                                     + (f" {self.skipped} skipped. Press Start tagging to try again." if self.skipped else ""))
+                self.state = state  # last: a page that hears "done" doesn't ask again, so the words have to be there
         except Exception as e:
-            self.state = "failed"
             self.error_id = diag.record("AI tags", e)
             self.message = diag.plain(e)
+            self.state = "failed"
         finally:
             self.ctl.finish(self.state, self.message or None)
             self.lib.close()
