@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.82.1 — 2026-12-28
+
+Fixed: the computer could go to sleep in the middle of an import from a phone.
+
+- "Import new photos automatically" is gone: an iPhone rarely lets Immich send while it's closed.
+- To bring in new photos, open Import here and then Immich on your phone.
+
 ## 2.82.0 — 2026-12-28
 
 The People map now shows each family and circle of friends as its own group, with pictures in frames.

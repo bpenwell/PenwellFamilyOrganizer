@@ -476,3 +476,22 @@ def test_one_bad_look_does_not_end_the_import(wifi, monkeypatch):  # noqa: F811
     monkeypatch.setattr(phones.WifiReceiver, "_look", look)
     _until(lambda: len(looks) >= 2, 15)
     assert rx.on
+
+
+def test_the_computer_stays_awake_while_photos_come_in_but_not_while_it_waits(phone, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos import jobs
+
+    said = []
+    monkeypatch.setattr(jobs.awake, "__enter__", lambda self: said.append("awake") or self)
+    monkeypatch.setattr(jobs.awake, "__exit__", lambda self, *exc: said.append("may sleep"))
+    rx = phone.rx
+    time.sleep(2.5)  # it looks every two seconds
+    assert not said
+    assert phone.send(_photos(tmp_path, 1)[0])[0] == 201
+    _until(lambda: said == ["awake"], 10)
+    rx.last_upload -= rx.AWAKE + 1
+    _until(lambda: said == ["awake", "may sleep"], 10)
+    rx.last_upload = time.time()
+    _until(lambda: said[2:] == ["awake"], 10)
+    rx.stop("closed", wait=False)
+    _until(lambda: said[3:] == ["may sleep"], 10)
