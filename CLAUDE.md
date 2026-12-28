@@ -239,12 +239,11 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     What is here already (`knownsums.py`): the list a phone gets is made from the drive (`photos.sha1`, `origins.sha1`, `phone_sums`), so it is the same on every computer. The scan makes the fingerprints; `Listing` does
     older photos and videos a phone may have. Anything that writes new bytes into a file sets `sha1=NULL`. Ids on the list are the same everywhere (`Seen._id`). Sign-ins go with the drive (`phonelogins.carry`, `bring`), and
     `homename.py` answers for `handdown-xxxx.local`, the drive's own address on the home network
+    There is no switch to import by itself, and the app never starts with the computer (the family asked for both): the phone decides when Immich may send in the background
     `why` says why a phone is quiet: `away` (it stopped answering at its address), `icloud` (a few photos every 5 minutes) or `idle`: Immich sends only what it had ready when it began and then stops
     without a word until it is opened again; nothing here can start it. `immichlive.py` answers the line the app keeps open while it is on the screen, which is how we know; over it the phone is told to ask for the list again.
     A phone can be renamed while it sends (`rename` moves everything kept by its name). A named phone's photos get its name as a tag (`filing.tag_phones`)
     The app always sends three files at a time and nothing here can change that; each waits until its photo was read back (docs/import-with-immich.md has the measurements)
-  * `always.py` "Import new photos automatically" (`web/always.js`), a tick inside Whole albums and never with Hand-picked, off by default, kept per library in settings.json: `WifiReceiver.always` skips the ways an import ends by itself,
-    `server._keep_receiving` starts it again (drive opened, import finished, other network). LocalSend stays quiet while the import page is closed (`resting`); Cancel and Stop turn it off
   * `finishing.py` what is done with a LocalSend file once it has arrived (write out, read back, place), beside the receiving:
     LocalSend has a fixed couple of files on their way and waits for each answer, so the answer comes on arrival, and the last
     files of a batch are answered only once all of it is checked ("Finished" on the phone means it's on the drive). `Finisher` bounds what waits;

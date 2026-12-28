@@ -76,7 +76,6 @@ FREE_POSTS = {
     "/api/same-folders/compare",  # only reads two folders; taking copies out is locked
     "/api/phones/pick",  # only looks what's new in folders on another drive; bringing them over is locked
     "/api/phones/airdrop",  # only looks what an iPhone sent to this Mac; bringing it over is locked
-    "/api/phones/always/off",
     "/api/phones/wifi/stop",  # like the jobs: something running can always be stopped, key or no key
 }
 FREE_PREFIXES = ("/api/jobs/",)
