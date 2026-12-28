@@ -331,7 +331,8 @@ class ScanJob:
                 rel = f"{rel_dir}/{e.name}" if rel_dir else e.name
                 try:
                     if e.is_dir(follow_symlinks=False):
-                        if name_l in SKIP_DIRS or name_l.startswith(".") or rel.lower() in self.skip or not safety.is_folder(e):
+                        if name_l in SKIP_DIRS or name_l.startswith(".") or rel.lower() in self.skip or not safety.is_folder(e) \
+                                or (not rel_dir and drives.is_copy_folder(e.path)):  # a copy of another drive, in a folder here
                             continue
                         if deep:
                             stack.append(rel)
