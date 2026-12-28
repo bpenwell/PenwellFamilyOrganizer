@@ -3756,17 +3756,15 @@ function deleteFlow(sets, after, opts = {}) {
     } }, n === 1 ? 'Archive it' : `Archive ${n.toLocaleString()} files`)]; });
 }
 // One photo goes while another that looks the same stays: said before, or the one that stays looks like a delete that didn't work.
-const LOOKS_THE_SAME = 95;  // percent, as Similar photos shows it
 function alikeStays(id) {
   const el = h('div', { class: 'alike-stays', hidden: true });
   const say = (text, x) => {
     put(el, x && x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '' }) : null, h('p', {}, text));
     el.hidden = false;
   };
-  Promise.all([api(`/api/photo/${id}`), api(`/api/similar/${id}?n=10`)]).then(([d, r]) => {
+  Promise.all([api(`/api/photo/${id}`), api(`/api/similar/${id}?same=1`)]).then(([d, r]) => {
     if (d.dupes.some((x) => !GOING.has(x.id))) { say('An exact copy of this photo stays in your library, so you will still find it.'); return; }
-    const x = r.items.find((y) => !y.archived && y.closeness >= LOOKS_THE_SAME && !GOING.has(y.id));
-    if (x) say('This photo looks almost the same and stays in your library.', x);
+    if (r.same) say('This photo looks almost the same and stays in your library.', r.same);
   }).catch(() => {});  // only a hint: the question works without it
   return el;
 }

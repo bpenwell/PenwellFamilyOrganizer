@@ -583,8 +583,7 @@ def test_the_question_says_when_a_photo_that_looks_the_same_stays(page):
     alike = page.evaluate("""async () => {
       for (const x of (await api('/api/photos?limit=500')).items) {
         if ((await api('/api/photo/' + x.id)).dupes.length) continue;
-        const near = (await api('/api/similar/' + x.id)).items[0];
-        if (near && near.closeness >= 95) return x.path;
+        if ((await api(`/api/similar/${x.id}?same=1`)).same) return x.path;
       }
     }""")
     _ask(page, alike)
