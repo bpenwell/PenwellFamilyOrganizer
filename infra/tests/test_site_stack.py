@@ -296,3 +296,8 @@ def test_page_addresses_go_without_html_and_old_links_still_work():
     assert out == ["/", "/contact.html", "/styles.css", "/assets/og.png",
                    "301 /contact", "301 /", "301 /thanks?session=ord_1&a", "301 /contact", "301 /x?r=1&r=2",
                    "301 /evil.example/a", "301 /evil.example"]   # never off to another site
+
+
+def test_the_ai_is_tried_again_every_hour():
+    make().has_resource_properties("AWS::Events::Rule", {"ScheduleExpression": "rate(1 hour)", "Targets": [
+        Match.object_like({"Input": '{"TryAgain":"us.anthropic.claude-haiku-5-5"}'})]})

@@ -3,6 +3,8 @@ call to the model, which is what switches a model on for an AWS account.
 
 A project of our own, so the zero-retention setting never touches anything else in the account. It never fails the deploy, because the shop
 is in the same stack: without a project the answer is an empty ProjectId, and then the website sends nothing (cloud_tags.py).
+An hourly event tries the model again, because AWS can take from minutes to weeks to offer it to an account, and only this function may
+sign up for it. The website notices by itself (its self check tries again every minute somebody looks).
 AWS is asked by address and not through boto3's own functions, because the boto3 in Lambda can be older than projects are.
 """
 import json
@@ -79,7 +81,19 @@ def access(call, model):
     return json.dumps({k: v for k, v in got.items() if k != "modelId"})
 
 
+def try_again(model, call):
+    try:
+        first_call(call, find_or_make(call), model)
+        word = "the model answers"
+    except Exception as e:   # noqa: BLE001
+        word = "no answer yet: " + why(e)
+    print("AI SETUP:", word, flush=True)
+    return says(word)
+
+
 def handler(event, context, call=aws, sleep=time.sleep):
+    if event.get("TryAgain"):   # the hourly one
+        return try_again(event["TryAgain"], call)
     before = event.get("PhysicalResourceId") or ""
     if event["RequestType"] == "Delete":   # an empty project costs nothing, and archiving one is for good
         return {"PhysicalResourceId": before}
