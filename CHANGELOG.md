@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.82.0 — 2026-12-28
+
+The People map now shows each family and circle of friends as its own group, with pictures in frames.
+
+- Partners, parents and children you add in someone's Details stay close together, like in a family tree.
+- Everyone with a name is on it now, grouped by the photos they share. A bigger picture means more photos.
+- Point at someone to see who belongs with them, or type a name in "Find someone".
+
 ## 2.81.0 — 2026-12-28
 
 You can now press Undo right after you archive photos, and they go back where they were.
