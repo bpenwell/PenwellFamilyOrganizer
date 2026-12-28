@@ -99,7 +99,7 @@ const stepLeft = (st, m = manageSummary) => st.left(m || {});
 // what the app is doing that this step's count waits for (server.manage_summary: `still`), if anything
 const stepStill = (st, m = manageSummary) => ((m && m.still) || []).find((x) => x.steps.includes(st.key)) || null;
 const stepFailed = (st, m = manageSummary) => ((m && m.failed) || {})[st.key] || null;
-// "That's enough" was said for this step (Manage › Progress): it's finished until somebody opens it again, whatever comes in later
+// "Mark done" was pressed for this step (Manage › Progress): it's finished until somebody opens it again, whatever comes in later
 const stepEnough = (st, m = manageSummary) => !!(m && m.enough && st.key in m.enough);
 // what's left to offer: nothing, in a step somebody finished
 const stepTodo = (st, m = manageSummary) => (stepEnough(st, m) ? 0 : stepLeft(st, m));
@@ -135,7 +135,7 @@ const shownSteps = (m = manageSummary) => STEPS.filter((st) => (!st.available ||
   && stepLeft(st, m) !== undefined && (!st.optional || stepLeft(st, m) > 0));
 const stepLine = (st, m) => {
   const n = stepLeft(st, m), still = stepStill(st, m);
-  if (stepEnough(st, m)) return n > m.enough[st.key] ? `Finished · ${(n - m.enough[st.key]).toLocaleString()} new since` : 'Finished';
+  if (stepEnough(st, m)) return n > m.enough[st.key] ? `Done · ${(n - m.enough[st.key]).toLocaleString()} new` : 'Done';
   if (!n && still) return `${stillWhat(still)}: ${stillHow(still)}`;
   if (!n && stepFailed(st, m)) return 'Couldn\'t be checked. Open it to try again.';
   if (stepIdle(st, m)) return st.idle;
@@ -390,7 +390,7 @@ function manageGuide(key) {
     const i = steps.indexOf(st);
     put(pos, i >= 0 ? `Step ${i + 1} of ${steps.length}` : '');
     const n = stepTodo(st, m);
-    put(left, stepIdle(st, m) ? `· ${st.idle}` : stepEnough(st, m) ? ['· ', withIcon('check', 'Finished')] : stepDone(st, m) ? ['· ', withIcon('check', 'All done here')] : n || stepStill(st, m) ? `· ${stepLine(st, m)}` : '');
+    put(left, stepIdle(st, m) ? `· ${st.idle}` : stepEnough(st, m) ? ['· ', withIcon('check', 'Done')] : stepDone(st, m) ? ['· ', withIcon('check', 'All done here')] : n || stepStill(st, m) ? `· ${stepLine(st, m)}` : '');
     left.classList.toggle('done', stepDone(st, m) && !stepIdle(st, m));
     const after = stepAfter(st, m);
     put(next, after

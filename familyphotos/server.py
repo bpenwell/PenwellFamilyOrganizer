@@ -4031,7 +4031,7 @@ class Handler(BaseHTTPRequestHandler):
             if not ids:
                 raise ApiError(400, "Pick at least one picture.")
             return self._json(screenshots.set_ok(lib, ids, body.get("ok", True) is not False))
-        if path == "/api/progress/enough":  # "That's enough" for a step, or open it again
+        if path == "/api/progress/enough":  # "Mark done" for a step, or open it again
             try:
                 return self._json({"enough": progress.set_enough(STATE.require_lib(), str(body.get("step")), body.get("on") is not False, int(body.get("left") or 0))})
             except (TypeError, ValueError):
