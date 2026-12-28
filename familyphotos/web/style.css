@@ -524,6 +524,10 @@ main.content.archive-view { max-width: none; }
 .similar-tile { position: relative; }
 .similar-archived { position: absolute; left: 2px; top: 2px; font-size: 10px; background: rgba(0,0,0,.65); color: #fff; border-radius: 4px; padding: 0 3px; }
 .archive-choice p { margin: 0 0 8px; }
+.alike-stays { display: flex; align-items: center; gap: 10px; }
+.alike-stays[hidden] { display: none; }
+.alike-stays img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; flex: none; }
+.alike-stays p { margin: 0; }
 
 /* error details and diagnostics */
 #toast.has-error.on, #toast.has-action.on { pointer-events: auto; }
