@@ -67,7 +67,7 @@ def test_the_line_opens_only_for_a_phone_that_is_signed_in(phone):  # noqa: F811
     assert ln.status == 101 and ln.head["sec-websocket-accept"] == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="  # (the example in the public description)
     assert not phone.im.live.any()  # only once it said hello
     ln.hello()
-    _until(lambda: phone.im.live.open(_login(phone)))
+    _until(lambda: phone.im.live.any(_login(phone)))
     ln.say('42["something",{"long":"' + "x" * 300 + '"}]', cut=100)  # taken apart, understood, and of no interest
     ln.say("yes?", kind=9)
     assert ln.hear() == (10, b"yes?")
@@ -99,6 +99,13 @@ def test_a_phone_that_fell_asleep_is_noticed(phone, monkeypatch):  # noqa: F811
         assert phone.im.live.any()
     assert ln.hear() == "2"  # and no answer
     _until(lambda: not phone.im.live.any())
+
+
+def test_a_line_is_open_from_its_first_moment(phone, monkeypatch):  # noqa: F811
+    at = time.time()
+    monkeypatch.setattr(immichlive.time, "time", lambda: at)  # Windows' clock goes in steps of 16 ms
+    Line(phone).hello()
+    assert phone.im.live.any(_login(phone)) and not phone.im.live.any("somebody else")
 
 
 def test_an_import_that_ends_closes_the_line(phone):  # noqa: F811
@@ -201,7 +208,7 @@ def test_a_new_name_in_the_middle_of_sending_changes_nothing_else(wifi, tmp_path
     assert c.getresponse().status == 201
     for f in files[2:]:
         assert p.send(f)[0] == 201  # the same key goes on
-    assert im.live.open(_login(p))
+    assert im.live.any(_login(p))
     st = rx.status()
     assert st["devices"] == [new] and [(x["device"], x["sent"]) for x in st["phones"]] == [(new, 4)] and rx.added == 4
     assert [(x["name"], x["sent"], x["signed"]) for x in st["immich"]["phones"]] == [(new, 4, True)]

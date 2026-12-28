@@ -186,9 +186,10 @@ class Live:
         with self.lock:
             return max((time.time() - x.since for x in self.lines if x.login == login and x.ready), default=0.0)
 
-    def any(self) -> bool:
+    def any(self, login: str | None = None) -> bool:
+        """Is Immich on the screen of this phone, or of any? (`open` is 0 in the first moment too: a clock can stand still for 16 ms on Windows.)"""
         with self.lock:
-            return any(x.ready for x in self.lines)
+            return any(x.ready for x in self.lines if login is None or x.login == login)
 
     def nudge(self, login: str) -> bool:
         """Has the app ask again which photos are on the drive. False when it isn't open, or was told a moment ago."""

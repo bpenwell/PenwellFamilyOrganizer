@@ -506,7 +506,7 @@ class Immich:
             state = ("out" if not p["signed"] else "moved" if at and at not in mine else "sending" if run and self._moving(p["name"]) else
                      "away" if self.links.away(p["id"]) else self._between(*run) if run else "here" if ago < self.HERE else "quiet")
             seen = p.pop("seen")
-            untold = untold or (ago < 600 and not self.live.open(p["id"]) and self.seen.untold(self.lib_id, p["id"]))  # (an open Immich hears of it by itself)
+            untold = untold or (ago < 600 and not self.live.any(p["id"]) and self.seen.untold(self.lib_id, p["id"]))  # (an open Immich hears of it by itself)
             out.append({**p, "state": state, "why": self.why(p["name"]), "ago": None if seen is None else round(min(ago, max(0.0, time.time() - seen))),
                         **({"email": phonelogins.email(p["name"]), "password": again[p["id"]]} if p["id"] in again else {})})
         job = self.rx.listing
