@@ -219,6 +219,7 @@ class _Form:
 
 class Immich:
     QUIET = 30          # nothing sent for this long: it is done for now (the app doesn't say so)
+    HERE = 90           # a phone that asked something this long ago is still called connected
     WRONG_MOST = 10
     BATCH = 500         # so many saved: they go into the library while the rest comes in
     SLOW = 20.0         # the app hangs up after a minute without a sign of life; a long video takes longer to read back
@@ -393,6 +394,14 @@ class Immich:
         with rx.lock:
             return any(a["saving"] or t - a["at"] < 3 for a in rx.active.values() if a["device"] == device)
 
+    def _between(self, page: str, cut: bool) -> str:
+        """Nothing on its way this moment, but its import isn't over: `sending` until the page above says to open Immich again
+        (`stale`, `cut`). Asked photo by photo, the line in the list would jump all the time."""
+        rx = self.rx
+        with rx.lock:
+            p = rx.phones.get(page)
+            return "paused" if cut or p and rx._silent(p, time.time()) > rx.PHONE_STALE else "sending"
+
     def why(self, device: str) -> str:
         """Why this phone sends nothing now, if that can be told: `away` (not on this Wi-Fi any more) or `icloud`."""
         login = (self.pace.get(device) or {}).get("login", "")
@@ -400,7 +409,7 @@ class Immich:
 
     def status(self) -> dict:
         with self.lock:
-            busy = {d for d, r in self.runs.items() if r["busy"]}
+            runs = {d: (r["page"], r["cut"]) for d, r in self.runs.items()}
             again = {c["login"]: p for p, c in self.codes.items() if c["login"] and not c["used"]}
             password, name = self.password, self.name
         out = []
@@ -408,8 +417,9 @@ class Immich:
         for p in self.seen.logins.all():
             ago = self.links.ago(p["id"])
             at = p.pop("address")
-            state = ("out" if not p["signed"] else "moved" if at and at not in mine else "sending" if p["name"] in busy and self._moving(p["name"]) else
-                     "away" if self.links.away(p["id"]) else "here" if ago < 30 else "quiet")
+            run = runs.get(p["name"])
+            state = ("out" if not p["signed"] else "moved" if at and at not in mine else "sending" if run and self._moving(p["name"]) else
+                     "away" if self.links.away(p["id"]) else self._between(*run) if run else "here" if ago < self.HERE else "quiet")
             seen = p.pop("seen")
             out.append({**p, "state": state, "why": self.why(p["name"]), "ago": None if seen is None else round(min(ago, max(0.0, time.time() - seen))),
                         **({"email": phonelogins.email(p["name"]), "password": again[p["id"]]} if p["id"] in again else {})})

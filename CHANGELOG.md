@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.82.2 — 2026-12-28
+
+Importing from a phone is calmer and clearer to read.
+
+- A phone says "Sending" the whole time it sends, instead of jumping back and forth.
+- When your phone pauses, the page waits for it. Open Immich again and the import goes on.
+- After a longer import you see what took the most time, and one tip for a faster one.
+
 ## 2.82.1 — 2026-12-28
 
 Fixed: the computer could go to sleep in the middle of an import from a phone.

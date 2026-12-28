@@ -29,11 +29,11 @@ KEEP = 10
 WINDOW = 0.5   # seconds that make one reading of the speed
 SILENCE = 2.0  # nothing at all came in for this long: a pause
 
-# what the finish screen draws: (who it was up to, its name there, the shares in it)
+# what the finish screen draws: (who it was up to, what went on then, the shares in it)
 PARTS = (
-    ("phone", "Phone", ("gap", "open", "first")),
-    ("wifi", "Wi-Fi", ("wait", "take")),
-    ("drive", "Drive", ("write", "writeout", "readback", "place", "settle", "placewait", "other", "catalog")),
+    ("phone", "Waiting for your phone", ("gap", "open", "first")),
+    ("wifi", "Sending over Wi-Fi", ("wait", "take")),
+    ("drive", "Saving to your drive", ("write", "writeout", "readback", "place", "settle", "placewait", "other", "catalog")),
 )
 SHORT = 60  # seconds: nobody asks why a quicker one took that long
 
