@@ -1619,7 +1619,7 @@ def clone_info(again: bool = False) -> dict:
 
     lib = STATE.require_lib()
     copying = bool(STATE.cloning and STATE.cloning.running())
-    return {"targets": clone.targets(lib), "estimate": None if copying else clone.estimate(lib, again),
+    return {"targets": clone.targets(lib), "can_keep": clone.can_keep(lib), "estimate": None if copying else clone.estimate(lib, again),
             "shop_url": licensing.shop_link("drives"),
             "busy": None if copying else STATE.moving_files(scan=False),
             "job": STATE.cloning.status() if STATE.cloning else None}
@@ -1662,6 +1662,7 @@ def clone_post(path: str, body: dict) -> dict:
         if offered and not going:
             raise ApiError(400, "Pick at least one label to copy.")
         going = [str(x) for x in going] if offered else None
+        keep = body.get("kept_back") if isinstance(body.get("kept_back"), list) else None  # None: as the copy was begun or made
         with STATE.lock:
             busy = STATE.moving_files(scan=False)
             if busy:
@@ -1669,11 +1670,11 @@ def clone_post(path: str, body: dict) -> dict:
             if t["update"]:
                 from .clone_update import Updater
 
-                STATE.cloning = Updater(lib, t, going).start()
+                STATE.cloning = Updater(lib, t, going, keep).start()
             else:
                 STATE.cloning = clone.Cloner(lib, t, include_archive=bool(body.get("include_archive")),
                                              extras=[str(x) for x in body.get("extras") or []],
-                                             name=str(body.get("name") or ""), note=str(body.get("note") or ""), going=going).start()
+                                             name=str(body.get("name") or ""), note=str(body.get("note") or ""), going=going, keep=keep).start()
         return STATE.cloning.status()
     if path == "/api/clone/finish":  # the files that are missing can't be read any more: take the copy as it is
         if not STATE.cloning:
@@ -1826,7 +1827,8 @@ def merge_post(path: str, body: dict) -> dict:
                 if look is None or look.state != "ready":
                     raise ApiError(409, "Look at the other drive first.")
                 answers = body.get("answers")
-                job = merge.Merger(lib, look, answers if isinstance(answers, dict) else {})
+                job = merge.Merger(lib, look, answers if isinstance(answers, dict) else {},
+                                   keep=body.get("kept_back") if isinstance(body.get("kept_back"), list) else None)
                 STATE.merge_look = None
         except merge.CantMerge as e:
             raise ApiError(409, str(e))

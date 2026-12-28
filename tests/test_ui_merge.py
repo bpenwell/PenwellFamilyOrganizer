@@ -160,3 +160,36 @@ def test_folders_at_any_depth_come_in_and_their_names_follow(page, env, tmp_path
     assert tagged(lib, "Nora") == ["one.jpg"] and tagged(lib, "Sam") == ["four.jpg", "two.jpg"]  # not three.jpg: its folder wasn't picked
     assert lib.conn().execute("SELECT path FROM photos WHERE filename='one.jpg'").fetchone()[0].startswith("Photos/2014/")  # sorted here, matched all the same
     assert not page.errors
+
+
+def test_pets_and_what_was_said_can_be_left_out(page, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    from .test_leave_out import _tell
+
+    shots = os.environ.get("MERGE_SHOT_DIR", str(tmp_path))
+    root = str(tmp_path / "mias")
+    for x in ("Pictures", "Videos"):
+        shutil.copytree(os.path.join(env, x), os.path.join(root, x))
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, root]))
+    d = next(x for x in drives.list_drives() if x["root"] == os.path.abspath(root))
+    mia = Library.create(root, os.path.join(root, drives.LIB_DIR), "Mia's photos", d["volume_id"], "drive")
+    scan(mia)
+    _tell(mia)
+    mia.close()
+    open_tool(page, "merge")
+    page.click(".merge-look")
+    page.wait_for_selector(".merge-keep", timeout=20000)
+    gets = int(page.inner_text(".merge-toadd b"))
+    page.wait_for_timeout(300)
+    page.screenshot(path=shots + "/keep-merge.png")
+    page.click(".merge-keep [data-keep=speech] input")
+    page.click(".merge-keep [data-keep=pets] input")
+    assert int(page.inner_text(".merge-toadd b")) < gets
+    page.click(".merge-go")
+    page.wait_for_selector(".merge-done", timeout=30000)
+    lib = Library(srv_mod.STATE.lib.drive_root, srv_mod.STATE.lib.lib_dir)
+    c = lib.conn()
+    assert not c.execute("SELECT 1 FROM tags WHERE grp='Pets'").fetchone() and not c.execute("SELECT 1 FROM transcript_segments").fetchone()
+    lib.close()
+    assert not page.errors

@@ -583,7 +583,7 @@ def test_only_photos_with_something_to_add_are_gone_through(two, monkeypatch):
     monkeypatch.setattr(merge._Writer, "photo", lambda self, sid, pid, same: (seen.append(sid), real(self, sid, pid, same))[1])
     r = merge.merge_library(mia, dad)
     some, seen[:] = set(seen), []
-    monkeypatch.setattr(merge, "something_to_add", lambda s, d, pairs, person: set(pairs))
+    monkeypatch.setattr(merge, "something_to_add", lambda s, d, pairs, person, keep=(): set(pairs))
     merge.merge_library(mia, other)
     assert state(other) == state(dad)
     assert 0 < len(some) < len(set(seen)) == r["both"]

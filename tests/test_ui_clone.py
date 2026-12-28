@@ -273,3 +273,38 @@ def test_only_the_ticked_labels_go(page, env, tmp_path, monkeypatch):  # noqa: F
     page.wait_for_selector(".clone-done:has-text('up to date')", timeout=30000)
     assert (gift / "Pictures" / "2005 Lake Trip").exists()
     assert not page.errors
+
+
+def test_pets_and_what_was_said_can_stay_behind(page, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos.server import STATE
+
+    from .test_leave_out import _leaks, _tell
+
+    gift = tmp_path / "gift"
+    gift.mkdir()
+    shots = os.environ.get("CLONE_SHOT_DIR", str(tmp_path))
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, str(gift)]))
+    _tell(STATE.lib)
+    open_tool(page, "clone")
+    page.wait_for_selector(".clone-keep")
+    page.wait_for_function("() => !CLONE.info.estimate.measuring")
+    assert page.is_checked("#clone-k-speech") and page.is_checked("#clone-k-pets")  # as before, unless somebody says no
+    page.click("#clone-k-speech")
+    page.click("#clone-k-pets")
+    page.mouse.move(0, 0)
+    page.locator(".clone-what").screenshot(path=f"{shots}/keep-ticks.png")
+    page.click("text=Make the copy…")
+    assert "Not on the copy: your pets and what was said in your videos." in page.inner_text(".modal .clone-kept")
+    page.wait_for_timeout(300)
+    page.locator(".modal").screenshot(path=f"{shots}/keep-confirm.png")
+    page.click(".modal button.primary")
+    page.wait_for_selector(".clone-done .clone-kept", timeout=30000)
+    assert _leaks(str(gift)) == set()
+    # the copy that's there now remembers it, for what's new
+    page.wait_for_selector(".clone-news .clone-keep")
+    assert not page.is_checked("#clone-k-speech") and not page.is_checked("#clone-k-pets")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.screenshot(path=f"{shots}/keep-update-390.png", full_page=True)
+    assert not page.errors

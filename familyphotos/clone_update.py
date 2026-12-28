@@ -58,9 +58,10 @@ class News:
         self.there_already: Counter = Counter()  # label -> how many of its photos the copy has: those stay on it
         self.offer: list[str] = []          # the labels there are, when there's more than Family
         self.going: list[str] = []          # ...and the ones this copy has: what the page starts with
+        self.kept_back: list[str] = []      # what was left off this copy (clone.KEEPABLE)
 
     def summary(self) -> dict:
-        return {**self._sum(self.add), "older": self.older, "going": self.going,
+        return {**self._sum(self.add), "older": self.older, "going": self.going, "kept_back": self.kept_back,
                 "labels": [{"name": x, "there": self.there_already[x], **self._sum([r for r in self.add if x in ownfolders.parts(self.labels[r["id"]])])} for x in self.offer],
                 "groups": [{"labels": ownfolders.parts(k), **self._sum([r for r in self.add if self.labels[r["id"]] == k])} for k in {self.labels[r["id"]] for r in self.add}]}
 
@@ -94,6 +95,7 @@ def whats_new(lib: Library, target_root: str, going: set[str] | None = None) -> 
     places, stayed = ownfolders.Places(lib), ownfolders.stayed_from(lib, info.get("id"))
     out.offer = ownfolders.used(lib)
     out.going = [x for x in out.offer if x in (info.get("labels") or [ownfolders.FAMILY])]
+    out.kept_back = clone.kept_back(info.get("kept_back"))
     is_private = labels.private_check(lib)
     rows = c.execute(f"SELECT id, path, folder, kind, size, quick_hash, content_key, added_at FROM photos WHERE {LIVE} ORDER BY path").fetchall()
     if not when or (rows and not any(r["added_at"] and r["added_at"] <= when for r in rows)):
@@ -162,8 +164,12 @@ class _Step:
 
 
 class Updater(clone.Cloner):
-    def __init__(self, lib: Library, target: dict, going: list[str] | None = None):
-        super().__init__(lib, target, going=going)
+    def __init__(self, lib: Library, target: dict, going: list[str] | None = None, keep: list[str] | None = None):
+        super().__init__(lib, target, going=going, keep=keep)
+        was = clone.kept_back(self._info().get("kept_back"))  # what was left off when it was made
+        if keep is None:
+            self.keep = self.result["kept_back"] = was
+        self.first = [k for k in was if k not in self.keep]  # goes along from now on, however old it is
         self.ctl.label = f"Updating the copy on {target.get('label') or target.get('letter') or 'the other drive'}"
         self.result.update({"update": True, "names": 0, "older": 0})
 
@@ -202,7 +208,7 @@ class Updater(clone.Cloner):
             ownfolders.join(lib, copy, {rel.rpartition("/")[0] for rel in plan.known & good}, self._going())
             job.check()
             job.progress(job.done, detail="Bringing names, tags and stories up to date…")
-            self.result["names"] = carry(lib, copy, when, fresh, job.check, self._going())
+            self.result["names"] = carry(lib, copy, when, fresh, job.check, self._going(), self.keep, self.first)
         finally:
             from .thumbcache import drive_store
 
@@ -221,6 +227,9 @@ class Updater(clone.Cloner):
         except sqlite3.Error as e:  # the copy itself is fine: the app only goes on asking
             diag.record("Noting the updated copy", e)
         info = {**self._info(), "updated_at": self.started}
+        info.pop("kept_back", None)
+        if self.keep:
+            info["kept_back"] = self.keep
         if self.going is not None:  # with a label the copy had already, also when nothing of it is new
             info["labels"] = self.going
             pl = ownfolders.Places(self.lib)
@@ -268,15 +277,16 @@ class Updater(clone.Cloner):
 
 
 # ------------------------------------------------------------------ names, tags, dates and stories
-def carry(src: Library, dst: Library, when: str, fresh: set[int], check=lambda: None, going: set[str] | None = None) -> int:
+def carry(src: Library, dst: Library, when: str, fresh: set[int], check=lambda: None, going: set[str] | None = None,
+          keep: list[str] | tuple = (), first: list[str] | tuple = ()) -> int:
     """Bring what the family did here since `when` over to the copy; `fresh` are the photos just added to it (they
-    get everything). Returns how many names, tags, dates and stories changed there. All of it or nothing."""
+    get everything). `keep` stays here, `first` goes for the first time (clone.KEEPABLE). Returns how many names, tags, dates and stories changed there. All of it or nothing."""
     s, d = src.conn(), dst.conn()
     for c in (s, d):
         datefix.ensure_schema(c)
         lineage.ensure_schema(c)
     try:
-        it = _Carry(src, dst, when, fresh, check, going)
+        it = _Carry(src, dst, when, fresh, check, going, keep, first)
         n = it.run()
         d.commit()
     except BaseException:
@@ -290,7 +300,8 @@ def carry(src: Library, dst: Library, when: str, fresh: set[int], check=lambda: 
 
 
 class _Carry:
-    def __init__(self, src, dst, when, fresh, check, going=None):
+    def __init__(self, src, dst, when, fresh, check, going=None, keep=(), first=()):
+        self.keep, self.first = keep, first
         self.going = going  # labels: nothing is said there about photos that have another one here
         self.src, self.dst, self.when, self.fresh, self.check = src, dst, when, fresh, check
         self.s, self.d = src.conn(), dst.conn()
@@ -350,11 +361,13 @@ class _Carry:
                 self.check()
             here = {(r["grp"], r["name"].lower()): r for r in self.s.execute(self._ROWS, (sid,))}
             there = {(r["grp"], r["name"].lower()): r for r in self.d.execute(self._ROWS, (pid,))}
+            if "pets" in self.keep:  # what they named there themselves stays as it is, too
+                here, there = ({k: r for k, r in x.items() if k[0] != "Pets"} for x in (here, there))
             for k, r in here.items():
                 old = there.get(k)
                 if old is None:
                     # not on the copy: new here, or they took it off there
-                    if r["status"] == "rejected" or not (pid in self.fresh or self.theirs(r["updated_at"])):
+                    if r["status"] == "rejected" or not (pid in self.fresh or self.theirs(r["updated_at"]) or k[0] == "Pets" and "pets" in self.first):
                         continue
                 elif self.theirs(old["updated_at"]) and old["source"] == "user":
                     continue
@@ -453,12 +466,13 @@ class _Carry:
         places = ownfolders.Places(self.src)
         is_private = labels.private_check(self.src)
         # speech to text that was made here since, for the videos the copy has already
-        spoken = {r[0] for r in self.s.execute("SELECT photo_id FROM transcript_progress WHERE state='done'")}
+        speech = () if "speech" in self.keep else ("transcript_progress", "transcript_segments")
+        spoken = {r[0] for r in self.s.execute("SELECT photo_id FROM transcript_progress WHERE state='done'")} if speech else set()
         for pid, sid in self.pairs.items():
             if sid not in spoken or pid in self.fresh or self.d.execute("SELECT 1 FROM transcript_progress WHERE photo_id=? UNION SELECT 1 FROM transcript_segments"
                                                                         " WHERE photo_id=?", (pid, pid)).fetchone():
                 continue
-            for table in ("transcript_progress", "transcript_segments"):
+            for table in speech:
                 for row in self.s.execute(f"SELECT * FROM {table} WHERE photo_id=?", (sid,)):
                     vals = {**dict(row), "photo_id": pid}
                     self.d.execute(f"INSERT INTO {table} ({', '.join(vals)}) VALUES ({', '.join('?' * len(vals))})", list(vals.values()))
@@ -471,7 +485,7 @@ class _Carry:
             r = self.s.execute("SELECT priority, blur_ok FROM photos WHERE id=?", (sid,)).fetchone()
             self.d.execute("UPDATE photos SET priority=CASE WHEN priority=0 THEN ? ELSE priority END,"
                            " blur_ok=MAX(blur_ok, ?) WHERE id=?", (r["priority"], r["blur_ok"], pid))
-            for table in ("origins", "transcript_progress", "transcript_segments"):
+            for table in ("origins", *speech):
                 if self.d.execute(f"SELECT 1 FROM {table} WHERE photo_id=?", (pid,)).fetchone():
                     continue
                 for row in self.s.execute(f"SELECT * FROM {table} WHERE photo_id=?", (sid,)):
@@ -586,8 +600,7 @@ def _previews(src: Library, dst: Library, fresh: set[int]) -> None:
                 shutil.copyfile(os.path.join(src.lib_dir, *r["thumb"].split("/")), to)
                 d.execute("UPDATE photos SET thumb=? WHERE id=?", (rel, pid))
                 d.commit()
-            if p["kind"] == "video" and s.execute("SELECT 1 FROM transcript_segments WHERE photo_id=(SELECT id FROM photos"
-                                                  " WHERE path=?) LIMIT 1", (p["path"],)).fetchone():
+            if p["kind"] == "video" and d.execute("SELECT 1 FROM transcript_segments WHERE photo_id=? LIMIT 1", (pid,)).fetchone():
                 transcribe.write_srt(dst, pid)
         except (OSError, crop.CantCrop) as e:
             diag.record("Previews for a copy", e)
