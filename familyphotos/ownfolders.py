@@ -399,3 +399,34 @@ def for_copy(lib: Library, out, going: set[str]) -> None:
     row = out.execute("SELECT value FROM meta WHERE key=?", (NAMES,)).fetchone()
     if row:
         out.execute("UPDATE meta SET value=? WHERE key=?", (json.dumps([x for x in json.loads(row[0]) if x in going]), NAMES))
+
+
+def stayed(lib: Library, copy_id: str, ids) -> None:
+    """Which photos a copy doesn't have because of their label. An update brings the ones along whose label goes by then (clone_update.py):
+    nothing else tells them from photos that were taken off the copy on purpose."""
+    c = lib.conn()
+    c.execute("CREATE TABLE IF NOT EXISTS copy_apart (copy_id TEXT NOT NULL, photo_id INTEGER NOT NULL, PRIMARY KEY (copy_id, photo_id))")
+    c.execute("DELETE FROM copy_apart WHERE copy_id=?", (copy_id,))
+    c.executemany("INSERT INTO copy_apart VALUES (?,?)", [(copy_id, i) for i in ids])
+    c.commit()
+
+
+def stayed_from(lib: Library, copy_id: str | None) -> set[int]:
+    c = lib.conn()
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE name='copy_apart'").fetchone():
+        return set()
+    return {i for (i,) in c.execute("SELECT photo_id FROM copy_apart WHERE copy_id=?", (copy_id,))}
+
+
+def join(src: Library, dst: Library, folders, going=None) -> None:
+    """New photos came onto a copy: their folders have the label and the layout there that they have here."""
+    pl = Places(src)
+    rows = {p: pl.rows[p] for f in folders for p in _ups(f) if p in pl.rows and (going is None or pl.rows[p]["label"] in (None, *going))}
+    if not rows:
+        return
+    c = dst.conn()
+    ensure_schema(c)
+    for r in rows.values():
+        c.execute("INSERT OR IGNORE INTO own_folders(path, label, own, layout, levels, at) VALUES (?,?,?,?,?,?)",
+                  (r["path"], r["label"], int(r["own"]), r["layout"], json.dumps(r["levels"]), now()))
+    c.commit()

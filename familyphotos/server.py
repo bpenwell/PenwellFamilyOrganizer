@@ -1451,7 +1451,7 @@ def clone_news(volume_id: str) -> dict:
 
 
 def clone_post(path: str, body: dict) -> dict:
-    from . import clone
+    from . import clone, ownfolders
 
     lib = STATE.require_lib()
     if path == "/api/clone/start":
@@ -1467,6 +1467,12 @@ def clone_post(path: str, body: dict) -> dict:
                 t = clone.into(t, str(body["folder"]))
             except clone.CantClone as e:
                 raise ApiError(409, str(e))
+        offered, going = ownfolders.used(lib), body.get("labels")
+        if offered and (not isinstance(going, list) or set(map(str, going)) - set(offered)):  # never take along what the page didn't say
+            raise ApiError(409, "The labels of your folders changed. Look again, then pick which ones go along.")
+        if offered and not going:
+            raise ApiError(400, "Pick at least one label to copy.")
+        going = [str(x) for x in going] if offered else None
         with STATE.lock:
             busy = STATE.moving_files(scan=False)
             if busy:
@@ -1474,11 +1480,11 @@ def clone_post(path: str, body: dict) -> dict:
             if t["update"]:
                 from .clone_update import Updater
 
-                STATE.cloning = Updater(lib, t).start()
+                STATE.cloning = Updater(lib, t, going).start()
             else:
                 STATE.cloning = clone.Cloner(lib, t, include_archive=bool(body.get("include_archive")),
                                              extras=[str(x) for x in body.get("extras") or []],
-                                             name=str(body.get("name") or ""), note=str(body.get("note") or "")).start()
+                                             name=str(body.get("name") or ""), note=str(body.get("note") or ""), going=going).start()
         return STATE.cloning.status()
     if path == "/api/clone/finish":  # the files that are missing can't be read any more: take the copy as it is
         if not STATE.cloning:

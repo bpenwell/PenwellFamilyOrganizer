@@ -118,10 +118,12 @@ window.secondCheckPanel = async function secondCheckPanel(box) {
       list('dates', r.dates, `${plural(r.dates, 'photo has', 'photos have')} another date saved in the file. The picture is the same`),
       list('extra', r.extra, `${plural(r.extra, 'file is', 'files are')} only on the copy. That's fine`),
       r.same_disk_unknown ? h('p', { class: 'small muted' }, 'The app couldn\'t tell if the copy is on another disk. A second copy only helps when it is.') : null];
+    // a copy made for family with only some labels (clone.py): the rest isn't missing, it stayed here on purpose
+    if (r.apart) notes.unshift(h('p', { class: 'small sc-apart' }, `This copy was made with only some of your folders, so ${plural(r.apart, 'other file stays', 'other files stay')} here${r.apart_labels.length ? ` (${r.apart_labels.join(', ')})` : ''}. ${r.apart === 1 ? 'It has' : 'They have'} no second copy on that drive.`));
     if (r.passed) {
       return h('div', { class: 'panel sc-result sc-passed' },
-        h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, '✓'), h('b', {}, 'Your second copy has everything')),
-        h('p', {}, `All ${plural(r.files, 'file')} (${fmtBytes(r.bytes)}) on this drive are on ${where} too. Checked ${fmtDate(r.at)}.`),
+        h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, '✓'), h('b', {}, r.apart ? 'This copy has everything that was picked for it' : 'Your second copy has everything')),
+        h('p', {}, `All ${plural(r.files, 'file')} (${fmtBytes(r.bytes)}) ${r.apart ? 'that were picked' : 'on this drive'} are on ${where} too. Checked ${fmtDate(r.at)}.`),
         h('p', { class: 'small muted' }, 'Photos you add from now on aren\'t on it until you copy them too.'),
         h('div', { class: 'sc-lists' }, notes), plug, h('div', { class: 'row' }, go('Check again', 'again'), go('Read every file again', 'new', 'link')));
     }

@@ -238,3 +238,38 @@ def test_the_button_never_waits_and_the_copy_goes_into_a_folder(page, env, tmp_p
     page.click(".clone-open")
     page.wait_for_function("S.drive && S.drive.in_folder === 'From Mom'")
     assert not page.errors
+
+
+def test_only_the_ticked_labels_go(page, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos import ownfolders
+    from familyphotos.server import STATE
+
+    gift = tmp_path / "gift"
+    gift.mkdir()
+    monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, str(gift)]))
+    ownfolders.set_label(STATE.lib, "Pictures/2005 Lake Trip", "Property")
+    open_tool(page, "clone")
+    page.wait_for_selector(".clone-labels")
+    family, house = page.locator(".clone-labels .clone-opt:has-text('Family') input"), page.locator(".clone-labels .clone-opt:has-text('Property') input")
+    assert family.is_checked() and not house.is_checked()  # only the family's photos, until somebody says more
+    assert "Property stays on this drive" in page.inner_text(".clone-labels-stay")
+    family.click()
+    assert page.is_disabled("text=Make the copy…")
+    page.click(".clone-labels .clone-opt:has-text('Family')")
+    page.click("text=Make the copy…")
+    assert "Property stays here" in page.inner_text(".modal .clone-apart")
+    page.click(".modal button.primary")
+    page.wait_for_selector(".clone-done", timeout=30000)
+    assert "Property" in page.inner_text(".clone-done .clone-apart")
+    assert not (gift / "Pictures" / "2005 Lake Trip").exists() and (gift / "Pictures").exists()
+    # the copy that's there now: the same ticks, for what's new
+    page.wait_for_selector(".clone-news .clone-labels")
+    assert page.locator(".clone-labels .clone-opt:has-text('Property') input").is_checked() is False
+    page.wait_for_function("() => !CLONE.info.estimate.measuring")  # that redraws the page once
+    page.click(".clone-labels .clone-opt:has-text('Property')")
+    page.wait_for_selector(".clone-news .clone-size:has-text('new photos ·')")
+    page.click("text=Update the copy…")
+    page.click(".modal button.primary")
+    page.wait_for_selector(".clone-done:has-text('up to date')", timeout=30000)
+    assert (gift / "Pictures" / "2005 Lake Trip").exists()
+    assert not page.errors
