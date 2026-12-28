@@ -75,6 +75,28 @@ def test_no_update_when_same_version(fake):
     assert st["latest"] == __version__ and not st["available"]
 
 
+@pytest.mark.parametrize("ours, offered", [(["99.0.0", "98.0.0", "97.0.0"], "99.0.0"), (["98.0.0", "97.0.0"], "98.0.0"), ([], None),
+                                           (["99.5.0", "99.1.0"], None), ([__version__], None)])
+def test_offers_the_newest_version_that_has_a_file_for_this_computer(tmp_path, monkeypatch, ours, offered):
+    """Mac files come later than the others, or never. 99.5.0 is above the one marked latest (taken back), 99.1.0 a pre-release."""
+    app = tmp_path / "Hand-Down Drive.app"
+    app.mkdir()
+    monkeypatch.setenv("FAMILYPHOTOS_EXE", str(app))
+    monkeypatch.setattr(platforms, "asset_ending", lambda: "-mac-apple.dmg")
+    rel = lambda v: {"tag_name": "v" + v, "body": "Notes " + v, "prerelease": v == "99.1.0", "assets": [  # noqa: E731
+        {"name": n, "size": 1} for n in ["HandDownDrive.exe"] + ["HandDownDrive-mac-apple.dmg"] * (v in ours)]}
+    every = [rel(v) for v in ("97.0.0", "99.5.0", "99.1.0", "99.0.0", "98.0.0", __version__)]   # in no order
+    monkeypatch.setenv("FAMILYPHOTOS_UPDATE_URL", "latest")
+    monkeypatch.setenv("FAMILYPHOTOS_UPDATE_LIST_URL", "list")
+    monkeypatch.setattr(updater, "_http_json", lambda url: every if url == "list" else rel("99.0.0"))
+    u = updater.Updater()
+    st = u.check()
+    assert st["available"] == bool(offered) and st["not_yet"] == (None if offered else "99.0.0")
+    if offered:
+        assert st["latest"] == offered and u._asset["name"] == "HandDownDrive-mac-apple.dmg" and st["notes"] == "Notes " + offered
+        assert [c["version"] for c in st["changes"]] == [v for v in ("99.0.0", "98.0.0", "97.0.0") if not updater.is_newer(v, offered)]
+
+
 def test_update_swaps_exe_and_restarts(fake):
     exe, new_exe, release = fake
     release()

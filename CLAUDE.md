@@ -100,7 +100,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     Each part of the page comes in by itself, never held up by the slowest one. The counts read `progress.INDEXES`, never a whole table: a hard disk needs half a minute for that
   * `ready.py` reads the catalog ahead once when a drive opens and keeps the numbers for Progress counted, lightly (the family asked for this): one thread that gives way, rests 50 times as long
     as the last count took, and looks only when something was saved. Nothing it counts is written down
-  * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart)
+  * `updater.py` in-app updates from GitHub releases (download, verify, swap exe, restart); when the newest one has no file for this computer (Macs), the newest that does is offered,
+    never one above "latest" or a pre-release: that is how a bad one is taken back
   * `portable.py` the app carried on the photo drive (docs/run-from-drive.md): `home_drive` (the exe's own drive, opened
     at start by `server.open_home_drive`), Manage › App on drive (`copy_to_drive`, `_PhotoLibrary/app.json`),
     `preload` (a copy on a USB drive imports everything at start); `server.drive_gone`/`reconnect_drive` reopen a
