@@ -320,11 +320,11 @@ def test_reading_every_page_of_the_real_tables():
     s.table = Table([{"pk": "USER#a@example.com", "sk": "ACCOUNT", "email": "a@example.com", "role": "owner", "licences": []},
                      {"pk": "ORDER#ord_1", "sk": "ORDER", "id": "ord_1", "status": "fulfilled", "amount": Decimal(3900)},
                      {"pk": "LICENCES", "sk": "REVOKED", "ids": {"b", "a"}},
-                     {"pk": "AIUSE#k", "sk": "2027-01", "n": Decimal(3)},
+                     {"pk": "AIUSE#k", "sk": "TOTAL", "photos": Decimal(3)},
                      {"pk": "STATS", "sk": "2027-01-01", "visit": Decimal(2)}])
     s.waitlist_table = Table([{"platform": "mac", "email": "m@example.com", "joined_at": Decimal(5)}])
     data = json.loads(json.dumps(orders.snapshot(s)))
-    assert data["orders"]["ord_1"]["amount"] == 3900 and data["revoked"] == ["a", "b"] and data["ai_usage"] == {"k 2027-01": 3}
+    assert data["orders"]["ord_1"]["amount"] == 3900 and data["revoked"] == ["a", "b"] and data["counters"] == {"AIUSE#k TOTAL": {"photos": 3}}
     assert data["other"] == [{"pk": "STATS", "sk": "2027-01-01", "visit": 2}] and data["waitlist"][0]["joined_at"] == 5
 
 

@@ -63,7 +63,7 @@ def _pages(table):
 def snapshot(store):
     """Everything, in the shape of the local test site's store.json, so FileStore can open it."""
     if isinstance(store, DynamoStore):
-        out = {"users": {}, "orders": {}, "revoked": [], "ai_usage": {}, "seats": {}, "other": []}
+        out = {"users": {}, "orders": {}, "revoked": [], "counters": {}, "seats": {}, "other": []}
         for item in _pages(store.table):
             pk, sk, row = item["pk"], item["sk"], DynamoStore._plain(item)
             kind, _, name = pk.partition("#")
@@ -73,8 +73,8 @@ def snapshot(store):
                 out["orders"][name] = row
             elif kind == "LICENCES":
                 out["revoked"] = row.get("ids", [])
-            elif kind == "AIUSE":
-                out["ai_usage"][f"{name} {sk}"] = row.get("n", 0)
+            elif kind in ("AIUSE", "AICLOUD"):
+                out["counters"][f"{pk} {sk}"] = row
             elif kind == "SEATS":
                 out["seats"][name] = row
             else:
@@ -83,7 +83,7 @@ def snapshot(store):
             out["waitlist"] = store.waitlist()
         return out
     return {"users": copy.deepcopy(store.users), "orders": copy.deepcopy(store.orders), "revoked": store.revoked(),
-            "waitlist": store.waitlist(), "ai_usage": dict(store.ai_usage),
+            "waitlist": store.waitlist(), "counters": copy.deepcopy(store._counters),
             "seats": copy.deepcopy(store.seats)}
 
 

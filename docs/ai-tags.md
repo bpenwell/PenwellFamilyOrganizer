@@ -4,9 +4,8 @@ Manage › **AI tags** suggests a name and a place for each event, and events (b
 photo, so the family can find pictures by searching in plain words. Confident suggestions (0.8 or more) are applied;
 the rest wait in Review. Anything a family member set or confirmed is never changed.
 
-There are three ways to get them; the first is hidden until `ai_tags.CLOUD_OPEN` is turned on (the website needs its
-own Anthropic key first, `python3 infra/deploy.py ai`). The choice is kept in this computer's `settings.json` (`ai_tags`), never on the
-drive, together with the model and a pasted API key.
+There are three ways to get them; the first is hidden in the app until `ai_tags.CLOUD_OPEN` is turned on. The choice is kept in this
+computer's `settings.json` (`ai_tags`), never on the drive, together with the model and a pasted API key.
 
 | Way | Who runs the AI | Who pays | Setting |
 | --- | --- | --- | --- |
@@ -85,26 +84,30 @@ The old `/api/claude/worklist`, `/api/claude/import` and `/api/claude/cleanup` k
 
 The POSTs change settings or the library, so the free Viewer gets 402 (`licensing.FREE_POSTS` lists none of them).
 
-## Deploying the cloud piece
+## The website's side of the cloud
 
-The website route is `POST /api/tag` in `website/backend/kinshelf_web/app.py`:
+`website/backend/kinshelf_web/cloud_tags.py`. The AI is Claude Haiku 5.5 on Amazon Bedrock (`bedrock.py`), asked with the
+function's own AWS role, so there is no AI key anywhere. The rules it gets are `ai_prompt.SYSTEM`, the same words as in the
+prompt for your own AI agent.
 
-1. Reads the product key from `Authorization: Bearer`, checks its signature, that it wasn't taken back, and that its
-   tier doesn't say `"cloud_tags": false` in `tiers.json` (both tiers include it).
-2. Checks the request (`ai_prompt.check_context`: at most 12 previews of 400 KB, 400 photos), counts it, and refuses
-   (402) past `KINSHELF_AI_MONTHLY_REQUESTS` (default 3000) requests per key per month.
-3. Calls the Messages API with the server's key and returns `{"tags": <tag file>, "used", "limit"}`. Anthropic
-   errors are logged and answered as 503 "busy" (the app tries again); a declined or unreadable answer is 422 (the
-   app skips that event).
+| | |
+| --- | --- |
+| `POST /api/tag` | `{context, images}` with the product key as `Authorization: Bearer`; answers `{tags, used, limit, left}` |
+| `POST /api/tag/left` | `{open, used, limit, left}`: what the app says before anything is sent |
+| `GET /api/tag/check` | `{open, works, at, why}`: does the AI answer? It tries one drawing of a sailboat, at most every 6 hours |
 
-Settings: `ANTHROPIC_API_KEY` (or SSM `<prefix>/anthropic-api-key`), `KINSHELF_AI_MODEL`, `KINSHELF_AI_EFFORT`,
-`KINSHELF_AI_MONTHLY_REQUESTS`. Without an Anthropic key the local dev server (`website/dev_server.py`) answers
-with made-up tags (`ai_prompt.fake_answer`), and a deployed site answers 503 "not switched on yet".
+* **How much somebody has**: `ai_photos` in `tiers.json` (20,000 Personal, 40,000 Family) for each plan, counted for everybody on it
+  together (`AIUSE#<email>` / `TOTAL`). One preview is one photo. They are set aside before the AI is asked, in one step, so two computers
+  can't both take the last ones, and given back when no tags came.
+* **Behind it, money**: what the AI really used is added up for each plan, for the day and for the month, failed tries too. Over the plan's amount: 402.
+  Over the day's or month's: 423, and the log says `AI TAGS STOPPED`, which sends the alarm email.
+* **Nothing is kept**: no previews, names or answers are saved or logged. Bedrock is asked through a project of its own whose
+  retention mode is `none`; without that project the cloud stays closed.
+* **What the app gets**: 401 no key, 403 taken back or not in the plan, 402 used up, 413 too big, 422 the AI answered without tags (skip these photos),
+  423 switched off or full for today, 429 too fast or busy (try again), 503 something is wrong.
 
-On AWS (`infra/`): `python3 infra/deploy.py ai` saves the Anthropic key in SSM and restarts the function; the stack
-gives the function 70 s and CloudFront waits 60 s for it; cdk.json context `aiModel`, `aiEffort` and
-`aiMonthlyRequests` reach the function's environment. Set a monthly spend limit on the Anthropic key.
+On AWS (`infra/`): the deploy makes the project and looks if the model answers (`ai_setup/setup.py`); limits, costs and the off switch
+are in `infra/README.md`, "AI tags". On your own computer `website/dev_server.py` answers with made-up tags (`ai_prompt.fake_answer`).
 
 The app finds the cloud at `licensing.SITE_URL` when it is set, else `ai_tags.CLOUD_URL`; from source
-`KINSHELF_AI_CLOUD_URL` overrides it (tests, a local `dev_server.py`). Unreachable: the job stops with
-"Couldn't reach Hand-Down Drive cloud … Check the internet connection".
+`KINSHELF_AI_CLOUD_URL` overrides it (tests, a local `dev_server.py`).

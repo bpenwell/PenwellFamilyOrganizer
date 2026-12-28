@@ -73,12 +73,20 @@ def test_stripe_wiring_replaces_an_endpoint_whose_secret_is_unknown():
     assert len(s.hooks) == 1 and set(s.products) == {"kinshelf_personal", "kinshelf_family", "handdown_drive_2tb"}
 
 
-def test_cloud_tagging_key_goes_to_ssm():
-    ssm = FakeSSM({})
-    deploy.save_ai_key(FakeSession(ssm), "/handdowndrive", " sk-ant-abc123 ")
-    assert ssm.put == {"/handdowndrive/anthropic-api-key": "sk-ant-abc123"}
+def test_ai_tags_off_on_and_more_photos():
+    from kinshelf_web.store import MemoryStore
+    store = MemoryStore()
+    store.put_user({"email": "ann@example.com", "role": "owner"})
+    deploy.ai_do(store, "off")
+    assert "OFF" in deploy.ai_words(store)[0]
+    deploy.ai_do(store, "on")
+    store.count("AICLOUD", deploy.time.strftime("%Y-%m-%d", deploy.time.gmtime()), photos=1200, micros=340_000)
+    words = deploy.ai_words(store, {"works": False, "why": "AccessDeniedException"})
+    assert words[0].endswith("on") and "AccessDeniedException" in words[1] and words[2] == "Today: 1,200 photos, $0.34"
+    deploy.ai_do(store, "add", " Ann@example.com ", 5000)
+    assert store.counters("AIUSE#ann@example.com", "TOTAL") == {"extra": 5000}
     with pytest.raises(SystemExit):
-        deploy.save_ai_key(FakeSession(ssm), "/handdowndrive", "nope")
+        deploy.ai_do(store, "add", "nobody@example.com", 5000)
 
 
 def test_key_mode():

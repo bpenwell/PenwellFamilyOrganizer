@@ -1,0 +1,88 @@
+"""Gets Hand-Down Drive cloud's AI ready during a deploy: a Bedrock project that keeps nothing of what is sent through it, and the first
+call to the model, which is what switches a model on for an AWS account.
+
+A project of our own, so the zero-retention setting never touches anything else in the account. It never fails the deploy, because the shop
+is in the same stack: without a project the answer is an empty ProjectId, and then the website sends nothing (cloud_tags.py).
+AWS is asked by address and not through boto3's own functions, because the boto3 in Lambda can be older than projects are.
+"""
+import json
+import os
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+NAME = "hand-down-drive-cloud"
+KEEP_NOTHING = {"mode": "none"}
+
+
+class KeepsSomething(Exception):
+    pass
+
+
+def aws(method, host, path, body=None, headers=None):
+    """One signed request to Bedrock -> its JSON."""
+    import boto3
+    from botocore.auth import SigV4Auth
+    from botocore.awsrequest import AWSRequest
+    region = os.environ["AWS_REGION"]
+    data = None if body is None else json.dumps(body).encode()
+    req = AWSRequest(method=method, url=f"https://{host}.{region}.amazonaws.com{path}", data=data,
+                     headers={"Content-Type": "application/json", **(headers or {})})
+    SigV4Auth(boto3.Session().get_credentials(), "bedrock", region).add_auth(req)
+    with urllib.request.urlopen(urllib.request.Request(req.url, data=data, headers=dict(req.headers), method=method), timeout=50) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def find_or_make(call):
+    """Our project's id, once Bedrock itself says that it keeps nothing."""
+    found, token = None, ""
+    while found is None:
+        page = call("GET", "bedrock", "/projects?maxResults=100" + ("&nextToken=" + urllib.parse.quote(token, safe="") if token else ""))
+        found = next((p["id"] for p in page.get("projectSummaries") or [] if p.get("name") == NAME and p.get("status") != "archived"), None)
+        token = page.get("nextToken")
+        if not token:
+            break
+    if not found:
+        found = call("POST", "bedrock", "/projects", {"name": NAME, "dataRetention": KEEP_NOTHING})["id"]
+    for _ in range(2):
+        if (call("GET", "bedrock", "/projects/" + found).get("dataRetention") or {}).get("mode") == "none":
+            return found
+        call("POST", "bedrock", "/projects/" + found, {"dataRetention": KEEP_NOTHING})
+    raise KeepsSomething("the project doesn't say that it keeps nothing")
+
+
+def first_call(call, project, model):
+    """Says hello through the project. The first call ever can take AWS up to 15 minutes to allow; it goes on by itself."""
+    call("POST", "bedrock-runtime", f"/model/{urllib.parse.quote(model, safe='')}/invoke", {
+        "anthropic_version": "bedrock-2023-05-31", "max_tokens": 200, "output_config": {"effort": "low"},
+        "messages": [{"role": "user", "content": "Say hello."}]}, {"X-Amzn-Bedrock-ProjectIdentifier": project})
+
+
+def why(e):
+    if isinstance(e, urllib.error.HTTPError):
+        return f"HTTP {e.code} {e.headers.get('x-amzn-ErrorType', '')} {e.read(2000).decode('utf-8', 'replace')}"
+    return f"{type(e).__name__}: {e}"
+
+
+def handler(event, context, call=aws, sleep=time.sleep):
+    before = event.get("PhysicalResourceId") or ""
+    if event["RequestType"] == "Delete":   # an empty project costs nothing, and archiving one is for good
+        return {"PhysicalResourceId": before}
+    model = event["ResourceProperties"]["Model"]
+    try:
+        project = find_or_make(call)
+    except Exception as e:   # noqa: BLE001  the shop's deploy goes on; the one from before still works if there was one
+        print("AI SETUP: no project:", why(e), flush=True)
+        # not when Bedrock answered that it keeps something
+        project = before if before.startswith("proj_") and not isinstance(e, KeepsSomething) else ""
+    if project:
+        for wait in (20, 0):
+            try:
+                first_call(call, project, model)
+                print("AI SETUP: the model answers", flush=True)
+                break
+            except Exception as e:   # noqa: BLE001
+                print("AI SETUP: no answer yet:", why(e), flush=True)
+                sleep(wait)
+    return {"PhysicalResourceId": project or before or "no-ai-project", "Data": {"ProjectId": project}}
