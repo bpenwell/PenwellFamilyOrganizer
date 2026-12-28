@@ -21,6 +21,7 @@ Nothing here changes a photo. If the models aren't there, only sharpness is used
 """
 from __future__ import annotations
 
+import sqlite3
 import io
 import json
 import math
@@ -52,7 +53,11 @@ def ensure_schema(c) -> None:
     have = {r[1] for r in c.execute("PRAGMA table_info(people_hint)")}
     for col in ("body REAL", "face REAL", "v INTEGER"):
         if col.split()[0] not in have:
-            c.execute(f"ALTER TABLE people_hint ADD COLUMN {col}")
+            try:
+                c.execute(f"ALTER TABLE people_hint ADD COLUMN {col}")
+            except sqlite3.OperationalError as e:
+                if "duplicate column" not in str(e):  # another thread added it since the look above
+                    raise
     c.commit()
 
 
