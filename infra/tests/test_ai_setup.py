@@ -70,3 +70,13 @@ def test_the_public_deploy_log_says_why_without_naming_the_account():
     said = run(Bedrock(silent=True))["Data"]["Says"]
     assert "AccessDenied" in said and "PENDING" in said and "assumed-role/x" in said
     assert "123456789012" not in said and "proj_new" not in said and "arn:" not in said
+
+
+def test_every_hour_it_tries_the_model_again_and_never_breaks():
+    again = {"TryAgain": MODEL}
+    aws = Bedrock([{"id": "proj_a", "name": ai_setup.NAME, "status": "active", "dataRetention": {"mode": "none"}}], silent=True)
+    assert "no answer yet" in ai_setup.handler(again, None, call=aws)
+    aws.silent = False
+    assert ai_setup.handler(again, None, call=aws) == "the model answers"
+    assert aws.calls[-1][4] == {"X-Amzn-Bedrock-ProjectIdentifier": "proj_a"} and len(aws.projects) == 1
+    assert "no answer yet" in ai_setup.handler(again, None, call=Bedrock(down=True))

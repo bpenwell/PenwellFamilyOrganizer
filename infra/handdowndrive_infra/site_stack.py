@@ -24,6 +24,8 @@ from aws_cdk import (
     aws_cloudwatch as cw,
     aws_cloudwatch_actions as cw_actions,
     aws_dynamodb as ddb,
+    aws_events as events,
+    aws_events_targets as targets,
     aws_iam as iam,
     aws_lambda as lambda_,
     aws_logs as logs,
@@ -377,6 +379,9 @@ class HandDownDriveSiteStack(cdk.Stack):
             self, "AiProject", resource_type="Custom::AiProject", properties={"Model": model, "Setup": SETUP},
             service_token=cr.Provider(self, "AiSetupProvider", on_event_handler=setup).service_token)
         project.node.add_dependency(setup.role)
+        # one small hello an hour (under a cent a month): the day AWS offers the model to this account, it opens by itself
+        events.Rule(self, "AiTryAgain", schedule=events.Schedule.rate(cdk.Duration.hours(1)), targets=[
+            targets.LambdaFunction(setup, event=events.RuleTargetInput.from_object({"TryAgain": model}), retry_attempts=0)])
         fn.add_environment("KINSHELF_AI_PROJECT", project.get_att_string("ProjectId"))
         cdk.CfnOutput(self, "AiSetupSays", value=project.get_att_string("Says"))   # why not, when the AI doesn't answer
         fn.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[*may_ask, bedrock("project", "*")]))
