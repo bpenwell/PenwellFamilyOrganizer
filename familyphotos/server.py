@@ -19,7 +19,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, agent_prompt, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
+from . import (__version__, agent_prompt, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, downloads, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
                metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress
 from .catalog import Library, now
@@ -289,6 +289,7 @@ def _open_library(d: dict, probe=None) -> dict:
                 probe.close()
             back = _take_back(d)
         STATE.lib = Library(d["root"], d["library"]).hold()
+        downloads.use(STATE.lib.lib_dir)
         rescue.remember_marker(STATE.lib)
         STATE.drive = d
         try:  # a hide the app was closed in the middle of: wipe what it didn't get to

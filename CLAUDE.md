@@ -292,7 +292,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
     items ahead (never `pool.map`, which reads everything at once); memory limit and whole-app CPU cap
-  * `transcribe.py` speech to text for videos (whisper.cpp on this computer, 5-minute pieces, resumable),
+  * `downloads.py` tools downloaded once (speech model, pet finder, date reader, sharpening) are kept on the drive, `_PhotoLibrary/Tools` (the family asked for this), and only on the
+    computer when the drive can't take them. Save with `home` and `keep`, call `sound` before using one, `carry` puts older ones on the drive; never start a program from the drive.
+    Pin the address and fingerprint of every download, never "latest": `tools/check_downloads.py` tries them all every week (`downloads.yml`), and a new one goes in there
+  * `transcribe.py` speech to text for videos (whisper.cpp on this computer, in the app on every system; 5-minute pieces, resumable),
     imports tapes the old transcribe.ps1 finished; segments in `transcript_segments`, .srt files in `_PhotoLibrary/transcripts`
   * `playable.py` videos a browser can't open (camcorder, DVD, .avi, .wmv, an old .mov): ffmpeg makes them playable while they play (`/media/<id>/play?t=`), nothing is
     written; the page starts a new stream for another place and shows its own slider (`playVideo`, `videoSlider` in videos.js). `metadata.not_a_video` keeps DVD menus and other `.mod` files out

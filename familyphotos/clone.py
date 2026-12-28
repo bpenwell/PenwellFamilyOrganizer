@@ -63,7 +63,7 @@ import time
 import uuid
 from collections import Counter
 
-from . import archive, claude_tags, copycheck, diag, drives, jobs, labels, licensing, livephotos, metadata, ownfolders, paths, portable, progress, safety, scanner, vault, platforms
+from . import archive, claude_tags, copycheck, diag, downloads, drives, jobs, labels, licensing, livephotos, metadata, ownfolders, paths, portable, progress, safety, scanner, vault, platforms
 from .catalog import Library, now, story_rows
 from .reorganize import SIDECAR_EXTS
 from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS, SKIP_FILES
@@ -96,6 +96,7 @@ SYSTEM_FILES = SKIP_FILES | {"pagefile.sys", "hiberfil.sys", "swapfile.sys", "bo
 APP_FILES = {n.lower() for n in portable.APP_NAMES}
 # inside _PhotoLibrary: what stays behind
 LIB_SKIP = {"vault", "backups", "deleted", "plans", "archive", "claude-work", "snapshots", "checks",
+            downloads.DIR.lower(),  # tools anybody can download again
             "original folders"}  # the readable list of this drive's folders (folderlist.py)
 CATALOG_FILES = {"catalog.sqlite", "catalog.sqlite-wal", "catalog.sqlite-shm", "library.json", IN_PROGRESS, WROTE,
                  licensing.DRIVE_FILE, licensing.DRIVE_FILE + ".tmp",  # the product key is the owner's, not the copy's

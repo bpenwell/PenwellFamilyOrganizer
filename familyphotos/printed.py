@@ -27,7 +27,7 @@ from datetime import date
 
 from PIL import Image, ImageOps
 
-from . import datefix, diag, faces, jobs, metadata, paths, tooearly
+from . import datefix, diag, downloads, faces, jobs, metadata, paths, tooearly
 from .catalog import Library, add_column, now
 
 np, cv2 = faces.np, faces.cv2
@@ -135,11 +135,17 @@ def dates_in(text: str) -> list[str]:
 
 # --------------------------------------------------------------------------- the readers
 def find_model(kind: str) -> str | None:
-    for d in faces.model_dirs():
-        p = os.path.join(d, MODELS[kind][0])
-        if os.path.isfile(p) and os.path.getsize(p) > 100_000:
+    for d in (*faces.model_dirs(), downloads.on_drive()):
+        p = os.path.join(d or "", MODELS[kind][0])
+        if d and os.path.isfile(p) and os.path.getsize(p) > 100_000:
             return p
     return None
+
+
+def _settle() -> None:
+    """Before a task: one on the drive that got damaged goes (and is downloaded again), and the drive gets what only this computer has."""
+    have = [(p, MODELS[k][1]) for k in MODELS if (p := find_model(k))]
+    downloads.carry([(p, sha) for p, sha in have if downloads.sound(p, sha) and p.startswith(paths.app_data_dir())])
 
 
 def support() -> dict:
@@ -150,8 +156,7 @@ def support() -> dict:
 
 def download_models(progress=None, stop=None) -> bool:
     """Fetch the readers once, checked against known fingerprints. False: stopped halfway."""
-    dest = os.path.join(paths.app_data_dir(), "models")
-    os.makedirs(dest, exist_ok=True)
+    dest = downloads.home(os.path.join(paths.app_data_dir(), "models"), DOWNLOAD_MB * 1_000_000)
     got = io.BytesIO()  # 27 MB, and only the two readers in it are kept
     req = urllib.request.Request(PACKAGE, headers={"User-Agent": "FamilyPhotos"})
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -164,12 +169,15 @@ def download_models(progress=None, stop=None) -> bool:
     try:
         with zipfile.ZipFile(got) as z:
             for name, sha in MODELS.values():
-                tmp = os.path.join(dest, name + ".part")
-                with open(tmp, "wb") as f:
-                    f.write(z.read("rapidocr/models/" + name))
-                if faces._sha256(tmp) != sha:
-                    raise ValueError(name)
-                os.replace(tmp, os.path.join(dest, name))
+                tmp = os.path.join(dest, name + downloads.PART)
+                try:
+                    with open(tmp, "wb") as f:
+                        f.write(z.read("rapidocr/models/" + name))
+                    if faces._sha256(tmp) != sha:
+                        raise ValueError(name)
+                    downloads.keep(tmp, os.path.join(dest, name))
+                finally:
+                    downloads.drop(tmp)
     except (zipfile.BadZipFile, KeyError, ValueError) as e:
         raise RuntimeError("The date reader didn't download properly. Try again later.") from e
     return True
@@ -192,7 +200,7 @@ class Engine:
 
     def __init__(self):
         got = {k: find_model(k) for k in MODELS}
-        if not all(got.values()):
+        if not all(p and downloads.sound(p, MODELS[k][1]) for k, p in got.items()):
             raise RuntimeError("The date reader isn't downloaded yet.")
         self.find_net = cv2.dnn.readNet(got["finder"])
         self.read_net = cv2.dnn.readNet(got["reader"])
@@ -551,6 +559,8 @@ class PrintedJob:
 
     def _run(self) -> str:
         c = self.lib.conn()
+        if self.engine_factory is None and support()["ok"]:
+            _settle()
         if self.engine_factory is None and not support()["models_ready"]:
             self.state = "downloading"
 

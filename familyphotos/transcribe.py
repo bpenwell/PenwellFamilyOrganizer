@@ -19,7 +19,6 @@ from __future__ import annotations
 import csv
 import glob
 import hashlib
-import json
 import logging
 import os
 import re
@@ -33,7 +32,7 @@ import time
 import urllib.request
 import zipfile
 
-from . import diag, jobs, paths
+from . import diag, downloads, jobs, paths
 from .catalog import Library
 
 log = logging.getLogger("familyphotos")
@@ -48,10 +47,14 @@ MODEL_SHA1 = {
 }
 MODEL_MB = {"small.en": 466, "base.en": 142, "tiny.en": 75}
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{model}.bin"
-WHISPER_RELEASE = "https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest"
-WHISPER_ASSET = "whisper-bin-x64.zip"
-WHISPER_MB = 10
-WHISPER_BUILT = "v1.9.6@96ec4d9823e9d0211944172da35f9f29134af990"  # the one tools/build_app.py puts in the Mac and Linux apps
+# The speech program is in the app (tools/build_app.py puts it there). For Windows it's one whisper.cpp made ready: this very file, never
+# "the newest release". From 1.9.4 on their releases have no program for Windows any more, and speech to text couldn't be set up.
+WHISPER_READY = "v1.9.2"
+WHISPER_ZIP = f"https://github.com/ggml-org/whisper.cpp/releases/download/{WHISPER_READY}/whisper-bin-x64.zip"
+WHISPER_SHA256 = "49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a"
+WHISPER_MB = 8
+WHISPER_FILES = re.compile(r"(whisper-cli\.exe|whisper\.dll|ggml[\w.-]*\.dll)", re.I)  # what it needs of all that is in there
+WHISPER_BUILT = "v1.9.6@96ec4d9823e9d0211944172da35f9f29134af990"  # made from source for the Mac and Linux apps
 EXE_NAMES = ("whisper-cli.exe", "main.exe", "whisper-cli")
 TAPE_RX = re.compile(r"(\d+)\s+of\s+\d+", re.I)
 TAPE_NAME_RX = re.compile(r"(?<![a-z])(?:tape|vhs|cassette)[\s_#.-]*(?:no\.?\s*)?(\d{1,3})(?!\d)", re.I)  # "Tape 12.mp4", "VHS_03.avi"
@@ -123,13 +126,13 @@ def _find_exe(folder: str) -> str | None:
 
 
 def bundled_dir() -> str | None:
-    """The Mac and Linux apps carry the speech program themselves: there is no ready-made one to download."""
+    """The app carries the speech program itself."""
     base = getattr(sys, "_MEIPASS", None)
-    return os.path.join(base, "whisper") if base and sys.platform != "win32" else None
+    return os.path.join(base, "whisper") if base else None
 
 
 def find_tools(model: str = MODEL) -> tuple[str | None, str | None]:
-    """(whisper program, speech model file): the app's own copy first, then the old script's copy."""
+    """(whisper program, speech model file): the app's own copy first, then the old script's copy; the model on the drive when this computer has none."""
     exe = mod = None
     for folder in [d for d in (bundled_dir(), tool_dir()) if d] + [os.path.join(d, "tools", "whisper") for d in script_dirs()]:
         if not os.path.isdir(folder):
@@ -139,6 +142,10 @@ def find_tools(model: str = MODEL) -> tuple[str | None, str | None]:
         if e and not exe:
             exe = e
         if os.path.isfile(m) and os.path.getsize(m) > 10_000_000 and not mod:
+            mod = m
+    if not mod and (d := downloads.on_drive()):
+        m = os.path.join(d, f"ggml-{model}.bin")
+        if os.path.isfile(m) and os.path.getsize(m) > 10_000_000:
             mod = m
     return exe, mod
 
@@ -158,6 +165,7 @@ class Setup:
         ready = (bool(exe) and bool(mod)) or ENGINE is not whisper_engine
         return {"installed": ready, "supported": supported(), "state": self.state,
                 "progress": round(self.progress, 3), "error": self.error, "step": self.step,
+                "for_drive": not mod and downloads.room(MODEL_MB[MODEL] * 1_048_576),
                 "download_mb": (0 if exe else WHISPER_MB) + (0 if mod else MODEL_MB[MODEL]),
                 "uses_script_copy": bool(exe and not exe.startswith(tuple(d for d in (tool_dir(), bundled_dir()) if d)))}
 
@@ -204,36 +212,29 @@ def _download(url: str, dest: str, progress, expect_size: int = 0, accept: str =
     return h1.hexdigest(), h256.hexdigest()
 
 
+def unpack_whisper(zip_path: str, dest: str) -> None:
+    """The program and its libraries, side by side in `dest`; nothing else in the zip is touched."""
+    with zipfile.ZipFile(zip_path) as zf:
+        want = {n.rsplit("/", 1)[-1]: n for n in zf.namelist() if WHISPER_FILES.fullmatch(n.rsplit("/", 1)[-1])}
+        if "whisper-cli.exe" not in want:
+            raise CantTranscribe("The speech program came without everything it needs, so it wasn't used. Try again later.")
+        os.makedirs(dest, exist_ok=True)
+        for base, name in want.items():
+            with zf.open(name) as a, open(os.path.join(dest, base), "wb") as b:
+                shutil.copyfileobj(a, b)
+
+
 def install_whisper(progress=lambda p: None) -> None:
-    req = urllib.request.Request(WHISPER_RELEASE, headers={"User-Agent": "FamilyPhotos",
-                                                           "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        rel = json.load(r)
-    asset = next((a for a in rel.get("assets", []) if a.get("name") == WHISPER_ASSET), None)
-    if not asset:
-        raise CantTranscribe("The speech program isn't available to download right now. Try again later.")
+    """Only for a copy without the program in it: one run from source, or one a virus scanner took it out of."""
     os.makedirs(paths.app_data_dir(), exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="whisper-", dir=paths.app_data_dir())
     try:
         z = os.path.join(tmp, "w.zip")
-        _sha1, sha256 = _download(asset["browser_download_url"], z, progress, asset.get("size", 0),
-                                  "application/octet-stream")
-        digest = (asset.get("digest") or "").lower()
-        if digest.startswith("sha256:") and digest[7:] != sha256:
+        _sha1, sha256 = _download(WHISPER_ZIP, z, progress, WHISPER_MB * 1_000_000, "application/octet-stream")
+        if sha256 != WHISPER_SHA256:
             raise CantTranscribe("The speech program got damaged on the way, so it wasn't used. Try again.")
         staging = os.path.join(tmp, "out")
-        os.makedirs(staging)
-        with zipfile.ZipFile(z) as zf:
-            names = zf.namelist()
-            exe = next((n for n in names if n.rsplit("/", 1)[-1] == "whisper-cli.exe"), None)
-            if not exe:
-                raise CantTranscribe("The speech program came without everything it needs, so it wasn't used. Try again later.")
-            folder = exe.rsplit("/", 1)[0] + "/" if "/" in exe else ""
-            for n in names:  # only the program and its libraries, flattened, so nothing lands anywhere else
-                base = n.rsplit("/", 1)[-1]
-                if n.startswith(folder) and base.lower().endswith((".exe", ".dll")) and "/" not in n[len(folder):]:
-                    with zf.open(n) as a, open(os.path.join(staging, base), "wb") as b:
-                        shutil.copyfileobj(a, b)
+        unpack_whisper(z, staging)
         os.makedirs(tool_dir(), exist_ok=True)
         for f in os.listdir(staging):
             os.replace(os.path.join(staging, f), os.path.join(tool_dir(), f))
@@ -243,14 +244,16 @@ def install_whisper(progress=lambda p: None) -> None:
 
 
 def install_model(model: str = MODEL, progress=lambda p: None) -> None:
-    os.makedirs(tool_dir(), exist_ok=True)
-    dest = os.path.join(tool_dir(), f"ggml-{model}.bin")
-    part = dest + ".part"
-    sha1, _ = _download(MODEL_URL.format(model=model), part, progress, MODEL_MB[model] * 1_048_576)
-    if sha1 != MODEL_SHA1[model]:
-        os.remove(part)
-        raise CantTranscribe("The speech download got damaged on the way, so it wasn't used. Try again.")
-    os.replace(part, dest)
+    size = MODEL_MB[model] * 1_048_576
+    dest = os.path.join(downloads.home(tool_dir(), size), f"ggml-{model}.bin")
+    part = dest + downloads.PART
+    try:
+        sha1, _ = _download(MODEL_URL.format(model=model), part, progress, size)
+        if sha1 != MODEL_SHA1[model]:
+            raise CantTranscribe("The speech download got damaged on the way, so it wasn't used. Try again.")
+        downloads.keep(part, dest)
+    finally:
+        downloads.drop(part)
     progress(1.0)
 
 
@@ -402,8 +405,8 @@ PCT_RX = re.compile(r"progress\s*=\s*(\d+)\s*%")
 
 def whisper_engine(wav: str, out_base: str, prompt: str, job: jobs.Job | None, on_pct) -> list[tuple[int, int, str]]:
     exe, mod = find_tools()
-    if not exe or not mod:
-        raise CantTranscribe("Speech to text isn't set up on this computer yet.")
+    if not exe or not mod or not downloads.sound(mod, MODEL_SHA1[MODEL]):
+        raise CantTranscribe("Speech to text isn't set up yet. Press Set up speech to text.")
     threads = jobs.threads_for_program()
 
     def line(s: str):
@@ -502,6 +505,7 @@ class TranscribeJob(jobs.Job):
         try:
             c = lib.conn()
             ensure_schema(c)
+            downloads.carry([(find_tools()[1], MODEL_SHA1[MODEL])])
             ffmpeg = find_ffmpeg()
             if not ffmpeg:
                 raise CantTranscribe("This copy of the app can't read the sound in videos.")

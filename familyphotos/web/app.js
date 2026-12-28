@@ -1312,7 +1312,8 @@ async function transcribePanel(box) {
       ? h('div', {}, h('div', { class: 'small' }, `Downloading ${setup.step}… ${Math.round(setup.progress * 100)}%`), h('div', { class: 'bar' }, h('i', { style: { width: Math.round(setup.progress * 100) + '%' } })))
       : h('div', {}, setup.error ? h('div', { class: 'bad small' }, setup.error) : null,
         h('button', { class: 'primary', onclick: async (e) => { if (await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/transcribe/setup', {})))) again(); } },
-          `Set up speech to text (${setup.download_mb} MB download, once)`));
+          `Set up speech to text (${setup.download_mb} MB download, once)`),
+        setup.for_drive ? h('p', { class: 'small muted' }, 'It is saved on this drive, so every computer you plug the drive into can use it.') : null);
   } else if (!live) {
     const label = s.done || s.partial || s.script_done ? 'Continue' : 'Start';
     action = h('div', {},
