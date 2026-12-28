@@ -104,6 +104,7 @@
   "/api/faces/name",
   "/api/faces/not",
   "/api/faces/remove",
+  "/api/faces/stranger",
   "/api/faces/unknown",
   "/api/faces/scan",
   "/api/faces/answer",

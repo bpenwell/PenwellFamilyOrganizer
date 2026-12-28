@@ -10,6 +10,10 @@ right, and say so when they aren't sure. `bestshot.py` decides, for every photo 
 | No | None of these |
 | Not checked yet | Nobody looked. Shown under "Maybe people" until it is |
 
+A face that was called a stranger (`faces.set_stranger`) doesn't count as somebody. In a photo with no other face, the person model's "sure"
+becomes a maybe, because it can't say whom it saw: a grandfather from behind may stand beside the stranger. Anything less sure is a no. A stranger the app set aside
+by itself, by look, leaves the photo a maybe.
+
 One photo with people makes it a set with people. The app never ticks a "maybe" by itself.
 
 The person model is NanoDet (4 MB, bundled with the app, the one that also takes the quick look for pets). It knows people from behind and from far

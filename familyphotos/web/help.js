@@ -29,6 +29,8 @@
     ['Find a letter or a PDF', 'Open Documents at the top. Pick a kind of file or a year, or type part of the name in the search box. '
       + 'No Documents at the top? Press Import, then Drive photos, pick This drive, and tick Include documents.'],
     ['Tell the app who is who', 'Go to Manage › People and tags › People, press Look for faces, and type a name under a group of faces. The app then looks for that person in your other photos.'],
+    ['Stop asking about people in the crowd', 'Point at the face in the list beside the photo and press Stranger, or press Strangers under a group of faces on the People page. The app won\'t ask about them again, and sets the same face aside in other photos. '
+      + 'Did you know them after all? They are under Strangers at the bottom of the People page.'],
     ['Send names to someone in your family', 'Go to Manage › People and tags › People and press Share people. The app makes a locked file and a code. Email the file, and give them the code by phone or text. '
       + 'They press Open shared people in their app. Names they set themselves stay.'],
     ['See the drive on another computer', 'Close the app, unplug the drive, and plug it in there. Open the drive and double-click HandDownDrive. If it isn\'t there, or on a Mac, get the app at handdowndrive.com and pick the drive in it.'],

@@ -179,6 +179,7 @@ async function matchFaces() {
   S.tagsCache = null;
   // beside what was just said about the change itself, if that is still showing
   if (!t.classList.contains('on')) toast(note);
+  else if (t.textContent === said && t.classList.contains('has-action')) t.insertBefore(document.createTextNode(` ${note}`), t.lastChild);  // its button stays
   else if (t.textContent === said && !t.classList.contains('has-error') && !t.classList.contains('has-action')) toast(`${said} ${note}`);
   return true;
 }

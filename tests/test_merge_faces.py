@@ -628,3 +628,20 @@ def test_a_library_that_keeps_changing_is_not_read_halfway(tmp_path, monkeypatch
     monkeypatch.setattr(merge.time, "sleep", lambda s: None)
     with pytest.raises(merge.CantMerge, match="Close Hand-Down Drive"):
         merge._copy_db(str(db), str(to))
+
+
+def test_a_stranger_there_is_still_a_question_here(two):
+    mia, dad = two
+    at = lambda lib, f, slot: face_ids(lib, path_of(lib, f), slot)  # noqa: E731
+    faces.set_stranger(mia, [at(mia, "DSC0004.jpg", 1)])
+    # the app here set aside a face that Mia knows; somebody here called another one a stranger
+    c = dad.conn()
+    c.execute("UPDATE faces SET status='stranger', match=0.6 WHERE id=?", (at(dad, "DSC0002.jpg", 0),))
+    c.commit()
+    faces.set_stranger(dad, [at(dad, "IMG_20090704_153012.jpg", 0)])
+    merge.merge_library(mia, dad, {})
+    row = lambda f, slot: tuple(c.execute("SELECT status, person FROM faces WHERE id=?", (at(dad, f, slot),)).fetchone())  # noqa: E731
+    assert row("DSC0004.jpg", 1)[0] == "ok"
+    assert row("DSC0002.jpg", 0) == ("ok", "Alex")
+    assert row("IMG_20090704_153012.jpg", 0)[0] == "stranger"
+    assert "A stranger" in {i["mine"] for i in merge.differences(dad)["items"]}
