@@ -2,6 +2,20 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.78.0 — 2026-12-28
+
+You can now copy your drive into a folder on the other drive, and start right away instead of waiting for "Checking this drive first".
+
+- The Copy drive page says which drive you're on, and so does the top of the app.
+- "Include archive" brings everything in your archive along.
+- There's much less to read on the page.
+
+You can now label folders, such as Family or Property, and copy only the ones you choose to a drive for your family.
+
+- Pick any photos, or everything a search finds, and press "Move to folder…". Undo puts them back.
+- Your folders (Manage, then Folders) opens right away and works like File Explorer.
+- Copy drive starts with only Family ticked. Photos you leave out don't show on the copy.
+
 ## 2.77.0 — 2026-12-28
 
 You can now have the app fix photos that are in the wrong year, from the date saved inside each photo and video.
