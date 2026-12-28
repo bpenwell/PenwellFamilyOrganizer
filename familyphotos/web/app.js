@@ -3781,10 +3781,24 @@ function deleteFlow(sets, after, opts = {}) {
     h('p', {}, h('b', {}, 'Archive'), ` sets ${n === 1 ? 'it' : 'them'} aside on this drive. You can put ${n === 1 ? 'it' : 'them'} back any time. `,
         kept ? infoTip('Either way, their tags, stories and best date go to the photo you keep.') : null),
     h('p', {}, h('b', {}, 'Delete for good'), ` removes ${n === 1 ? 'it' : 'them'} from the drive. That can't be undone.`),
-    last || copyLine(sets.flatMap((s) => s.ids))),
+    last || copyLine(sets.flatMap((s) => s.ids)),
+    n === 1 && !kept ? alikeStays(sets[0].ids[0]) : null),
   (close) => { shut = close; return [h('button', { onclick: close }, 'Cancel'), del, h('button', { class: 'primary', onclick: async (e) => {
       if (await archiveJob('archive', sets, n, after, e.currentTarget, false, { done: opts.done })) close();
     } }, n === 1 ? 'Archive it' : `Archive ${n.toLocaleString()} files`)]; });
+}
+// One photo goes while another that looks the same stays: said before, or the one that stays looks like a delete that didn't work.
+function alikeStays(id) {
+  const el = h('div', { class: 'alike-stays', hidden: true });
+  const say = (text, x) => {
+    put(el, x && x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '' }) : null, h('p', {}, text));
+    el.hidden = false;
+  };
+  Promise.all([api(`/api/photo/${id}`), api(`/api/similar/${id}?same=1`)]).then(([d, r]) => {
+    if (d.dupes.some((x) => !GOING.has(x.id))) { say('An exact copy of this photo stays in your library, so you will still find it.'); return; }
+    if (r.same) say('This photo looks almost the same and stays in your library.', r.same);
+  }).catch(() => {});  // only a hint: the question works without it
+  return el;
 }
 // Says when the last copy of a photo on this drive would go. The button waits for that answer and, for many photos (`tick`), for a tick.
 // Returns the lines for the dialog; `el.lastOk()` is true once somebody was told (or ticked it).
@@ -3911,8 +3925,21 @@ function sayWent() {
   }).filter(Boolean).join(' ');
   if (!said) return;
   if (went.some((x) => x.tier)) toastAction(said, 'See how it went', () => { location.hash = '#/manage'; openTool('dupes'); });
-  else toast(said);
+  else {
+    const sets = went.filter((x) => x.action === 'archive' && x.archived).flatMap((x) => x.sets.map((s) => ({ ids: s.ids.filter((i) => i !== s.keep_id), keep_id: null })));
+    if (sets.length) toastAction(said, 'Undo', () => archiveJob('restore', sets, sets.length, null, null, false, { done: showBack }));
+    else toast(said);
+  }
   if (went.some((x) => x.failed)) { clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 15000); }  // time to read why
+}
+// Photos came back with Undo: the page shows them again, unless somebody has picked photos on it meanwhile. An open photo stays open.
+function showBack() {
+  const again = () => {
+    if (S.view === 'photos') { if (!S.selected.size) refreshPhotos(); }
+    else if (!(S.view === 'manage' && S.tool === 'dupes') && !$('.picked')) keepScroll(renderView);  // Duplicates loads itself again (followGoing)
+  };
+  if (!$('.viewer')) again();
+  else if (!viewerOnClose) viewerOnClose = again;
 }
 // A DVD that is on the drive twice: the whole extra one goes, never one of its files (discs.py). Opens at once, then says what goes.
 function discFlow(x, kept, after) {
