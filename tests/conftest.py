@@ -20,6 +20,14 @@ def _faces_wait(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _nothing_counted_ahead(monkeypatch):
+    """The numbers for Progress are counted ahead behind the pages (ready.py). Only the tests about that turn it on."""
+    from familyphotos import ready
+
+    monkeypatch.setattr(ready, "BY_ITSELF", False)
+
+
+@pytest.fixture(autouse=True)
 def _no_question_about_a_copy(monkeypatch):
     """Sorting, saving dates and deleting ask about a second copy first. Only the tests about that (test_copycheck.py) are asked."""
     from familyphotos import copycheck
