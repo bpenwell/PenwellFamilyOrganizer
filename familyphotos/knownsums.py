@@ -4,9 +4,16 @@ The app compares SHA-1 fingerprints of whole files. The list used to hold only w
 or for photos that came by cable, LocalSend or an old backup, the phone sent everything once more just to hear that it was here. Now the
 fingerprints are in the catalog, so they go with the drive:
 
-* `photos.sha1`: the scan works it out for every photo it reads (scanner.read_file). `Listing` does it for the photos from before and for videos.
+* `photos.sha1`: the scan works it out for every photo it reads (scanner.read_file). For photos from before and for videos, `Listing.ahead` does it,
+  but only where the phone is: see below.
 * `origins.sha1`: the file as it was before the app changed it (a date saved in it, a crop). That is the one the phone still has.
 * `phone_sums`: what a phone sent that was recognised as a photo here though the file is another one (an iPhone photo a cable turned into a JPG).
+
+**Reading ahead of the phone.** The fingerprint takes the whole file. The app used to read every file a phone may have, once, before it was any use: hours
+on a big drive, longer than the phone needs to send everything. A phone sends its newest photo first and looks at our list once more right before each one
+(docs/import-with-immich.md), so now nothing is read until it sends a photo that is on the drive already. Then the next older ones on the drive are read,
+`FIRST` bytes, and twice as much each time the phone turns out to have those too. Reading is quicker than sending, so it stays ahead, and nobody waits for it.
+A phone with only new photos costs nothing.
 
 Only what may be on a phone is read (`MAYBE`): no scans of old prints, no photos of real cameras. One that was left out is sent once, and known after.
 `fold` puts a photo on the list only while its file is there: a phone can be cleared of what is on it. What was deleted or hidden here leaves the list."""
@@ -17,19 +24,23 @@ import hashlib
 import os
 import sqlite3
 import threading
+import time
 
 from . import diag, drives, jobs, lineage
 from .catalog import Library, now
 
-WANTED = "phone_sums"  # meta: "1" once a phone signed in with Immich, "0" after Stop
+WANTED = "phone_sums"  # meta: "1" once a phone signed in with Immich
 PIECE = 1 << 20
+FIRST = 10 ** 9        # how far to read ahead when a phone sends the first photo that is here: ten seconds or so on a hard disk ...
+FURTHEST = 8 * FIRST   # ... and at most, where it had everything so far
 MAKERS = ("apple", "samsung", "google", "huawei", "honor", "xiaomi", "redmi", "poco", "oneplus", "oppo", "vivo", "realme", "motorola", "lg", "htc",
           "nokia", "hmd", "fairphone", "nothing", "asus", "zte", "tcl")
 LIVE = "p.kind IN ('photo','video') AND p.status NOT IN ('missing','damaged')"
 MAYBE = ("((COALESCE(p.taken_at,'9')>='2007' AND (TRIM(COALESCE(p.camera_make,''))='' OR "
          + " OR ".join(f"p.camera_make LIKE '{m}%'" for m in MAKERS)
          + ")) OR p.path IN (SELECT path FROM phone_imports WHERE path IS NOT NULL AND device NOT LIKE 'drive:%'))")
-TODO = f" FROM photos p WHERE {LIVE} AND p.sha1 IS NULL AND {MAYBE}"
+TODO = (f" FROM photos p WHERE {LIVE} AND p.sha1 IS NULL AND {MAYBE} AND p.id NOT IN (SELECT photo_id FROM phone_sums)"
+        " AND p.taken_at <= ? ORDER BY p.taken_at DESC")
 
 
 def ensure_schema(c, db_path: str = "") -> None:
@@ -42,13 +53,6 @@ def ensure_schema(c, db_path: str = "") -> None:
 
 def wanted(lib: Library) -> bool:
     return lib.meta_get(WANTED, "") == "1"
-
-
-def left(lib: Library) -> tuple[int, int]:
-    """(photos and videos to read, their bytes)"""
-    c = lib.conn()
-    ensure_schema(c, lib.db_path)
-    return tuple(c.execute("SELECT COUNT(*), COALESCE(SUM(p.size),0)" + TODO).fetchone())
 
 
 def of_file(path: str, going=lambda: True) -> str | None:
@@ -121,101 +125,145 @@ def fold(lib: Library, seen, lib_id: str, going=lambda: True) -> int:
     return n
 
 
-class _Ctl(jobs.Job):
-    def __init__(self, db_path: str, *a, **k):
-        super().__init__(*a, **k)
-        self.db_path = db_path
-
-    def cancel(self) -> None:  # Stop: not again by itself until a phone comes to the next import
-        over = self.stop.is_set()  # (the drive was closed)
-        super().cancel()
-        if over:
-            return
-        try:
-            c = sqlite3.connect(self.db_path, timeout=10)
-            with c:
-                c.execute("INSERT OR REPLACE INTO meta VALUES (?, '0')", (WANTED,))
-            c.close()
-        except sqlite3.Error as e:
-            diag.record("Stopping the list for phones", e)
-
-
 class Listing:
-    """First what is known already, so a phone that is here can have it at once (`folded`); then the files nobody has read yet, newest first."""
+    """The list for phones of the drive that is open. `look` brings it up to date with what is known already, so a phone that is here can have it at once
+    (`folded`); `ahead` reads more files where a phone turns out to send what is here."""
 
     def __init__(self, lib: Library, busy=lambda: False):
-        self.lib = Library(lib.drive_root, lib.lib_dir)
+        self.lib, self.busy = Library(lib.drive_root, lib.lib_dir), busy
         self.stop, self.folded = threading.Event(), threading.Event()
-        self.ctl = _Ctl(lib.db_path, "phonesums", "Finding photos your phone can skip", stop=self.stop, unit="bytes", busy=busy)
-        self.unread = 0
-        self.thread = threading.Thread(target=self._run, name="phone-sums", daemon=True)
+        self.lock = threading.Lock()
+        self.thread: threading.Thread | None = None   # looks
+        self.reader: threading.Thread | None = None   # reads ahead
+        self.wants: dict[str, tuple[str, int]] = {}   # phone -> (the date to go on from, how many bytes)
+        self.been: dict[str, tuple[str, str, int]] = {}  # phone -> what was read for it last: (from this date, back to this one, how many bytes)
+        self.helped = 0.0                             # when a phone last sent something that is here
+        self.ctl = self._ctl()
+        self.ctl.finish()
 
-    def start(self) -> "Listing":
-        jobs.register(self.ctl)
-        self.thread.start()
+    def _ctl(self) -> jobs.Job:
+        return jobs.Job("phonesums", "Telling your phone what it can skip", stop=self.stop, unit="bytes", busy=self.busy)
+
+    def look(self) -> "Listing":
+        with self.lock:
+            if not self.stop.is_set() and not (self.thread and self.thread.is_alive()):
+                self.thread = threading.Thread(target=self._look, name="phone-sums", daemon=True)
+                self.thread.start()
         return self
 
-    def running(self) -> bool:
-        return self.thread.is_alive() and not self.stop.is_set()
+    def join(self, seconds: float | None = None) -> None:
+        for t in (self.thread, self.reader):
+            if t:
+                t.join(seconds)
 
     @property
     def state(self) -> str:
         return self.ctl.status()["state"]
 
-    def _run(self) -> None:
+    def skipping(self) -> bool:
+        """Is a phone sending photos that are here, and hearing which ones it can leave out?"""
+        return not self.stop.is_set() and (self.ctl.state == "working" or time.time() - self.helped < 60)
+
+    def _look(self) -> None:
+        self._with_list(lambda seen, lib_id: fold(self.lib, seen, lib_id, lambda: not self.stop.is_set()))
+        self.folded.set()
+
+    def _with_list(self, work) -> bool:
         from .immich import Seen, library_id
 
         seen = None
         try:
             seen = Seen()
-            lib_id = library_id(self.lib)
-            fold(self.lib, seen, lib_id, lambda: not self.stop.is_set())
-            self.folded.set()
-            self._read(seen, lib_id)
-            self.ctl.finish("stopped" if self.stop.is_set() else "done")
+            work(seen, library_id(self.lib))
+            return True
         except jobs.Stopped:
-            self.ctl.finish("stopped")
-        except Exception as e:  # noqa: BLE001 - the phone sends more than it has to, as before
+            return True
+        except Exception as e:  # noqa: BLE001 - the phone sends more than it has to, that is all
             diag.record("Finding photos a phone can skip", e)
-            self.ctl.finish("failed", diag.plain(e))
+            return False
         finally:
-            self.folded.set()
             if seen:
                 seen.close()
             self.lib.close()
 
-    def _read(self, seen, lib_id: str) -> None:
-        lib, c = self.lib, self.lib.conn()
-        ids = [tuple(r) for r in c.execute("SELECT p.id, COALESCE(p.size,0)" + TODO + " ORDER BY p.taken_at IS NULL, p.taken_at DESC")]
-        total = sum(s for _, s in ids)
-        done = 0
-        self.ctl.progress(0, total)
+    def ahead(self, phone: str, path: str, size: int) -> None:
+        """`phone` just sent the very file that is at `path` already: it may have the ones before it too."""
+        c = self.lib.conn()
+        try:
+            r = c.execute("SELECT taken_at, size FROM photos WHERE path=?", (path,)).fetchone()
+        except sqlite3.Error as e:
+            diag.record("Finding photos a phone can skip", e)
+            return
+        finally:
+            self.lib.close()  # (the thread of this one photo)
+        if not r or not r[0] or r[1] != size:  # no date to go by, or another file of the same photo: then the ones beside it are other files too
+            return
+        with self.lock:
+            if self.stop.is_set():
+                return
+            self.helped = time.time()
+            since, back, many = self.been.get(phone, ("", "", 0))
+            if back <= r[0] <= since:
+                return  # it left the phone before that one heard of it
+            self.wants[phone] = r[0], min(FURTHEST, 2 * many) if many and r[0] < back else FIRST
+            if self.ctl.state != "working":
+                self.ctl = jobs.register(self._ctl())
+                self.reader = threading.Thread(target=self._run, args=(self.ctl,), name="phone-sums-ahead", daemon=True)
+                self.reader.start()
 
-        def read(item):
-            if not self.ctl.checkpoint():
-                return item, None, None
-            r = lib.conn().execute("SELECT path, size, quick_hash, kind, taken_at FROM photos WHERE id=?", (item[0],)).fetchone()
-            if r is None:
-                return item, None, None
+    def _run(self, ctl: jobs.Job) -> None:
+        ok = self._with_list(lambda seen, lib_id: self._read_wanted(ctl, seen, lib_id))
+        with self.lock:
+            ctl.finish("stopped" if self.stop.is_set() else "done" if ok else "failed")
+
+    def _read_wanted(self, ctl: jobs.Job, seen, lib_id: str) -> None:
+        while True:
+            with self.lock:
+                if not self.wants or self.stop.is_set():
+                    ctl.finish("stopped" if self.stop.is_set() else "done")  # (in the lock: whoever asks next starts another one)
+                    return
+                phone, (since, many) = self.wants.popitem()
+            self._read(ctl, seen, lib_id, phone, since, many)
+
+    def _read(self, ctl: jobs.Job, seen, lib_id: str, phone: str, since: str, many: int) -> None:
+        lib, c = self.lib, self.lib.conn()
+        ensure_schema(c, lib.db_path)
+        items, total, back = [], 0, ""  # ("": as far back as there is anything)
+        for r in c.execute("SELECT p.id, p.path, p.size, p.quick_hash, p.kind, p.taken_at" + TODO, (since,)):
+            if total >= many:
+                break
+            items.append(r)
+            total += r["size"] or 0
+            back = r["taken_at"]
+        else:
+            back = ""
+        with self.lock:
+            self.been[phone] = since, back, many
+        done = 0
+        ctl.progress(0, total)
+
+        def read(r):
+            if not ctl.checkpoint() or phone in self.wants:
+                return r, None
             try:
                 path = lib.abs_path(r["path"])
                 if os.path.getsize(path) != r["size"]:  # changed by another program: the next scan reads it
-                    return item, r, None
-                return item, r, of_file(path, lambda: self.ctl.checkpoint())
+                    return r, None
+                return r, of_file(path, ctl.checkpoint)
             except OSError:
-                return item, r, None
+                return r, None
 
-        for item, r, sha1 in jobs.prefetch(read, ids, self.ctl, workers=4 if drives.spins(lib.drive_root) is False else 1):
-            self.ctl.check()
+        for r, sha1 in jobs.prefetch(read, items, ctl, workers=4 if drives.spins(lib.drive_root) is False else 1):
+            ctl.check()
+            if phone in self.wants:
+                return  # it is somewhere else by now: go on there
             if sha1:
                 kept = c.execute("UPDATE photos SET sha1=? WHERE id=? AND sha1 IS NULL AND path=? AND size IS ? AND quick_hash IS ?",
-                                 (sha1, item[0], r["path"], r["size"], r["quick_hash"])).rowcount
+                                 (sha1, r["id"], r["path"], r["size"], r["quick_hash"])).rowcount
                 c.commit()
                 if kept:
                     seen.on_drive(lib_id, [(_b64(sha1), r["kind"], r["taken_at"])])
-            elif r is not None:
-                if not os.path.isdir(lib.lib_dir):
-                    raise OSError("the photo drive is gone")
-                self.unread += 1  # moved meanwhile, or the drive didn't give it: the next time
-            done += item[1]
-            self.ctl.progress(done)
+            elif not os.path.isdir(lib.lib_dir):
+                raise OSError("the photo drive is gone")
+            done += r["size"] or 0
+            ctl.progress(done)

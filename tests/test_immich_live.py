@@ -155,14 +155,14 @@ def test_a_list_that_grew_is_asked_for_again_without_closing_immich(phone, monke
     ln = Line(phone).hello()
     im.seen.on_drive(im.lib_id, [(base64.b64encode(b"b" * 20).decode(), "photo", None)], 1)
     assert im.seen.untold(im.lib_id, _login(phone))
-    assert not im.status()["known"]["untold"]  # nobody has to do anything
     assert ln.hear(8) == immichlive.CHANGED
     assert not im.live.nudge(_login(phone))  # not again at once
     phone.sync()
     assert len(phone.here) == 2
     ln.close()
     im.seen.on_drive(im.lib_id, [(base64.b64encode(b"c" * 20).decode(), "photo", None)], 1)
-    _until(lambda: im.status()["known"]["untold"])  # closed: the page says to open it
+    phone.sync()  # closed: it asks by itself when it is opened again
+    assert len(phone.here) == 3
 
 
 def test_immich_shows_how_full_the_drive_is(phone):  # noqa: F811

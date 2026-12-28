@@ -238,8 +238,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     deleted or that one is here before it was read back; what came is remembered in `immich.sqlite` in the app data folder, never on the drive
     Every phone has its own sign-in (`phonelogins.py`, `web/phonelist.js`): the password says which phone it is, is good for one phone and is kept in memory only; the keys and names are in `immich.sqlite`.
     The phone knows one address: `_guard` keeps port 53319 (or takes it back) and listens anew when this computer doesn't answer itself; `deaf` and a phone's state `moved` tell the page
-    What is here already (`knownsums.py`): the list a phone gets is made from the drive (`photos.sha1`, `origins.sha1`, `phone_sums`), so it is the same on every computer. The scan makes the fingerprints; `Listing` does
-    older photos and videos a phone may have. Anything that writes new bytes into a file sets `sha1=NULL`. Ids on the list are the same everywhere (`Seen._id`). Sign-ins go with the drive (`phonelogins.carry`, `bring`), and
+    What is here already (`knownsums.py`): the list a phone gets is made from the drive (`photos.sha1`, `origins.sha1`, `phone_sums`), so it is the same on every computer. The scan makes the fingerprints; for older
+    photos and videos `Listing.ahead` does, only the next ones after a photo a phone sent that is here already (never the whole drive first, that took hours: the family asked for this). Anything that writes new bytes into a file sets `sha1=NULL`. Ids on the list are the same everywhere (`Seen._id`). Sign-ins go with the drive (`phonelogins.carry`, `bring`), and
     `homename.py` answers for `handdown-xxxx.local`, the drive's own address on the home network
     There is no switch to import by itself, and the app never starts with the computer (the family asked for both): the phone decides when Immich may send in the background
     `why` says why a phone is quiet: `away` (it stopped answering at its address), `icloud` (a few photos every 5 minutes) or `idle`: Immich sends only what it had ready when it began and then stops
