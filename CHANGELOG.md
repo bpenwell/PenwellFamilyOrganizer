@@ -9,6 +9,11 @@ The app has its own icons now: bold, clear and drawn to match the logo, in place
 - They look the same on every computer, in the light and the dark look.
 - Drive photos on the Import page shows a real drive.
 
+Progress now opens with how many photos you had at the start, how many were added and cleared since, and how many you have now.
+
+- Below it: who you can find, everything done so far, what's left, and your photos year by year. Click a year to see its photos.
+- Fixed: a photo that came in right after you deleted the newest one could get that one's old name and folder in Original folders.
+
 ## 2.82.3 — 2026-12-28
 
 The top of the window now says which drive your photos are on, with its name and not only a letter.

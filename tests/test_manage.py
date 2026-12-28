@@ -78,7 +78,7 @@ def test_manage_counts(base):
 
     for job in (srv_mod.STATE.looks, srv_mod.STATE.sharp, srv_mod.STATE.shots):  # one that ends between two answers makes them differ
         job.thread.join(60)
-        assert not job.thread.is_alive(), f"still working after a minute: {job.status()}"
+        assert not job.thread.is_alive()
     m = manage(base)
     assert set(m) >= {"dupes", "blurry", "deleted", "dates"}
     assert m["dupes"] >= 1
