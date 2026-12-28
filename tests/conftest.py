@@ -46,23 +46,3 @@ def _nothing_left_running():
                 scan.cancel()
         time.sleep(0.05)
     state.closing = was
-
-
-@pytest.fixture(autouse=True)
-def _checklist_open(monkeypatch):
-    """Manage's checklist starts folded. Tests that click its steps want it open; one that is about the folding
-    sets window.name to "folded" and reloads the page."""
-    try:
-        from playwright.sync_api import Browser
-    except ImportError:
-        return
-    real = Browser.new_page
-
-    def new_page(self, *a, **k):
-        pg = real(self, *a, **k)
-        # (a page made with set_content has no localStorage, and only asking for it is an error there)
-        pg.add_init_script("""try {
-            if (window.name !== 'folded' && localStorage.getItem('fp.stepsOpen') === null) localStorage.setItem('fp.stepsOpen', 'true');
-        } catch (e) { /* no storage */ }""")
-        return pg
-    monkeypatch.setattr(Browser, "new_page", new_page)

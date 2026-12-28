@@ -61,6 +61,16 @@
             sessionStorage.setItem("handdowndrive-counted", sid);
             kTrack("purchase_completed", { tier: o.tier, drive: o.drive || null, revenue: (o.amount || 0) / 100, currency: (o.currency || "usd").toUpperCase() });
           }
+          if (o.upgrade) {   // a key they had already: nothing to download, nothing to paste
+            document.getElementById("th-kicker").textContent = "Payment received";
+            text.textContent = o.upgrade === "done"
+              ? `Your key is a Family key now. It works as before, so there's nothing to change in the app. You can send ${o.family_keys} more keys from your keys page.`
+              : "There was no key left to move to Family, so we'll refund this payment within 2 working days. You don't need to do anything.";
+            document.querySelector('#th-keys [href^="download"]').remove();
+            document.querySelector('#th-keys [href^="account"]').className = "btn";
+            keysPage();
+            return;
+          }
           document.getElementById("th-kicker").textContent = o.presale && !o.drive ? "Pre-order confirmed" : "Order confirmed";
           if (o.gift) {
             text.textContent = `We emailed your gift card to ${o.email}${o.emailed ? "" : ". It can take a little while"}. Open that email to add a note and print the card. `
@@ -87,5 +97,5 @@
   if (!last || (last.tier && !last.gift)) keysPage();
 })();
 </script>
-<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="/#guides">Guides</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
+<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="/#guides">Guides</a> · <a href="blog">Blog</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
 </body></html>

@@ -38,6 +38,19 @@ Several phones on one Wi-Fi can send at the same time (`familyphotos/phonelogins
 * **Waiting for iCloud** (`icloud`): seen in a real import, three photos every 5 minutes for more than an hour, mostly older ones, while recent ones took a second or two each. The likely reason is
   that Immich gives up on an original in iCloud after 5 minutes. A few photos, then a gap of about 5 minutes, is read as this. We can't see it from here for sure.
 
+## Staying where the phone looks
+
+The Immich app knows one address, `http://<this computer>:53319`, and only says "timeout" when nothing answers there. Windows drops calls to a port nobody listens on, so an
+import that is off looks the same from the phone as a computer that is switched off.
+
+* **The port** (`Immich._guard`): an import that began while the last one was still closing used to get another port and keep it, so signed-in phones ran into timeouts
+  while the page here looked ready. Now it goes on trying for 53319 every second and takes it as soon as it is free. An import that ends also hangs up on phones that
+  keep a connection open, or they would go on talking to the old one.
+* **Not answering**: every 15 seconds the app asks itself what a phone asks first, at the same address. After two misses it listens anew; after three the page says that the phone can't reach this
+  computer. This can't see a firewall or the Wi-Fi in between.
+* **Another address**: each phone's last address is kept, so the list says "Sign in again: this computer has a new address".
+* The import page always has the line "No new photos coming in? Close Hand-Down Drive and Immich, then open both again."
+
 ## Import new photos automatically
 
 A tick in Whole albums, and under the phones during an import (`familyphotos/always.py`, `web/always.js`), off until somebody ticks it. While the app is open and the drive is plugged in,

@@ -125,7 +125,7 @@ button.big { font-size: 17px; padding: 12px 22px; }
 .ph-done-title { font-family: var(--serif); font-size: 22px; margin-bottom: 4px; }
 .ph-errors { margin: 8px 0; }
 .ph-recv { margin: 8px 0; }
-header.top button.phones-btn { white-space: nowrap; }
+header.top button.phones-btn { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .ph-progress .row, .ph-done .row { margin-top: 12px; }
 .ph-adding { display: flex; gap: 8px; align-items: center; margin: 10px 0 0; }
 .ph-phone { margin: 6px 0; }
@@ -140,6 +140,7 @@ header.top button.phones-btn { white-space: nowrap; }
 /* what to leave alone until it's done, and the way out: one line under the bar */
 .ph-focus-foot { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: center; max-width: 860px; margin: 16px auto 0; }
 .ph-focus-foot[hidden] { display: none; }
+.ph-focus-foot .ph-restart { flex-basis: 100%; margin: 0; text-align: center; }
 .ph-stay { display: flex; gap: 10px; align-items: center; justify-content: center; line-height: 1.4; }
 .ph-stay[hidden] { display: none; }
 .ph-stay > .svg-icon { flex: none; width: 20px; height: 20px; color: var(--accent); }

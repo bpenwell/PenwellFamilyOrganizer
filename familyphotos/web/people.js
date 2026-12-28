@@ -1326,7 +1326,7 @@ function viewerFaces(it, d, info, media, typing = null) {
   const inBack = (f) => !!f.background && (!f.person || f.person_source === 'suggested');
   const strange = list.filter((f) => f.stranger), known = list.filter((f) => !f.stranger);
   const front = known.filter((f) => !inBack(f)), back = known.filter(inBack);
-  const sec = h('div', { class: 'viewer-faces' }, known.length || !list.length ? h('div', { class: 'small muted' }, `Faces (${known.length})`) : null, front.map((f) => row(f, !!typing && typing.face === f.id)),
+  const sec = h('div', { class: 'viewer-faces' }, known.length ? h('div', { class: 'small muted' }, `Faces (${known.length})`) : null, front.map((f) => row(f, !!typing && typing.face === f.id)),
     missing.map((name) => h('div', { class: 'vface-missing' }, h('div', {}, h('b', {}, name), h('span', { class: 'small muted' }, ' · no face found')),
       h('div', { class: 'row' }, h('button', { onclick: (e) => findFace(it, name, stage, media, d, redraw, e.currentTarget) }, 'Find face'),
         infoTip(`${name} is tagged on this photo, but the app didn't find their face in it. It can look again more closely, or you show it where the face is.`)))),

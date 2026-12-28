@@ -73,7 +73,7 @@ window.printedPanel = (changed) => {
   const save = async (btn, body) => {
     const r = await busy(btn, 'Saving…', () => guard(() => api('/api/printed/use', body)));
     if (!r) return;
-    toastAction(`Date fixed for ${plural(r.changed, 'photo')}.${r.moving ? ' They\'re moving to the right folder.' : ''}${r.waits ? ' Some files stay where they are until you answer a question in Manage.' : ''}`, 'Undo', async () => {
+    toastAction(`Date fixed for ${plural(r.changed, 'photo')}.${r.moving ? ' They\'re moving to the right folder.' : ''}${r.waits ? ' Some files stay where they are until you move them in Manage › Clean up › Folders.' : ''}`, 'Undo', async () => {
       const u = await guard(() => api('/api/datefix/forget', { ids: r.ids }));
       if (u) { toast('Put the old dates back.'); load(); changed(); }
     });

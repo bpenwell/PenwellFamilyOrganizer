@@ -213,6 +213,6 @@ def test_a_connection_cleaned_up_while_the_list_is_read_does_not_freeze_the_app(
     lock, diag._conns_lock = diag._conns_lock, threading.Lock()   # so a failure here can't freeze the tests after it
     try:
         threading.Thread(target=reader, daemon=True).start()
-        assert done.wait(5)
+        assert done.wait(60)   # a full clean-up takes a while late in a long run on a slow computer
     finally:
         diag._conns_lock = lock

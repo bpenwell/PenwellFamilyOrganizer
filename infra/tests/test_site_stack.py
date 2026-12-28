@@ -157,6 +157,13 @@ def test_the_sitemap_lists_every_guide():
     assert guides and all(f"<loc>https://k.example/{g[:-5]}</loc>" in sitemap("https://k.example") for g in guides)
 
 
+def test_the_sitemap_lists_the_blog():
+    from handdowndrive_infra.site_stack import WEBSITE, sitemap
+    pages = [p.stem for p in (WEBSITE / "site").glob("blog*.html")]
+    assert "blog" in pages and len(pages) > 1
+    assert all(f"<loc>https://k.example/{p}</loc>" in sitemap("https://k.example") for p in pages)
+
+
 def test_link_previews_get_the_full_address():
     from handdowndrive_infra.site_stack import page_with_site_url, sitemap
     html = '<head><meta property="og:image" content="/assets/og.png"></head>'

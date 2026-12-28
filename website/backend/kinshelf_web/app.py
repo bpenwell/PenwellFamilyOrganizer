@@ -21,6 +21,7 @@ Routes (all JSON):
   POST /api/link                        {email} -> emails a link to that person's keys page
   POST /api/session                     {link} -> {token, account}: open the keys page from the emailed link
   GET  /api/account                     your plan, your keys, your invites  (session)
+  POST /api/upgrade                     a Personal key becomes a Family key for the difference in price -> {url} (upgrades.py)  (session)
   POST /api/signout                     ends every link and session for this email  (session)
   POST /api/invites                     {email} the buyer sends a family member a key  (session)
   POST /api/invites/resend              {email} send that family member their key again  (session)
@@ -58,6 +59,7 @@ from .config import apply_deal
 from .mailer import make_mailer
 from .payments import PaymentError, make_payments, new_order_id, verify_stripe_signature
 from .store import make_store
+from .upgrades import Upgrades
 
 UNLOCK_WAIT = 30 * 60   # how long the buyer has to say yes to unlocking a drive
 SWAPS_A_YEAR = 3   # computers taken off a key: enough for a new laptop, not for passing a key around
@@ -120,6 +122,7 @@ class App:
             ("POST", "/api/link"): self.send_link,
             ("POST", "/api/session"): self.open_session,
             ("GET", "/api/account"): self.account,
+            ("POST", "/api/upgrade"): self.upgrade,
             ("POST", "/api/signout"): self.sign_out_everywhere,
             ("POST", "/api/invites"): self.invite,
             ("POST", "/api/invites/resend"): self.resend_invite,
@@ -144,6 +147,7 @@ class App:
         self.unlock_limit = waitlist.RateLimit()
         self.gift_limit = waitlist.RateLimit(limit=30)
         self.numbers = numbers.Numbers(self)
+        self.upgrades = Upgrades(self)
         self.routes.update(self.numbers.routes())
 
     # ---- plumbing ----
@@ -245,6 +249,9 @@ class App:
                 members.append({"email": m, "sent": mu.get("created_at", 0)})
             out["invites_allowed"] = user.get("invites_allowed", 0)
             out["members"] = members
+            up = self.upgrades.offer(user)
+            if up:
+                out["upgrade"] = up
         ask = self._open_ask(user)
         if ask and ask["state"] == "waiting":
             out["asking"] = {"at": ask["at"], "ago": max(0, int(time.time()) - ask["at"]), "who": ask["who"],
@@ -295,19 +302,25 @@ class App:
         return self.start_checkout(tier, drive, auth.careful_email(body.get("email")), self.numbers.ref_of(req, body.get("ref")),
                                    gift=body.get("gift") is True and tier is not None)
 
-    def start_checkout(self, tier, drive, email, ref, owner=False, gift=False):
-        """The payment page for an order. `owner`: the owner trying it out from the numbers page, also while sales are closed."""
+    def upgrade(self, req):
+        if not self.s.sales_open:
+            raise ApiError(403, "Hand-Down Drive isn't on sale right now. Your key keeps working.")
+        return self.upgrades.start(req)
+
+    def start_checkout(self, tier, drive, email, ref, owner=False, gift=False, upgrade=None):
+        """The payment page for an order. `owner`: the owner trying it out from the numbers page, also while sales are closed.
+        `upgrade`: {from, name, cents}, a key they have moves up to `tier` for that much (upgrades.py)."""
         oid = new_order_id()
         try:
-            out = self.pay.checkout(oid, tier, email, self.s.site_url, drive=drive, owner=owner, gift=gift)
+            out = self.pay.checkout(oid, tier, email, self.s.site_url, drive=drive, owner=owner, gift=gift, **({"upgrade": upgrade} if upgrade else {}))
         except PaymentError as e:
             print(f"CHECKOUT FAILED: {tier and tier['id']} {drive and drive['id']}: {e}", flush=True)
             raise ApiError(502, "The payment page couldn't open. Nothing was charged. Please try again in a minute."
                            + (f" Stripe says: {e}" if owner else ""))
         self.store.put_order({"id": oid, "status": "pending", "tier": tier["id"] if tier else None,
                               "drive": drive["id"] if drive else None, "email": email,
-                              "amount": self._price(tier, drive), "created_at": int(time.time()),
-                              "live": self._live_money(), "ref": ref, **({"gift": True} if gift else {}),
+                              "amount": upgrade["cents"] if upgrade else self._price(tier, drive), "created_at": int(time.time()),
+                              "live": self._live_money(), "ref": ref, **({"upgrade": upgrade["from"]} if upgrade else {}), **({"gift": True} if gift else {}),
                               **({"stripe_session": out["stripe_session"]} if "stripe_session" in out else {})})
         return {"url": out["url"], "session": oid}
 
@@ -324,7 +337,8 @@ class App:
                 "amount": o.get("amount"), "currency": self.s.tiers["currency"],
                 "presale": bool(self.s.tiers.get("presale")), "emailed": not o.get("emails_left"),
                 "gift": bool(o.get("gift")),
-                "family_keys": self._tier(o["tier"])["invites"] if o["tier"] else 0}
+                "family_keys": self._tier(o["tier"])["invites"] if o["tier"] else 0,
+                **({"upgrade": "unused" if o.get("unused") else "done"} if o.get("upgrade") else {})}
 
     def stripe_webhook(self, req):
         """Stripe events. Paid Checkout -> keys by email (once). A full refund or a lost dispute -> that
@@ -374,7 +388,7 @@ class App:
                                       "live": self._live_money()})
             order = self.store.get_order(oid)
         if order["status"] == "pending":
-            if paid_email and paid_email.strip().lower() != order["email"]:
+            if paid_email and paid_email.strip().lower() != order["email"] and not order.get("upgrade"):   # an upgrade is for the key it was started from
                 order["email"] = auth.normalize_email(paid_email)   # the email typed on Stripe's page wins
             order.update(stripe_session=cs.get("id"), payment_intent=cs.get("payment_intent"),
                          amount_paid=cs.get("amount_total"), currency=cs.get("currency"),
@@ -422,11 +436,15 @@ class App:
         if order.get("gift_code"):
             self.store.claim_gift(order["gift_code"], GIFT_STOPPED)   # not opened yet: now nobody can
         user = self.store.get_user(self._key_email(order)) if tier else None
+        owed = []
         if user:   # first the keys: if anything after this fails, Stripe's next try finds them already stopped
             for lic in user.get("licences", []):
                 if lic.get("order") == order["id"]:
                     lic["revoked"] = True
                     self.store.add_revoked(lic["id"])
+            if order.get("upgrade"):
+                self.upgrades.take_back(user, order)
+            owed = self.upgrades.orphans(user, order)
             if user["role"] == "owner":
                 self._fit_plan(user)
             self.store.put_user(user)
@@ -434,6 +452,11 @@ class App:
         if drive and order.get("ship_status", "to_set_up") == "to_set_up":
             order["ship_status"] = "cancelled"
             left.append("dont_ship")
+        if owed:   # they paid to move up a key that has just been stopped: that money goes back too
+            order["owed"] = owed
+            left.append("refund_due")
+            if order.get("gift"):   # not the buyer who gets the refund, but whoever opened the gift
+                left.append("gift_upgrade_owed")
         if why == "refunded":
             left.append("refunded")
         order.update(status=why, emails_left=left)
@@ -499,6 +522,8 @@ class App:
         return first
 
     def _grant(self, order):
+        if order.get("upgrade"):
+            return self.upgrades.grant(order)
         tier, drive = self._order_parts(order)
         user = self.store.get_user(order["email"])
         repeat = bool(user and user["role"] == "owner")
@@ -644,14 +669,29 @@ class App:
                         raise RuntimeError("the key isn't on the buyer's record")
                     if not lic.get("revoked"):
                         text = emails.purchase_added if order.get("added") else emails.welcome
-                        self.mail.send(order["email"], *text(self.s, tier, lic["key"], self._link(user)))
+                        self.mail.send(order["email"], *text(self.s, self._tier(lic["tier"]), lic["key"], self._link(user)))   # moved up since? then that plan
+                elif name == "upgraded":
+                    user = self.store.get_user(order["email"]) or {}
+                    if self.upgrades.of(user, order["id"]):
+                        self.mail.send(order["email"], *emails.upgraded(self.s, self._tier(order["upgrade"]), tier, order, self._link(user)))
+                elif name == "upgrade_unused":
+                    self.mail.send(order["email"], *emails.upgrade_unused(self.s, tier, order))
+                elif name == "refund_due":
+                    self._tell_shipper(*emails.refund_due(self.s, order, [self.store.get_order(x) or {"id": x} for x in order["owed"]]))
                 elif name == "dont_ship":
                     self._tell_shipper(*emails.drive_dont_ship(self.s, drive, order))
                 elif name == "refunded":
                     user = self.store.get_user(order["email"]) or {}
                     works = tier and any(not x.get("revoked") for x in user.get("licences", []))   # paid twice, say
-                    self.mail.send(order["email"], *emails.refunded(
-                        self.s, tier, drive, link=self._link(user) if works else None, gift=bool(order.get("gift")), family_keys=user.get("invites_allowed", 0)))
+                    if order.get("upgrade"):
+                        self.mail.send(order["email"], *emails.upgrade_refunded(
+                            self.s, tier, self._tier(user["tier"]) if works and user.get("tier") else None, self._link(user) if works else None))
+                    else:
+                        self.mail.send(order["email"], *emails.refunded(
+                            self.s, tier, drive, link=self._link(user) if works else None, gift=bool(order.get("gift")), family_keys=user.get("invites_allowed", 0),
+                            also=0 if order.get("gift") else self.upgrades.cents(order.get("owed", []))))
+                elif name == "gift_upgrade_owed":
+                    self.mail.send(self.store.get_order(order["owed"][0])["email"], *emails.gift_upgrade_owed(self.s, self.upgrades.cents(order["owed"])))
             except Exception as e:
                 failed = e
                 print(f"order {order['id']}: the {name} email wasn't sent: {type(e).__name__}: {e}", flush=True)
@@ -673,7 +713,7 @@ class App:
         cents = order.get("amount", self._price(tier, drive))
         self.analytics.capture("order_fulfilled", order["id"], {
             "tier": tier["id"] if tier else None, "drive": drive["id"] if drive else None, "revenue": cents / 100, "currency": self.s.tiers["currency"].upper(),
-            "presale": bool(self.s.tiers.get("presale")), "repeat_buyer": repeat, "payments": self.pay.name,
+            "presale": bool(self.s.tiers.get("presale")), "repeat_buyer": repeat, "upgrade": bool(order.get("upgrade")), "payments": self.pay.name,
             "live": order.get("live") is True, "ref": order.get("ref") or None, "gift": bool(order.get("gift"))})
 
     def _detach(self, member):

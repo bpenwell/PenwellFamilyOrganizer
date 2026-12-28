@@ -49,6 +49,8 @@ class Logins:
         with lock, db:
             db.execute("CREATE TABLE IF NOT EXISTS logins (id TEXT PRIMARY KEY, name TEXT NOT NULL, named INTEGER, user TEXT NOT NULL,"
                        " sent INTEGER DEFAULT 0, seen REAL, at REAL)")
+            if "address" not in {r[1] for r in db.execute("PRAGMA table_info(logins)")}:  # where the phone sends to: this computer may move
+                db.execute("ALTER TABLE logins ADD COLUMN address TEXT")
             db.execute("CREATE TABLE IF NOT EXISTS signed (n INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE NOT NULL, login TEXT NOT NULL)")
 
     def _free(self, name: str, but: str = "") -> str:
@@ -77,8 +79,8 @@ class Logins:
 
     def of(self, key: str) -> dict | None:
         with self.lock:
-            r = self.db.execute("SELECT l.id, l.name, l.user, l.named FROM signed s JOIN logins l ON l.id=s.login WHERE s.key=?", (key,)).fetchone()
-        return {"login": r[0], "device": r[1], "user": r[2], "named": bool(r[3])} if r else None
+            r = self.db.execute("SELECT l.id, l.name, l.user, l.named, l.address FROM signed s JOIN logins l ON l.id=s.login WHERE s.key=?", (key,)).fetchone()
+        return {"login": r[0], "device": r[1], "user": r[2], "named": bool(r[3]), "address": r[4] or ""} if r else None
 
     def only(self, key: str, login: str) -> bool:
         """The newest sign-in is the phone now: whatever used this one before has to sign in again. False when `key` isn't the newest."""
@@ -112,10 +114,14 @@ class Logins:
         with self.lock, self.db:
             self.db.execute("UPDATE logins SET seen=?, sent=sent+? WHERE id=?", (time.time(), sent, login))
 
+    def found(self, login: str, address: str) -> None:
+        with self.lock, self.db:
+            self.db.execute("UPDATE logins SET address=? WHERE id=?", (address, login))
+
     def all(self) -> list[dict]:
         with self.lock:
-            rows = self.db.execute("SELECT id, name, named, sent, seen, EXISTS(SELECT 1 FROM signed s WHERE s.login=l.id) FROM logins l ORDER BY at").fetchall()
-        return [{"id": r[0], "name": r[1], "named": bool(r[2]), "sent": r[3], "seen": r[4], "signed": bool(r[5])} for r in rows]
+            rows = self.db.execute("SELECT id, name, named, sent, seen, EXISTS(SELECT 1 FROM signed s WHERE s.login=l.id), address FROM logins l ORDER BY at").fetchall()
+        return [{"id": r[0], "name": r[1], "named": bool(r[2]), "sent": r[3], "seen": r[4], "signed": bool(r[5]), "address": r[6] or ""} for r in rows]
 
 
 def answers(ip: str, wait: float = 4.0) -> bool:

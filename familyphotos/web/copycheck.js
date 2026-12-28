@@ -1,6 +1,7 @@
 'use strict';
 /* "Make a second copy first?" (copycheck.py): the question before photos are sorted, dated in their files, or
-   archived or deleted a whole tab of Duplicates at once, the line about a second copy in other dialogs, and the line on Manage.
+   archived or deleted a whole tab of Duplicates at once, the line about a second copy in other dialogs,
+   and what is left of it on the pages Folders and Check copy.
    `api()` in app.js calls askSecondCopy when the server wants an answer, so every page that changes files gets it. */
 
 const COPY_DO = {
@@ -59,7 +60,7 @@ window.askSecondCopy = (q, path) => new Promise((resolve) => {
     path === '/api/duplicates/all' ? h('p', {}, 'Either way, one photo of each set stays on this drive.') : null,
     del ? h('p', {}, h('b', {}, 'Deleted photos can\'t be brought back.')) : null,
     tick ? h('label', { class: 'copy-risk' }, box, ' I understand that these files may be nowhere else') : null,
-    q.remembered ? h('p', { class: 'small muted' }, `If you go on, the app won't ask again before ${d.what} on this drive${stop ? ', unless it finds out something new' : ''}. You can change that in Manage.`) : null),
+    q.remembered ? h('p', { class: 'small muted' }, `If you go on, the app won't ask again before ${d.what} on this drive${stop ? ', unless it finds out something new' : ''}. You can change that in Check copy.`) : null),
   (close) => {
     close_ = close;
     const to = (tool, label, cls) => h('button', { class: cls, onclick: () => { close(); copyGoTo(tool); } }, label);
@@ -82,24 +83,18 @@ window.copyLine = (ids) => {
   return p;
 };
 
-// The line on Manage: how it stands, and the way back to being asked.
-window.copyState = (m, redraw) => {
-  const c = m && m.second_copy;
-  if (!c) return null;
-  const make = (label) => h('button', { onclick: () => openTool('clone') }, label);
-  const words = !c.copy ? 'The app hasn\'t seen a second copy of this drive.'
-    : c.uncovered ? `${plural(c.uncovered, 'photo')} ${c.uncovered === 1 ? 'isn\'t' : 'aren\'t'} on ${c.copy.name}, your second copy.`
-      : `All your photos are also on ${c.copy.name}, ${c.copy.how === 'checked' ? 'checked' : 'copied'} ${fmtDate(c.copy.at)}.`;
-  const said = c.went_on.map((k) => COPY_DO[k].what);
-  return h('section', { class: 'copy-state', 'aria-label': 'Second copy' },
-    h('div', { class: 'copy-state-row' }, h('span', {}, words, infoTip(COPY_TIP)), c.uncovered ? h('span', { class: 'copy-state-go' }, h('button', { onclick: () => openTool('secondcheck') }, 'Check copy'), make('Make a second copy')) : null),
-    c.waiting ? h('div', { class: 'copy-state-row copy-waiting' },
-      h('span', {}, `${plural(c.waiting, 'photo')} ${c.waiting === 1 ? 'waits' : 'wait'} to move to the folder of ${c.waiting === 1 ? 'its' : 'their'} new date.`),
-      h('button', { onclick: async (e) => {
-        const r = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/second-copy/move', {})));
-        if (r) { toast('The photos are moving to their folders.'); redraw(); }
-      } }, c.waiting === 1 ? 'Move it' : 'Move them')) : null,
-    said.length ? h('div', { class: 'copy-state-row small muted' },
-      h('span', {}, `The app doesn't ask for a second copy before ${said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : said[0]}.`),
-      h('button', { class: 'link', onclick: async () => { if (await guard(() => api('/api/second-copy/ask-again', {}))) redraw(); } }, 'Ask me again')) : null);
+// On Manage › Folders: photos that wait to be moved because nobody answered the question yet. Null when there are none.
+window.waitingMoves = (n, redraw) => (n ? h('p', { class: 'org-waiting copy-waiting' },
+  `${plural(n, 'photo')} ${n === 1 ? 'waits' : 'wait'} to move to the folder of ${n === 1 ? 'its' : 'their'} new date. `,
+  h('button', { onclick: async (e) => {
+    const r = await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/second-copy/move', {})));
+    if (r) { toast('The photos are moving to their folders.'); redraw(); }
+  } }, n === 1 ? 'Move it' : 'Move them')) : null);
+
+// On Manage › Check copy: the way back to being asked, for somebody who went on without a copy
+window.askAgainLine = (went_on, redraw) => {
+  const said = (went_on || []).map((k) => COPY_DO[k].what);
+  return said.length ? h('p', { class: 'small muted copy-asked' },
+    `The app doesn't ask for a second copy before ${said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : said[0]}. `,
+    h('button', { class: 'link', onclick: async () => { if (await guard(() => api('/api/second-copy/ask-again', {}))) redraw(); } }, 'Ask me again')) : null;
 };

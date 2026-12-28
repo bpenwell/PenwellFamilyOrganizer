@@ -3,7 +3,7 @@
    anything is sent and at its foot during an import, so a second phone can be added while the first one sends. */
 
 const phState = (p) => p.why === 'icloud' && p.state !== 'out' ? 'Waiting for photos kept in iCloud'
-  : { sending: 'Sending photos', here: 'Here now', away: 'Seems to be on mobile data', out: 'Signed out' }[p.state] || (p.ago == null ? 'Not here now' : `Last here ${phAgo(p.ago)}`);
+  : { sending: 'Sending photos', here: 'Here now', away: 'Seems to be on mobile data', out: 'Signed out', moved: 'Sign in again: this computer has a new address' }[p.state] || (p.ago == null ? 'Not here now' : `Last here ${phAgo(p.ago)}`);
 const phAgo = (s) => s < 90 ? 'a moment ago' : s < 5400 ? `${Math.round(s / 60)} minutes ago` : s < 129600 ? `${plural(Math.round(s / 3600), 'hour')} ago` : `${plural(Math.round(s / 86400), 'day')} ago`;
 const phOf = (w, device) => ((w.immich || {}).phones || []).find((p) => p.name === device);
 

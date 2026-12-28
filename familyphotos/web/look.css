@@ -173,10 +173,6 @@ table.list th { font-family: var(--type); color: var(--accent-deep); letter-spac
 /* ---------------------------------------------------------------- Manage: a shelf of labelled boxes */
 main.manage { max-width: none; padding-top: 22px; }
 .manage-title { font-size: 34px; margin: 0; }
-.manage-sub { margin-top: 4px; }
-h3.manage-group { font-family: var(--type); font-size: 13px; color: var(--accent-deep); letter-spacing: .12em; margin: 28px 0 10px;
-  display: flex; align-items: center; gap: 12px; }
-h3.manage-group::after { content: ""; flex: 1; border-top: 2px dotted var(--line-strong); }
 .place-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 18px; margin-top: 18px; }
 button.place-card { position: relative; display: flex; gap: 14px; align-items: flex-start; text-align: left; padding: 22px 18px 18px; border-radius: 3px;
   background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }

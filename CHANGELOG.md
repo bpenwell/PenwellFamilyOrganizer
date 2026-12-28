@@ -2,6 +2,28 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.74.0 — 2026-12-28
+
+You can now mark a face as a stranger, and the app won't ask who it is again.
+
+- Press "Stranger" beside a face in a photo, or "Strangers" on the People page.
+- The app sets the same face aside in your other photos too, and strangers don't count as people in Duplicates.
+- Undo is right there, and every stranger stays in a list on the People page.
+
+## 2.73.2 — 2026-12-27
+
+Fixed: importing with Immich could look ready while your phone couldn't connect to this computer.
+
+- Hand-Down Drive now notices this and reconnects by itself.
+- If no new photos come in, close Hand-Down Drive and Immich, then open both again.
+
+## 2.73.1 — 2026-12-27
+
+Manage is simpler: your checklist is now a button like the others, and there is less to read.
+
+- The box about a second copy is gone from Manage. Check copy and Copy drive are under Share and back up.
+- Photos waiting to move to a new folder are now under Clean up, then Folders.
+
 ## 2.73.0 — 2026-12-27
 
 You can now add the face of somebody you tagged when the app didn't find it by itself.

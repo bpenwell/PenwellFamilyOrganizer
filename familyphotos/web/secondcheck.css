@@ -14,4 +14,3 @@
 .sc-result .row { margin-top: 12px; flex-wrap: wrap; }
 .sc-lists { margin-top: 10px; }
 .sc-lists ul { max-height: 260px; overflow: auto; margin: 6px 0; overflow-wrap: anywhere; }
-.copy-state-go { display: flex; gap: 8px; flex-wrap: wrap; }

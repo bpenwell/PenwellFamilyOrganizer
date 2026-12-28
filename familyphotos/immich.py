@@ -25,11 +25,13 @@ import base64
 import errno
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
 import secrets
 import shutil
+import socket
 import sqlite3
 import threading
 import time
@@ -226,6 +228,10 @@ class Immich:
     # minutes (seen on a real import: three at 12:06, 12:11, 12:16 ...)
     ICLOUD = (285, 320)
     ICLOUD_FEW = 6
+    HOME_EVERY = 1.0    # the phone knows one address: how often to try for its port while something else still has it
+    CHECK_EVERY = 15.0  # does this computer still answer at that address? Nothing else would show it: the phone only says "timeout"
+    CHECK_WAIT = 5.0
+    DEAF_AFTER = 3      # missed so often in a row, with a new start in between: the page says so
 
     def __init__(self, rx, port: int = HTTP_PORT):
         from . import phones
@@ -249,17 +255,14 @@ class Immich:
         self.closed = threading.Event()
         self.links = phonelogins.Links(self.closed)
         handler = type("ImmichHandler", (_Handler,), {"im": self})
-        self.server = None
-        for p in (port, 0):
-            try:
-                self.server = phones._PhoneServer((rx.ip, p), handler)
-                break
-            except OSError:
-                continue
-        if self.server is None:
+        self._new_server = lambda p: phones._PhoneServer((rx.ip, p), handler)
+        self.servers: list = []
+        self.idle: set = set()             # connections of phones that wait between two questions
+        self.home, self.port = port, 0     # the port phones were told, and the one the page shows
+        self.missed = 0
+        if not (self._listen(port) or self._listen(0)):  # taken: `_guard` goes on trying for it
             self.seen.close()
             raise OSError("no port for Immich")
-        self.port = self.server.server_address[1]
 
     def _code(self, login: str) -> str:
         p = phonelogins.new_password()
@@ -268,33 +271,121 @@ class Immich:
 
     # -- life
     def start(self) -> "Immich":
-        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
         threading.Thread(target=self._watch, daemon=True).start()
+        threading.Thread(target=self._guard, daemon=True).start()
         threading.Thread(target=self.links.run, daemon=True).start()
         return self
 
     def stop(self) -> None:
-        self.closed.set()
-        self.server.shutdown()
-        self.server.server_close()
+        with self.lock:
+            self.closed.set()
+            servers, self.servers = self.servers, []
+            idle = list(self.idle)
+        for s in servers:
+            s.shutdown()
+            s.server_close()
+        for c in idle:  # a phone keeps its connection for the next question: it would go on asking here instead of the next import
+            try:
+                c.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
         # Cancel while a phone was sending: it can't say how many it still has, so the page has to hear it wasn't all of it
         over = "stopped" if self.rx.stopped_reason == "cancelled" else "finished"
         for device in list(self.runs):
             self._report(device, over)
         self.seen.close()
 
+    def _listen(self, port: int) -> bool:
+        with self.lock:
+            if self.closed.is_set():
+                return False
+            try:
+                s = self._new_server(port)
+            except OSError:
+                return False
+            s.asked = port
+            self.servers.append(s)
+            self.port = s.server_address[1]
+        threading.Thread(target=s.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
+        return True
+
+    def ports(self) -> set[int]:
+        return {s.server_address[1] for s in list(self.servers)}
+
+    def deaf(self) -> bool:
+        return self.missed >= self.DEAF_AFTER
+
+    def _answers(self) -> bool:
+        """Asks this computer what a phone asks first, at the address phones use."""
+        c = http.client.HTTPConnection(self.rx.ip, self.port, timeout=self.CHECK_WAIT)
+        try:
+            c.request("GET", "/api/server/ping")
+            return c.getresponse().status == 200
+        except (OSError, http.client.HTTPException):
+            return False
+        finally:
+            c.close()
+
+    def _reopen(self) -> None:
+        """Stops listening at the port that doesn't answer and listens there anew. Files on their way go on."""
+        with self.lock:
+            old = [s for s in self.servers if s.server_address[1] == self.port]
+            self.servers = [s for s in self.servers if s not in old]
+        asked = old[0].asked if old else self.home
+        for s in old:
+            t = threading.Thread(target=s.shutdown, daemon=True)
+            t.start()
+            t.join(3)
+            s.server_close()
+        if not self._listen(asked) and asked != self.home:  # (`_guard` goes on trying for the one phones know)
+            self._listen(0)
+
+    def _guard(self) -> None:
+        """Keeps this computer where phones look for it. An import that began while the last one was still closing got another port, and
+        phones that were signed in ran into timeouts from then on while everything looked fine here."""
+        from . import diag
+
+        checked = time.monotonic()
+        while not self.closed.wait(self.HOME_EVERY):
+            try:
+                if self.home and all(s.asked != self.home for s in list(self.servers)):
+                    self._listen(self.home)  # the other one stays open for a phone that signed in there meanwhile
+                if time.monotonic() - checked < self.CHECK_EVERY:
+                    continue
+                if self.rx.net_state() != "ok" or self._answers():
+                    self.missed = 0
+                elif not self.closed.is_set():
+                    self.missed += 1
+                    if self.missed == 2:
+                        diag.record("Import with Immich", message="this computer didn't answer at its own address: listening anew")
+                    if self.missed >= 2:
+                        self._reopen()
+                checked = time.monotonic()
+            except Exception as e:  # noqa: BLE001 - looked at again next time
+                checked = time.monotonic()
+                diag.record("Import with Immich", e)
+
     def _watch(self) -> None:
+        from . import diag
+
         while not self.closed.wait(1.0):
             for device, r in list(self.runs.items()):
-                if r["busy"]:
-                    if self._moving(device):  # else it goes quiet, and the page says to open Immich again
-                        self._report(device, "sending")
-                elif time.time() - r["at"] > (self.ICLOUD[1] + 10 if self.why(device) == "icloud" else self.QUIET):
-                    r["cut"] = r["cut"] or self.why(device) == "away"  # it left in between two photos: there may be more
-                    self._report(device, "finished")
-                    with self.lock:
-                        if not r["busy"]:
-                            self.runs.pop(device, None)
+                try:
+                    self._look(device, r)
+                except Exception as e:  # noqa: BLE001 - one bad look must not end them all
+                    if not self.closed.is_set():
+                        diag.record("Import with Immich", e)
+
+    def _look(self, device: str, r: dict) -> None:
+        if r["busy"]:
+            if self._moving(device):  # else it goes quiet, and the page says to open Immich again
+                self._report(device, "sending")
+        elif time.time() - r["at"] > (self.ICLOUD[1] + 10 if self.why(device) == "icloud" else self.QUIET):
+            r["cut"] = r["cut"] or self.why(device) == "away"  # it left in between two photos: there may be more
+            self._report(device, "finished")
+            with self.lock:
+                if not r["busy"]:
+                    self.runs.pop(device, None)
 
     def _moving(self, device: str) -> bool:
         """Is a file of this phone being checked, or did one get something in the last seconds?"""
@@ -313,15 +404,17 @@ class Immich:
             again = {c["login"]: p for p, c in self.codes.items() if c["login"] and not c["used"]}
             password, name = self.password, self.name
         out = []
+        mine = {f"{self.rx.ip}:{p}" for p in self.ports() | {self.home}}
         for p in self.seen.logins.all():
             ago = self.links.ago(p["id"])
-            state = ("out" if not p["signed"] else "sending" if p["name"] in busy and self._moving(p["name"]) else
+            at = p.pop("address")
+            state = ("out" if not p["signed"] else "moved" if at and at not in mine else "sending" if p["name"] in busy and self._moving(p["name"]) else
                      "away" if self.links.away(p["id"]) else "here" if ago < 30 else "quiet")
             seen = p.pop("seen")
             out.append({**p, "state": state, "why": self.why(p["name"]), "ago": None if seen is None else round(min(ago, max(0.0, time.time() - seen))),
                         **({"email": phonelogins.email(p["name"]), "password": again[p["id"]]} if p["id"] in again else {})})
         return {"url": f"http://{self.rx.ip}:{self.port}", "email": phonelogins.email(name), "password": password, "name": name,
-                "met": time.time() - self.met < 30, "reached": time.time() - self.reached < 600, "phones": out}
+                "met": time.time() - self.met < 30, "reached": time.time() - self.reached < 600, "deaf": self.deaf(), "phones": out}
 
     # -- signing in
     def sign_in(self, password: str, device: str) -> tuple[str, dict] | None:
@@ -348,7 +441,7 @@ class Immich:
             token = self.seen.sign_in(device, code["login"])
         return token, self.seen.phone(token)
 
-    def heard(self, phone: dict, ip: str) -> None:
+    def heard(self, phone: dict, ip: str, address: str = "") -> None:
         """A signed-in phone asked something: it has its key, so its password is done with."""
         self.met = time.time()
         with self.lock:
@@ -357,6 +450,8 @@ class Immich:
             with self.lock:
                 for p in mine:
                     self.codes.pop(p, None)
+        if address and address != phone["address"]:
+            self.seen.logins.found(phone["login"], address)
         if self.links.heard(phone["login"], ip) > 60:
             self.seen.logins.saw(phone["login"])
         self.pace.setdefault(phone["device"], {"at": 0.0, "n": 0, "slow": False})["login"] = phone["login"]
@@ -659,6 +754,14 @@ class _Handler(BaseHTTPRequestHandler):
     # it does with a delay: some 40 ms for every photo in which one of the app's three connections stood still
     disable_nagle_algorithm = True
 
+    def setup(self):
+        super().setup()
+        self.im.idle.add(self.connection)
+
+    def finish(self):
+        self.im.idle.discard(self.connection)
+        super().finish()
+
     def log_message(self, fmt, *args):
         if os.environ.get("FAMILYPHOTOS_DEBUG"):
             super().log_message(fmt, *args)
@@ -677,6 +780,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _no(self, status: int, why: str) -> None:
         self._json(status, {"message": why, "statusCode": status})
+
+    def _address(self) -> str:
+        return f"{self.im.rx.ip}:{self.server.server_address[1]}"
 
     def _token(self) -> str:
         """The app keeps the key as a cookie; Immich's other tools send it in a header."""
@@ -719,10 +825,19 @@ class _Handler(BaseHTTPRequestHandler):
         self._go("DELETE")
 
     def _go(self, method: str) -> None:
+        self.im.idle.discard(self.connection)
+        try:
+            self._reply(method)
+        finally:
+            self.im.idle.add(self.connection)
+            if self.im.closed.is_set():
+                self.close_connection = True
+
+    def _reply(self, method: str) -> None:
         from . import diag, phones
 
         try:
-            if (self.headers.get("Host") or "").strip().lower() != f"{self.im.rx.ip}:{self.im.port}":
+            if (self.headers.get("Host") or "").strip().lower() != self._address():
                 self.close_connection = True  # a web page that got here by a trick name
                 return self._no(404, "Not found")
             path = urlparse(self.path).path.rstrip("/")
@@ -785,7 +900,7 @@ class _Handler(BaseHTTPRequestHandler):
         if phone is None:
             self.close_connection = True
             return self._no(401, "Sign in again with the password the computer shows")
-        im.heard(phone, self.client_address[0])
+        im.heard(phone, self.client_address[0], self._address())
         if ask == "POST /assets":
             return self._upload(phone)
         data = self._data() if method != "GET" else {}
