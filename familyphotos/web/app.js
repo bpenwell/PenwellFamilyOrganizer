@@ -2469,8 +2469,8 @@ async function renderViewer(quick) {
   v.livePlay = null; v._turn = null;
   // the arrows stay where they are while the photo between them changes
   if (!v._main) {
-    v._prev = h('button', { class: 'nav prev', onclick: () => step(-1), 'aria-label': 'Previous' }, '‹');
-    v._next = h('button', { class: 'nav next', onclick: () => step(1), 'aria-label': 'Next' }, '›');
+    v._prev = h('button', { class: 'nav prev', onclick: () => step(-1), 'aria-label': 'Previous', title: 'Previous (←)' }, icon('left'));
+    v._next = h('button', { class: 'nav next', onclick: () => step(1), 'aria-label': 'Next', title: 'Next (→)' }, icon('right'));
     v._count = h('div', { class: 'vcount', 'aria-live': 'polite' });
     v._stage = h('div', { class: 'stage' });
     v._main = h('div', { class: 'vmain' }, v._stage, v._prev, v._next, v._count,
@@ -2608,10 +2608,6 @@ async function renderViewer(quick) {
       h('button', { onclick: () => addTagDialog([it.id], renderViewer) }, 'Add tag'),
       it.kind === 'document' ? null : h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
       it.kind === 'document' || d.archived ? null : h('button', { onclick: () => window.moveToFolder({ ids: [it.id] }, { after: () => { if (vItems()[viewerIdx] === it && $('.viewer')) renderViewer(); } }) }, 'Move to folder…'),
-      d.can_crop && d.status !== 'damaged' ? h('button', { onclick: () => {
-        if (d.view_turns) { toast('You turned this photo. Press Save the turn on the photo first, then crop it.'); return; }
-        cropDialog(it, d);
-      } }, 'Crop…') : null,
       d.can_sharpen && d.status !== 'damaged' && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
       typeof window.hideFlow === 'function' ? h('button', { title: `Lock this ${it.kind === 'document' ? 'document' : 'photo'} so only you can open it`, onclick: () => window.hideFlow([it.id], (ids) => viewerGone(it, ids), { done: gridBack() }) }, withIcon('lock', 'Hide…')) : null,
       d.archived ? null : d.part_of ? h('span', { class: 'small muted' }, 'It can\'t be removed here. ', infoTip(`This is one file of ${d.part_of}, which stops working without it.${/DVD|disc/.test(d.part_of) ? ' When the whole DVD is on your drive twice, Duplicates offers to remove the extra one.' : ''}`))
@@ -2720,8 +2716,13 @@ function addRotate(v, it, media, d) {
     media.classList.toggle('turned', t % 2 === 1);
     const all = total();
     put(bar,
-      h('button', { title: 'Turn left (Shift+R)', 'aria-label': 'Turn left', onclick: () => turn(-1) }, '↺'),
-      h('button', { title: 'Turn right (R)', 'aria-label': 'Turn right', onclick: () => turn(1) }, '↻'),
+      h('div', { class: 'photo-tools' },
+        h('button', { title: 'Turn left (Shift+R)', 'aria-label': 'Turn left', onclick: () => turn(-1) }, icon('turnleft')),
+        h('button', { title: 'Turn right (R)', 'aria-label': 'Turn right', onclick: () => turn(1) }, icon('turnright')),
+        d.can_crop ? h('button', { class: 'tool-crop', title: 'Crop this photo', 'aria-label': 'Crop…', onclick: () => {
+          if (total()) { toast('You turned this photo. Press Save the turn first, then crop it.'); return; }
+          cropDialog(it, d);
+        } }, icon('crop'), h('span', {}, 'Crop…')) : null),
       all ? [h('span', { class: 'small rotate-note', title: 'The app remembers this turn. The photo\'s file hasn\'t changed.' }, 'Turned in this app'),
         d.can_crop ? h('button', { class: 'primary', title: 'Other apps then show the photo this way too', onclick: (e) => save(e.currentTarget, all) }, 'Save the turn') : null] : null);
   };
@@ -2828,7 +2829,7 @@ function cropDialog(it, d, start) {
   const img = h('img', { class: 'crop-img', alt: it.filename, draggable: 'false' });
   const rect = h('div', { class: 'crop-rect' }, ['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'].map((k) => h('span', { class: `crop-h ${k}`, 'data-h': k })));
   const stage = h('div', { class: 'crop-stage' }, img, rect);
-  const sizeNote = h('div', { class: 'small muted' });
+  const sizeNote = h('div', { class: 'small muted crop-size' });
   const place = () => {
     const [l, t, r, b] = box;
     Object.assign(rect.style, { left: `${l * 100}%`, top: `${t * 100}%`, width: `${(r - l) * 100}%`, height: `${(b - t) * 100}%` });
@@ -2849,6 +2850,7 @@ function cropDialog(it, d, start) {
     else if (e.target === rect && !fresh) drag = { mode: 'move', from: p, start: box.slice() };
     else { box = [p[0], p[1], p[0], p[1]]; drag = { mode: 'se', undo: box0 }; }
     stage.setPointerCapture(e.pointerId);
+    stage.classList.add('cropping');  // the lines that help to line things up
   });
   stage.addEventListener('pointermove', (e) => {
     if (!drag) return;
@@ -2870,6 +2872,7 @@ function cropDialog(it, d, start) {
   });
   const end = () => {
     if (!drag) return;
+    stage.classList.remove('cropping');
     // a click without a drag isn't a new box
     if (drag.undo && (box[2] - box[0] < 0.02 || box[3] - box[1] < 0.02)) { box = drag.undo; place(); } else fresh = false;
     drag = null;
@@ -2878,9 +2881,9 @@ function cropDialog(it, d, start) {
   stage.addEventListener('pointercancel', end);
   const close = modal('Crop this photo', h('div', { class: 'crop' },
     h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Draw a box around the part to keep, or pull its corners. The dark part is cut off.'),
-    stage, sizeNote),
-  (closeIt) => [h('button', { onclick: closeIt }, 'Cancel'),
-    h('button', { onclick: () => { box = [0, 0, 1, 1]; fresh = true; place(); } }, 'Reset'),
+    h('div', { class: 'crop-mat' }, stage), sizeNote),
+  (closeIt) => [h('button', { class: 'crop-reset', title: 'Back to the whole photo', onclick: () => { box = [0, 0, 1, 1]; fresh = true; place(); } }, icon('turnleft'), 'Reset'),
+    h('button', { onclick: closeIt }, 'Cancel'),
     h('button', { class: 'primary', onclick: () => {
       if (box[2] - box[0] > 0.995 && box[3] - box[1] > 0.995) { toast('Move a corner or edge in first.'); return; }
       closeIt(); confirmCrop(it, d, img, box);
@@ -3748,10 +3751,24 @@ function deleteFlow(sets, after, opts = {}) {
     h('p', {}, h('b', {}, 'Archive'), ` sets ${n === 1 ? 'it' : 'them'} aside on this drive. You can put ${n === 1 ? 'it' : 'them'} back any time. `,
         kept ? infoTip('Either way, their tags, stories and best date go to the photo you keep.') : null),
     h('p', {}, h('b', {}, 'Delete for good'), ` removes ${n === 1 ? 'it' : 'them'} from the drive. That can't be undone.`),
-    last || copyLine(sets.flatMap((s) => s.ids))),
+    last || copyLine(sets.flatMap((s) => s.ids)),
+    n === 1 && !kept ? alikeStays(sets[0].ids[0]) : null),
   (close) => { shut = close; return [h('button', { onclick: close }, 'Cancel'), del, h('button', { class: 'primary', onclick: async (e) => {
       if (await archiveJob('archive', sets, n, after, e.currentTarget, false, { done: opts.done })) close();
     } }, n === 1 ? 'Archive it' : `Archive ${n.toLocaleString()} files`)]; });
+}
+// One photo goes while another that looks the same stays: said before, or the one that stays looks like a delete that didn't work.
+function alikeStays(id) {
+  const el = h('div', { class: 'alike-stays', hidden: true });
+  const say = (text, x) => {
+    put(el, x && x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '' }) : null, h('p', {}, text));
+    el.hidden = false;
+  };
+  Promise.all([api(`/api/photo/${id}`), api(`/api/similar/${id}?same=1`)]).then(([d, r]) => {
+    if (d.dupes.some((x) => !GOING.has(x.id))) { say('An exact copy of this photo stays in your library, so you will still find it.'); return; }
+    if (r.same) say('This photo looks almost the same and stays in your library.', r.same);
+  }).catch(() => {});  // only a hint: the question works without it
+  return el;
 }
 // Says when the last copy of a photo on this drive would go. The button waits for that answer and, for many photos (`tick`), for a tick.
 // Returns the lines for the dialog; `el.lastOk()` is true once somebody was told (or ticked it).
@@ -3878,8 +3895,21 @@ function sayWent() {
   }).filter(Boolean).join(' ');
   if (!said) return;
   if (went.some((x) => x.tier)) toastAction(said, 'See how it went', () => { location.hash = '#/manage'; openTool('dupes'); });
-  else toast(said);
+  else {
+    const sets = went.filter((x) => x.action === 'archive' && x.archived).flatMap((x) => x.sets.map((s) => ({ ids: s.ids.filter((i) => i !== s.keep_id), keep_id: null })));
+    if (sets.length) toastAction(said, 'Undo', () => archiveJob('restore', sets, sets.length, null, null, false, { done: showBack }));
+    else toast(said);
+  }
   if (went.some((x) => x.failed)) { clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 15000); }  // time to read why
+}
+// Photos came back with Undo: the page shows them again, unless somebody has picked photos on it meanwhile. An open photo stays open.
+function showBack() {
+  const again = () => {
+    if (S.view === 'photos') { if (!S.selected.size) refreshPhotos(); }
+    else if (!(S.view === 'manage' && S.tool === 'dupes') && !$('.picked')) keepScroll(renderView);  // Duplicates loads itself again (followGoing)
+  };
+  if (!$('.viewer')) again();
+  else if (!viewerOnClose) viewerOnClose = again;
 }
 // A DVD that is on the drive twice: the whole extra one goes, never one of its files (discs.py). Opens at once, then says what goes.
 function discFlow(x, kept, after) {
@@ -4717,8 +4747,8 @@ function quickLook(list, idx, opts) {
   const bg = h('div', { class: 'ql-bg' + (panel ? ' ql-editing' + (PREF.get('qlpanel', true) ? '' : ' ql-panel-off') : ''), role: 'dialog', 'aria-label': 'Quick look', onclick: (e) => { if (e.target === bg || e.target.classList.contains('ql-stage')) close(); } },
     h('div', { class: 'ql-main' },
       h('div', { class: 'ql-stage' }, img,
-        h('button', { class: 'ql-nav prev', 'aria-label': 'Previous', onclick: () => go(-1) }, '‹'),
-        h('button', { class: 'ql-nav next', 'aria-label': 'Next', onclick: () => go(1) }, '›'),
+        h('button', { class: 'ql-nav prev', 'aria-label': 'Previous', onclick: () => go(-1) }, icon('left')),
+        h('button', { class: 'ql-nav next', 'aria-label': 'Next', onclick: () => go(1) }, icon('right')),
         panel ? h('button', { class: 'ql-panel-toggle', 'aria-label': 'Show or hide the details', title: 'Tags, place, event and stories: show or hide (key I)', onclick: togglePanel }, withIcon('info', 'Edit details')) : null,
         h('button', { class: 'ql-close', 'aria-label': 'Close', title: 'Close (Esc)', onclick: close }, icon('close'))),
       h('div', { class: 'ql-bar' }, h('div', { class: 'ql-text' }, cap, count), acts)),

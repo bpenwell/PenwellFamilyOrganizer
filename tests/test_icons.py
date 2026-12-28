@@ -10,7 +10,7 @@ from .test_ui import app_url, page  # noqa: F401
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "familyphotos", "web")
 SIGNS = re.compile("[\u2300-\u27bf\u2900-\u297f\u2b00-\u2bff\U0001f000-\U0001faff\u24d8\u2139]")
-# words about a star, and the turn buttons' arrows are no picture of their own
+# words about the star key are no picture of their own
 WORDS = ("Keep the suggested photo (★)", "1–9 or Enter (★) keeps one")
 
 

@@ -61,7 +61,7 @@ def test_live_badge_and_play_in_viewer(page):  # noqa: F811
 def test_changing_a_heic_says_it_becomes_a_jpg(page):  # noqa: F811
     page.wait_for_selector(".cell .live-badge")
     page.locator('.cell img[alt="IMG_0001.HEIC"]').click()
-    page.click(".viewer button:text-is('Crop…')")
+    page.click(".viewer button[aria-label='Crop…']")
     page.wait_for_function("document.querySelector('.crop-img') && document.querySelector('.crop-img').naturalWidth > 0")
     page.click("button:has-text('Next: check it')")
     assert "becomes a high-quality JPG" in page.inner_text(".crop-jpg")

@@ -542,3 +542,51 @@ def test_the_last_copy_is_said_and_takes_one_press(page, env):  # noqa: F811
     page.wait_for_selector("#toast:has-text('Deleted 1 file')")
     assert not os.path.exists(os.path.join(env, *path.split("/")))
     assert not page.errors
+
+
+def _ask(page, path):
+    """Open the question for one photo, as the photo's own page does."""
+    pid = page.evaluate("async (p) => (await api('/api/photos?limit=500')).items.find((x) => x.path === p).id", path)
+    page.evaluate("(id) => deleteFlow([{ ids: [id], keep_id: null }])", pid)
+    page.wait_for_selector(".archive-choice")
+    return pid
+
+
+def test_archiving_offers_undo_and_the_photo_comes_back(page, env):  # noqa: F811
+    path = "Pictures/Soft/soft07.jpg"
+    page.evaluate("location.hash = '#/photos?folder=Pictures%2FSoft'")
+    page.wait_for_selector("#grid .cell")
+    pid = _ask(page, path)
+    page.click(".modal button.primary:text-is('Archive it')")
+    page.wait_for_selector("#toast.on:has-text('Archived 1 file') .toast-act:text-is('Undo')")
+    assert not os.path.exists(os.path.join(env, *path.split("/")))
+    page.click("#toast .toast-act")
+    page.wait_for_selector("#toast:has-text('Put back 1 file')")
+    assert page.locator("#toast .toast-act").count() == 0  # nothing to undo about an Undo
+    assert os.path.isfile(os.path.join(env, *path.split("/")))
+    page.wait_for_function("(id) => S.items.some((x) => x.id === id)", arg=pid)
+    assert not page.errors
+
+
+def test_deleting_for_good_offers_no_undo(page):
+    _ask(page, "Pictures/Soft/soft07.jpg")
+    page.click(".modal button.danger:text-is('Delete for good')")
+    page.wait_for_selector("#toast.on:has-text('Deleted 1 file')")
+    assert page.locator("#toast .toast-act").count() == 0
+
+
+def test_the_question_says_when_a_photo_that_looks_the_same_stays(page):
+    _ask(page, "Copies/IMG_1001 copy.jpg")
+    page.wait_for_selector(".alike-stays:has-text('An exact copy of this photo stays')")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".archive-choice", state="detached")
+    alike = page.evaluate("""async () => {
+      for (const x of (await api('/api/photos?limit=500')).items) {
+        if ((await api('/api/photo/' + x.id)).dupes.length) continue;
+        if ((await api(`/api/similar/${x.id}?same=1`)).same) return x.path;
+      }
+    }""")
+    _ask(page, alike)
+    page.wait_for_selector(".alike-stays img")
+    assert "looks almost the same and stays in your library" in page.inner_text(".alike-stays")
+    assert not page.errors
