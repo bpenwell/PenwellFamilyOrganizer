@@ -13,11 +13,12 @@
   },
   "viewer": {
     "name": "Viewer",
+    "note": "Windows and Linux: the newest release always has them. The Mac files can be missing there for hours, so these name a release that has them; the download page looks for a newer one by itself. Never use releases/latest for a Mac file.",
     "download_url": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive.exe",
     "downloads": {
       "windows": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive.exe",
-      "mac_apple": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive-mac-apple.dmg",
-      "mac_intel": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive-mac-intel.dmg",
+      "mac_apple": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/download/v2.84.0/HandDownDrive-mac-apple.dmg",
+      "mac_intel": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/download/v2.84.0/HandDownDrive-mac-intel.dmg",
       "linux": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive-linux.AppImage"
     }
   },

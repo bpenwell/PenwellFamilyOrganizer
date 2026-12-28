@@ -139,22 +139,23 @@ function show(name) {
   document.querySelectorAll(".system").forEach((p) => p.classList.toggle("hidden", (p.dataset.for || p.id.slice(4)) !== name));
   macFiles();
 }
-// The Mac files join a new release some minutes after the others. Until then, the links lead to the newest release that has them.
+// The Mac files join a new release later than the others, sometimes many releases later. tiers.json names a release that has them, so the links
+// always work; this puts them on the newest release that does.
 async function macFiles() {
   if (!ready || os !== "mac" || asked) return;
   asked = true;
   const macs = [...document.querySelectorAll('[data-file^="mac_"]')].filter((a) => files[a.dataset.file]);
   try {
     const repo = files.mac_apple.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)\//)[1];
-    const r = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`);
-    if (!r.ok) return;   // the usual links are nearly always right
-    const releases = (await r.json()).filter((x) => !x.draft && !x.prerelease);
+    const r = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=100`);
+    if (!r.ok) return;
+    const releases = (await r.json()).filter((x) => !x.draft && !x.prerelease).sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at));
     for (const a of macs) {
       const name = files[a.dataset.file].split("/").pop();
       const found = releases.map((x) => x.assets.find((f) => f.name === name && f.state === "uploaded")).find(Boolean);
       if (found) a.href = found.browser_download_url;
     }
-  } catch (e) { /* the usual links stay */ }
+  } catch (e) { /* the links from tiers.json stay */ }
 }
 document.querySelectorAll(".systems [data-os]").forEach((b) => b.addEventListener("click", () => show(b.dataset.os)));
 const SYSTEMS = ["windows", "mac", "linux"], ua = navigator.userAgent;
