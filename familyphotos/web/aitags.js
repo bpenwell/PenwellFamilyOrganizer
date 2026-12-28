@@ -45,6 +45,7 @@ window.aiTagsPanel = async (box) => {
     st.provider === 'files' ? others : null,
     h('div', { class: 'ait-detail' }, st.provider === 'files' ? agentPart(st, box, sayCount) : runPart(st, redraw)),
     job ? h('div', { class: 'ait-job' }, jobRow(job, redraw)) : null,
+    job && !live && st.provider !== 'files' && S.lib.stats.review ? h('div', { class: 'row' }, h('button', { onclick: () => openTab('review') }, `Check ${plural(S.lib.stats.review, 'suggestion')}`)) : null,
     h('p', { class: 'small muted ait-privacy' }, icon('lock'), ' ',
       st.provider === 'files'
         ? 'Your agent sends small previews to the company that makes it, with folder names, dates, places, tags, stories, and the names and birth dates of your people. Hidden and archived photos are never on its list.'
