@@ -1,17 +1,17 @@
 'use strict';
-/* Manage › AI tags (ai_tags.py): suggest places, events and things for each event, one of three ways.
-   Hand-Down Drive cloud (with a product key), your own API key, or your own AI agent, which gets one prompt to copy
-   (agent_prompt.py). The first two run as the "AI tags" job: Start, Pause, Stop, time left. */
+/* Manage › AI tags (ai_tags.py): suggest places, events and things for each event. Hand-Down Drive cloud comes first; your own
+   AI agent (one prompt to copy, agent_prompt.py) and your own API key are under "Other ways". Except for the agent it begins
+   with one event: see what the AI makes of it, keep it or throw it away, then tag the rest as the "AI tags" job. */
 
-const AIT = { timer: null };
+const AIT = { timer: null, seen: [] };  // seen: the events that were offered and passed over
 
 const AI_WAYS = [
   ['cloud', 'Hand-Down Drive cloud', 'Recommended · included with a product key',
-    'Nothing to set up. The AI looks at small previews of your photos, and they aren\'t kept afterwards.'],
-  ['own_key', 'Your own API key', 'Use your own Anthropic account',
-    'Use your own account with Anthropic, the company that makes the AI. The previews go to them, and your account pays.'],
+    'Nothing to set up. The AI looks at small previews of your photos, and nobody keeps them afterwards.'],
   ['files', 'Your own AI agent', 'Copy one prompt, and your agent does the work',
     'An AI agent is a program on your computer that can open files and work through them, such as Claude Code or Codex. It uses the plan you have with that company.'],
+  ['own_key', 'Your own API key', 'Use your own Anthropic account',
+    'Use your own account with Anthropic, the company that makes the AI. The previews go to them, and your account pays.'],
 ];
 
 const aiLive = (j) => j && ['working', 'paused', 'waiting', 'stopping'].includes(j.state);
@@ -34,19 +34,22 @@ window.aiTagsPanel = async (box) => {
       h('span', { class: 'ait-way-text' },
         h('b', {}, title, ' ', infoTip(tip)),
         h('span', { class: 'small muted' }, sub)))));
+  const others = h('details', { class: 'ait-advanced ait-others', open: st.provider !== st.providers[0] },
+    h('summary', {}, 'Other ways: your own AI agent or API key'), choices);
 
   const count = h('p', {});
   const sayCount = () => { const now = S.lib.stats; count.textContent = now.events_untagged ? `${n0(now.events_untagged)} of ${n0(now.events)} events still need tags.` : 'Every event has tags.'; };
   sayCount();
   put(box, count,
     h('p', { class: 'muted small' }, 'AI suggests tags such as "beach" or "birthday", so you can search for them. ', infoTip('When the AI isn\'t sure, it asks you first, under AI suggestions. Tags you set yourself are never changed.')),
-    choices,
+    st.provider === 'files' ? others : null,
     h('div', { class: 'ait-detail' }, st.provider === 'files' ? agentPart(st, box, sayCount) : runPart(st, redraw)),
     job ? h('div', { class: 'ait-job' }, jobRow(job, redraw)) : null,
     h('p', { class: 'small muted ait-privacy' }, icon('lock'), ' ',
       st.provider === 'files'
         ? 'Your agent sends small previews to the company that makes it, with folder names, dates, places, tags, stories, and the names and birth dates of your people. Hidden and archived photos are never on its list.'
-        : 'Small previews leave this computer, with folder names, dates and tags, and only after you press Start. Full-size photos, videos, hidden photos and archived photos never do.'));
+        : 'Small previews leave this computer, with folder names, dates and tags, and only after you press a button here. Full-size photos, videos, hidden photos and archived photos never do.'),
+    st.provider === 'files' ? null : others);
 
   if (live) AIT.timer = setTimeout(async () => {
     if (!box.isConnected) return;
@@ -62,21 +65,97 @@ function keyNote(st) {
   return h('p', { class: 'small ait-note' }, st.unlocked ? 'Hand-Down Drive cloud comes with a product key. ' : 'AI tags need a product key. ',
     h('button', { class: 'link', onclick: () => { S.tool = 'licence'; renderView(); } }, 'Add your key'),
     st.buy_url ? [' · ', h('a', { href: st.buy_url, target: '_blank', rel: 'noopener' }, 'Get a key')] : null,
-    st.unlocked ? '. Or pick another way above.' : null);
+    st.unlocked ? '. Or use another way below.' : null);
 }
 
+// The cloud and an own API key: what is left of the plan, one event to try, then the rest
 function runPart(st, redraw) {
-  const job = st.job;
-  const live = aiLive(job);
-  const parts = [];
-  const note = keyNote(st);
-  if (note) parts.push(note);
-  if (st.provider === 'own_key') parts.push(keyPart(st, redraw));
+  const live = aiLive(st.job);
   const ready = st.unlocked && (st.provider === 'own_key' ? st.has_key : st.has_product_key);
-  parts.push(h('div', { class: 'row' },
-    live ? null : h('button', { class: 'primary', disabled: !ready, onclick: (e) => startAiTags(e.currentTarget, st, redraw) },
-      job && job.state === 'stopped' ? 'Carry on tagging' : 'Start tagging')));
+  const left = h('p', { class: 'small ait-left', role: 'status' });
+  const work = h('div', { class: 'ait-try-box' });
+  const parts = [keyNote(st), st.provider === 'own_key' ? keyPart(st, redraw) : left, work];
+  if (!live) setTimeout(async () => {
+    const [t, plan] = await Promise.all([guard(() => api(`/api/ai/try?skip=${AIT.seen.join(',')}`)),
+      st.provider === 'cloud' && ready ? api('/api/ai/left').catch(() => null) : null]);
+    if (!work.isConnected || !t) return;
+    if (plan && plan.error) put(left, plan.error);
+    else if (plan && !plan.open) put(left, 'Hand-Down Drive cloud is switched off for a moment. Try again later.');
+    else if (plan) put(left, h('b', {}, n0(plan.left)), ` of the ${n0(plan.limit)} photos in your plan left. `, infoTip('A photo counts once each time the AI looks at it. Everybody on a family plan shares them. Trying an event uses only the photos you see.'));
+    put(work, t.answer ? tryAnswer(st, t, plan, redraw) : tryPick(st, t, plan, ready, redraw));
+  }, 0);  // once it is on the page
   return parts;
+}
+
+const tryTitle = (e) => (e.folder || '').split('/').pop() || 'Photos';
+const tryTile = (e, p, under) => h('div', { class: 'ait-tile' },
+  h('button', { class: 'ait-pic', title: 'Open this photo', onclick: () => openViewerList(e.photos, e.photos.indexOf(p)) },
+    h('img', { src: thumbSrc(p.id, p.thumb), alt: p.filename, loading: 'lazy' })), under);
+// after what tagging them would use: does the plan have that many?
+function planLine(photos, plan) {
+  if (!plan || plan.left == null) return '';
+  return plan.left >= photos ? ' Your plan has enough left for all of them.'
+    : ` Your plan has ${n0(plan.left)} left, so in big events the AI looks at 12 photos and tags the whole event from those.`;
+}
+
+// one event to try: its photos first, so it's clear what the AI gets to see
+function tryPick(st, t, plan, ready, redraw) {
+  const e = t.event;
+  if (!e) return t.checked && t.events ? restRow(st, t, plan, ready, redraw) : null;
+  const says = h('span', { class: 'small', role: 'status' });
+  const go = h('button', { class: t.checked ? '' : 'primary', disabled: !ready || !!(plan && plan.left != null && plan.left < 1) }, 'Try this event');
+  const next = h('button', { onclick: () => { AIT.seen.push(e.event_id); redraw(); } }, 'Show me another');
+  go.onclick = () => withYes(st, async () => {
+    next.disabled = true;
+    put(says, 'The AI is looking at the photos. This can take a minute.');
+    const r = await busy(go, 'Looking…', () => guard(() => apiRaw('/api/ai/try', { event_id: e.event_id })));
+    next.disabled = false;
+    if (r) redraw(); else put(says);
+  });
+  const card = h('section', { class: 'ait-try' },
+    h('h3', {}, t.checked ? 'Try another event' : 'Try one event first'),
+    h('p', { class: 'small muted' }, t.checked ? 'See what the AI says before anything is saved.' : 'See what the AI says about it. Nothing is saved until you say so.'),
+    h('p', {}, h('b', {}, tryTitle(e)), h('span', { class: 'muted' }, ` · ${fmtDate(e.start)} · ${plural(e.photo_count, 'photo')}`)),
+    h('div', { class: 'ait-tiles' }, e.photos.map((p) => tryTile(e, p))),
+    h('div', { class: 'row' }, go, t.more ? next : null, says),
+    h('p', { class: 'small muted' }, st.provider === 'cloud' ? `This uses ${plural(e.photos.length, 'photo')} of your plan.` : 'Your Anthropic account pays for it, usually less than a cent a photo.'));
+  return t.checked ? [restRow(st, t, plan, ready, redraw), h('details', { class: 'ait-advanced' }, h('summary', {}, 'Try another event first'), card)] : card;
+}
+
+function restRow(st, t, plan, ready, redraw) {
+  const go = h('button', { class: 'primary', disabled: !ready || !!(plan && plan.left != null && plan.left < 1) }, st.job && st.job.state === 'stopped' ? 'Carry on tagging' : 'Tag the rest');
+  go.onclick = () => withYes(st, async () => { if (await busy(go, 'Starting…', () => guard(() => apiRaw('/api/ai/run', {})))) redraw(); });
+  return h('div', { class: 'ait-rest' }, h('p', {}, `${plural(t.photos, 'photo')} in ${plural(t.events, 'event')} to go.${planLine(t.photos, plan)}`), h('div', { class: 'row' }, go));
+}
+
+// what the AI said, before anything is saved. A tag it isn't sure about has a question mark: those are asked about first
+function tryAnswer(st, t, plan, redraw) {
+  const a = t.answer;
+  const chip = (x) => h('span', { class: 'ait-tag' + (x.sure ? '' : ' unsure') }, x.name, x.sure ? '' : ' ?');
+  const row = (label, what) => (what && what.length ? h('div', { class: 'ait-said' }, h('span', { class: 'small muted' }, label), h('span', {}, what)) : null);
+  const others = t.events - 1;  // the one that was tried still counts as waiting
+  const photos = Math.max(0, t.photos - a.photo_count);
+  const done = (body, label) => async (ev) => {
+    const r = await busy(ev.currentTarget, label, () => guard(() => apiRaw('/api/ai/try/done', body)));
+    if (!r) { redraw(); return; }
+    if (!body.keep) AIT.seen.push(a.event_id);
+    else { S.tagsCache = null; await refreshLib(); }
+    redraw();
+  };
+  return h('section', { class: 'ait-try' },
+    h('h3', {}, 'Here\'s what the AI said'),
+    h('p', { class: 'small muted' }, `About "${tryTitle(a)}". Nothing is saved yet. `, 'A question mark means it isn\'t sure, and asks you first.'),
+    row('Event', a.name ? [chip(a.name)] : null),
+    row('Place', a.place ? [chip(a.place)] : null),
+    row('On every photo', a.about.map(chip)),
+    a.evidence ? row('Why', [a.evidence]) : null,
+    !a.name && !a.place && !a.about.length && !a.photos.some((p) => p.tags.length) ? h('p', {}, 'It had nothing to say about this one. Try another event.') : null,
+    h('div', { class: 'ait-tiles said' }, a.photos.map((p) => tryTile(a, p, h('div', { class: 'ait-tags' }, p.tags.map(chip))))),
+    others > 0 ? h('p', {}, `${plural(photos, 'photo')} in ${plural(others, 'other event')} to go.${planLine(photos, plan)}`) : null,
+    h('div', { class: 'row' },
+      others > 0 ? h('button', { class: 'primary', onclick: done({ keep: true, rest: true }, 'Starting…') }, 'Keep these and tag the rest') : null,
+      h('button', { class: others > 0 ? '' : 'primary', onclick: done({ keep: true }, 'Saving…') }, others > 0 ? 'Keep only these' : 'Keep these'),
+      h('button', { onclick: done({ keep: false }, '…') }, 'Throw away')));
 }
 
 function keyPart(st, redraw) {
@@ -178,22 +257,20 @@ function agentPart(st, box, sayCount) {
   return out;
 }
 
-async function startAiTags(btn, st, redraw) {
-  const go = async () => {
-    const r = await busy(btn, 'Starting…', () => guard(() => apiRaw('/api/ai/run', {})));
-    if (r) redraw();
-  };
+// Before anything leaves this computer the first time: what does, and where it goes
+async function withYes(st, go) {
   if (st.consent[st.provider]) return go();
   const pv = await guard(() => api('/api/ai/preview'));
   if (!pv) return;
-  if (!pv.events) { toast('Every event already has tags.'); return; }
-  const who = st.provider === 'cloud' ? 'Hand-Down Drive cloud (which uses Anthropic\'s AI)' : 'Anthropic, using your API key';
+  const cloud = st.provider === 'cloud';
   modal('Before you start', h('div', { class: 'ait-consent' },
-    h('p', {}, `To tag ${plural(pv.events, 'event')} (${plural(pv.photos, 'photo')}), this computer sends these to ${who}, one event at a time:`),
+    h('p', {}, cloud ? 'To tag your photos, this computer sends these to Hand-Down Drive. We ask an AI on Amazon\'s computers in the US and send back its answer. Nobody keeps your previews.'
+      : 'To tag your photos, this computer sends these to Anthropic, using your API key:'),
+    cloud ? h('p', {}, 'It sends:') : null,
     h('ul', {}, pv.sends.map((x) => h('li', {}, x))),
     h('p', {}, 'It never sends:'),
     h('ul', {}, pv.never.map((x) => h('li', {}, x))),
-    h('p', { class: 'small muted' }, 'You can pause or stop at any time; what\'s finished is kept. You\'re only asked this once on this computer.')),
+    h('p', { class: 'small muted' }, 'It starts with one event. You\'re only asked this once on this computer.')),
   (close) => [
     h('button', { onclick: close }, 'Not now'),
     h('button', { class: 'primary', onclick: async () => {

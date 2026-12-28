@@ -137,7 +137,9 @@
   "/api/second-copy/ask-again",
   "/api/transcribe/start",
   "/api/ai/run",
-  "/api/ai/settings"
+  "/api/ai/settings",
+  "/api/ai/try",
+  "/api/ai/try/done"
  ],
  "About the app, this computer or the library's own files": [
   "/api/open",

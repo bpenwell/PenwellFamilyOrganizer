@@ -3423,6 +3423,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(ai_tags.settings_view())
         if path == "/api/ai/preview":
             return self._json(ai_tags.preview(STATE.require_lib()))
+        if path == "/api/ai/try":  # one event first: which one, or what the AI said about it
+            skip = {int(x) for x in (params.get("skip") or [""])[0].split(",") if x.isdigit()}
+            return self._json(ai_tags.try_view(STATE.require_lib(), skip))
+        if path == "/api/ai/left":  # how many photos the plan has left for the cloud
+            try:
+                return self._json(ai_tags.cloud_left(ai_tags.check_ready("cloud")))
+            except (ai_tags.CantRun, ai_tags.AIError) as e:
+                return self._json({"error": str(e)})
         if path == "/api/ai/agent":  # their own agent: the prompt to copy, and how far it is
             return self._json(agent_prompt.status(STATE.require_lib()))
         if path == "/api/diagnostics":
@@ -4414,9 +4422,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(ai_tags.save_settings(body))
             except ValueError as e:
                 raise ApiError(400, str(e))
-        if path == "/api/ai/run":
+        if path in ("/api/ai/run", "/api/ai/try", "/api/ai/try/done"):
             lib = STATE.require_lib()
             try:
+                if path == "/api/ai/try":
+                    return self._json(ai_tags.try_one(lib, int(body.get("event_id") or 0)))
+                if path == "/api/ai/try/done":
+                    return self._json(ai_tags.try_done(lib, bool(body.get("keep")), bool(body.get("rest")), busy=_ai_busy))
                 return self._json(ai_tags.start(lib, busy=_ai_busy))
             except ai_tags.CantRun as e:
                 raise ApiError(409, str(e))
