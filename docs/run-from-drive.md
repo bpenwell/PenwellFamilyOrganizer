@@ -38,7 +38,7 @@ fast. The face models and the speech program are inside the app, so they work on
 What the app downloads the first time it's used (what speech to text needs to understand speech, the pet finder, the reader for printed
 dates, sharpening) is saved in `_PhotoLibrary/Tools` (`downloads.py`), so every computer the drive is plugged into has it: Windows, Mac or
 Linux. When the drive can't take it (it can only be read, or has less than 2 GB to spare) it goes in the app data folder of the computer.
-Tools downloaded before 2.89 are copied onto the drive the next time a task uses them. Files on the drive are checked against their known
+Tools downloaded before 2.90 are copied onto the drive the next time a task uses them. Files on the drive are checked against their known
 fingerprint before use, and programs aren't started from the drive: sharpening is unpacked on the computer first. They stay out of a copy
 that is handed down. `.github/workflows/downloads.yml` checks every week that all of them can still be downloaded.
 
