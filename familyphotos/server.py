@@ -765,7 +765,7 @@ def _with_labels(d: dict | None, folders: list[dict]) -> list[dict]:
         tags = ownfolders.states(lib, [f["path"] for f in folders])
         for f in folders:
             f["label"] = said[f["path"]]["label"]
-            f.update({k: tags[f["path"]][k] for k in ("tag", "tag_said", "tags_inside")})
+            f.update({k: tags[f["path"]][k] for k in ("tag", "tags", "tag_said", "tags_inside")})
             f["here"] = _in_library(lib, f["path"])
     return folders
 

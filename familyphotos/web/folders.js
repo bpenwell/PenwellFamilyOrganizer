@@ -242,7 +242,9 @@ window.labelsPanel = async function foldersPanel(box) {
   const tagOf = (f) => (f.label === 'family' ? f.tag || 'Family' : [f.tag_said ? f.tag : null, LEFT_OUT[f.label] || (f.tag_said ? null : 'Not added yet')].filter(Boolean).join(' · '));
 
   const labelMenu = (btn, f) => {
-    const mine = f.label === 'family' || f.tag_said, has = f.tags || [f.tag || 'Family'], labels = info ? info.labels : [{ name: 'Family' }];
+    const mine = f.label === 'family' || f.tag_said, has = f.tags || [f.tag || 'Family'];
+    // pressed before the page knows its labels: the ones known from before, or the ready ones, and what this folder has
+    const labels = info ? info.labels : [...new Set([...(FOLD.labels || ['Family', 'Property', 'Work']), ...has])].map((name) => ({ name }));
     popMenu(btn, ['What are these photos for?',
       ...labels.map((l) => [l.name, () => setTag(f, [l.name]), { on: mine && has.includes(l.name) }]),
       ['New label…', () => newLabel((name) => setTag(f, [name]))],

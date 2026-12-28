@@ -206,3 +206,16 @@ def test_photos_of_a_preview_go_to_another_folder(page, env):  # noqa: F811
     page.locator(".org-elsewhere").first.click()
     page.wait_for_selector(".modal h2:has-text('to a folder'), .modal h3:has-text('to a folder')")
     assert not page.errors
+
+
+def test_the_labels_can_be_picked_before_the_page_knows_them_all(page):  # noqa: F811
+    held = []
+    page.route("**/api/folders/page*", lambda r: held.append(r))  # a busy drive: this answer takes a while
+    open_folders(page, "Pictures")
+    label(page, "Pictures/Maine", "More than one")
+    page.locator(".fo-ticks label", has_text="Work").click()
+    page.click(".modal .primary")
+    page.wait_for_selector(".fo-row[data-path='Pictures/Maine'] .fo-tag:has-text('Family and Work')")
+    row(page, "Pictures/Maine").locator(".fo-tag").click()
+    assert page.locator(".pop-menu button.on").all_inner_texts() == ["Family", "Work"]
+    assert held and not page.errors
