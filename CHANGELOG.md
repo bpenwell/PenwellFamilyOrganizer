@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.80.0 — 2026-12-28
+
+Similar photos now go by the date, place, people and tags too, not only by how a photo looks.
+
+- Archived photos come last.
+- Point at a similar photo to see what the two have in common.
+- "Move these to a folder" only ticks photos that clearly belong together.
+
 ## 2.79.0 — 2026-12-28
 
 You can now see every long task in one list, with how long it takes before you start it.
