@@ -18,7 +18,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, ahead, ai_tags, always, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, merge,
+from . import (__version__, ahead, ai_tags, always, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, longtasks, merge,
                metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress
 from .catalog import Library, now
@@ -299,27 +299,16 @@ def _open_library(d: dict, probe=None) -> dict:
                 progress.begin(STATE.lib, about=True)
         except (OSError, sqlite3.Error):
             pass
-        if STATE.warmer:
-            STATE.warmer.stop.set()
         # One after the other: they all read the same drive, and a hard disk that has to jump between them is slower at
         # everything. The small pictures come first: the page shows them, and the look-alike check reads them.
-        STATE.warmer = thumbcache.Warmer(STATE.lib, busy=_after()).start()
-        if STATE.posters:
-            STATE.posters.stop.set()
-        STATE.posters = posters.Posters(STATE.lib, busy=_after()).start()
+        _begin_check("warmer", STATE.lib)
+        _begin_check("posters", STATE.lib)
         if STATE.doc_looks:
             STATE.doc_looks.stop.set()
             STATE.doc_looks = None
         look_at_documents(STATE.lib)
-        if STATE.looks:
-            STATE.looks.stop.set()
-        STATE.looks = dupes.LookHasher(STATE.lib, busy=_after("warmer")).start()
-        if STATE.sharp:
-            STATE.sharp.stop.set()
-        STATE.sharp = blur.Scorer(STATE.lib, busy=_after("warmer", "looks")).start()
-        if STATE.shots:
-            STATE.shots.stop.set()
-        STATE.shots = screenshots.Finder(STATE.lib, busy=_after("warmer", "looks", "sharp")).start()
+        for name in ("looks", "sharp", "shots"):
+            _begin_check(name, STATE.lib)
         _start_bestshot(STATE.lib)
         _start_keeper(STATE.lib)
         if STATE.transcribe:
@@ -356,6 +345,22 @@ def _open_library(d: dict, probe=None) -> dict:
     _finish_imports(STATE.lib)
     _resume_ai_tags(STATE.lib)
     return out
+
+
+CHECKS = {  # begun each time a drive opens, and again from Long tasks after somebody stopped one
+    "warmer": lambda lib: thumbcache.Warmer(lib, busy=_after()),
+    "posters": lambda lib: posters.Posters(lib, busy=_after()),
+    "looks": lambda lib: dupes.LookHasher(lib, busy=_after("warmer")),
+    "sharp": lambda lib: blur.Scorer(lib, busy=_after("warmer", "looks")),
+    "shots": lambda lib: screenshots.Finder(lib, busy=_after("warmer", "looks", "sharp")),
+}
+
+
+def _begin_check(name: str, lib: Library) -> None:
+    was = getattr(STATE, name)
+    if was:
+        was.stop.set()
+    setattr(STATE, name, CHECKS[name](lib).start())
 
 
 def _start_keeper(lib: Library) -> None:
@@ -632,6 +637,71 @@ def start_transcribe() -> dict:
     return out
 
 
+def tasks_overview() -> dict:
+    """Manage › Clean up › Long tasks."""
+    lib = STATE.require_lib()
+    return longtasks.overview(lib, STATE, licensing.unlocked_for(lib))
+
+
+def _start_task(lib: Library, key: str) -> None:
+    """Start one task from Long tasks, or let it go on. The locked ones are the ones that need a key on their own page too."""
+    ctl = jobs.get(key)
+    if ctl and ctl.state == "working" and not ctl.stopping:
+        ctl.resume()
+        return
+    if key in ("transcribe", "aitags") and not licensing.unlocked_for(lib):
+        raise ApiError(402, licensing.NEEDED)
+    check = {b[0]: b[1] for b in longtasks.BY_ITSELF}.get(key)
+    if key == "scan":
+        carry_on_looking(lib, asked=True)
+    elif key == "documents":
+        look_at_documents(lib)
+    elif key == "bestshot":
+        _start_bestshot(lib)
+    elif check:
+        with STATE.lock:
+            _begin_check(check, lib)
+    elif key == "faces":
+        if STATE.scanning() and faces.agreed(lib) and faces.support().get("models_ready"):
+            lib.meta_set("faces_state", "running")  # it begins by itself after the photos (AfterPhotos)
+        else:
+            start_faces()
+    elif key == "pets":
+        start_pets()
+    elif key == "filedates":
+        file_dates_action("/api/file-dates/scan", {})
+    elif key == "printed":
+        start_printed()
+    elif key == "transcribe":
+        start_transcribe()
+    elif key == "aitags":
+        try:
+            ai_tags.start(lib, busy=_ai_busy)
+        except ai_tags.CantRun as e:
+            raise ApiError(409, str(e))
+    elif key == "tones":
+        thumbs_colors(lib, {"why": {}}, again=True, everything=True)
+    else:
+        raise ApiError(404, "That task isn't on the list any more.")
+
+
+def start_tasks(body: dict) -> dict:
+    """The ones that were ticked, in the order of the list. One that can't start doesn't hold up the others: the page says why."""
+    lib = STATE.require_lib()
+    keys = body.get("keys")
+    if not isinstance(keys, list) or not keys:
+        raise ApiError(400, "Tick a task first.")
+    started, problems = [], []
+    for key in sorted({str(k) for k in keys}, key=lambda k: longtasks.ORDER.index(k) if k in longtasks.ORDER else 99):
+        try:
+            _start_task(lib, key)
+            started.append(key)
+        except ApiError as e:
+            problems.append({"key": key, "message": e.message})
+    longtasks.count_again()
+    return {"started": started, "problems": problems}
+
+
 def transcribe_status() -> dict:
     lib = STATE.require_lib()
     job = STATE.transcribe if STATE.transcribe and STATE.transcribe.lib.lib_dir == lib.lib_dir else None
@@ -815,7 +885,7 @@ def _scan_family(lib: Library, folders: list[str]) -> None:
 
 def _start_bestshot(lib: Library) -> None:
     """Rate the faces in look-alike sets (best shot) once the scan and the look check are out of the way."""
-    if STATE.bestshot and STATE.bestshot.state in ("starting", "working"):
+    if STATE.bestshot and STATE.bestshot.state in ("starting", "working") and not STATE.bestshot.stop.is_set():
         return
     STATE.bestshot_at = time.time()
     STATE.bestshot = bestshot.Rater(lib, busy=_after("looks", "sharp", "faces"), sets=_dupes, people_busy=_after("looks", "sharp")).start()
@@ -1126,7 +1196,7 @@ def _still_working(lib: Library) -> list[dict]:
 def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False) -> dict:
     """Counts for the Manage tab's cards. It answers right away: what takes longer (comparing every photo) is in `still`
     with how far it is, and the page asks again until it's done. `failed`: steps that couldn't be checked."""
-    out: dict = {"dupes": None, "failed": {}}
+    out: dict = {"dupes": None, "failed": {}, "paused": jobs.paused_count()}
     if not STATE.scanning():  # comparing while photos stream in would be out of date before it's done
         failed = _counts.get(lib.db_path, {}).get("failed")
         if failed and not again and lib.db_path not in _Compare.running:  # not over and over by itself; "Check again" is followed to its end
@@ -3348,6 +3418,8 @@ class Handler(BaseHTTPRequestHandler):
                                "slowdown": jobs.slowdown_reason(c, m), "history": jobs.usage_history(),
                                "memory": {"limit": jobs.mem_limit(), "total": m["total"], "app_bytes": m["app_bytes"],
                                           "app_pct": m["app_pct"], "computer_pct": m["computer_pct"], "note": m["note"]}})
+        if path == "/api/tasks":
+            return self._json(tasks_overview())
         if path == "/api/transcribe":
             return self._json(transcribe_status())
         if path == "/api/transcribe/offer":
@@ -3839,6 +3911,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(jobs.action(m.group(1), m.group(2)))
             except KeyError:
                 raise ApiError(404, "That task isn't running.")
+        if path == "/api/jobs/start":
+            return self._json(start_tasks(body))
         if path == "/api/jobs/pause-all":
             jobs.pause_all()
             return self._json({"ok": True})

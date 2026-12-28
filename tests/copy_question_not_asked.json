@@ -161,6 +161,7 @@
   "/api/jobs/mem-limit",
   "/api/jobs/pause-all",
   "/api/jobs/resume-all",
+  "/api/jobs/start",
   "/api/licence/ask",
   "/api/licence/ask/cancel",
   "/api/licence/drive",

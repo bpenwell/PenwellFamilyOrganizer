@@ -1232,7 +1232,7 @@ async function watchJobs() {
   if (!$('header.top')) return;  // no library open
   const st = await api('/api/jobs').catch(() => null);
   if (!st) { jobsTimer = setTimeout(watchJobs, 5000); return; }  // no answer: keep what's shown, ask again
-  const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && (j.total || j.note));
+  const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && (j.total || j.note || j.state === 'paused'));  // one that was paused before a restart hasn't counted yet
   if (live.length) {
     // an import from a phone comes first: someone is holding that phone. Then a check of a second copy, which somebody started by hand
     const main = live.find((j) => PHONE_JOBS.includes(j.key)) || live.find((j) => j.key === 'secondcheck' && j.state === 'working') || live.find((j) => j.key === 'compare' && j.state === 'working') || live.find((j) => j.state === 'working') || live[0];
@@ -1248,7 +1248,7 @@ async function watchJobs() {
 }
 function openJobs() {
   const box = h('div', { class: 'jobs' });
-  modal('Activity', box, (close) => [h('button', { onclick: close }, 'Close')]);
+  modal('Activity', box, (close) => [h('button', { onclick: close }, 'Close'), h('button', { onclick: () => { close(); closeViewerQuiet(); openTool('longtasks'); } }, 'See all tasks')]);
   jobsPanel(box);
 }
 
@@ -2666,34 +2666,37 @@ function infoPlace(info) {
   };
 }
 
-// Similar photos: the closest look-alikes in the whole library, from the fingerprints the duplicate finder keeps.
+// Similar photos: the ones with the most in common (date, place, people, tags, event and look; similar.py), archived ones last.
+const similarTitle = () => h('div', { class: 'small muted' }, 'Similar photos ', infoTip('These have the most in common with this photo: the date, place, people, tags and how they look. Archived photos come last.'));
+const similarWhy = (x) => (x.why || []).join(' · ');
 let similarAsk = null;  // only the photo on screen is asked about: the ones they already left would stand in its way
 function dropSimilar() { if (similarAsk) similarAsk.abort(); similarAsk = null; }
 async function similarPanel(it, info) {
   let box = info.querySelector('.similar');  // drawn again: the ones found before stay until the answer is here
-  if (!box) add(info, box = h('div', { class: 'similar' }, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'Looking…')));
+  if (!box) add(info, box = h('div', { class: 'similar' }, similarTitle(), h('div', { class: 'small muted' }, 'Looking…')));
   const ask = similarAsk = new AbortController();
   const r = await api(`/api/similar/${it.id}?n=10`, undefined, undefined, ask.signal).catch(() => null);
   if (!box.isConnected || similarAsk !== ask || vItems()[viewerIdx] !== it) return;
-  if (!r || !r.items.length) { put(box, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'None that look close.')); return; }
+  if (!r || !r.items.length) { put(box, similarTitle(), h('div', { class: 'small muted' }, 'No similar photos yet.')); return; }
   const list = r.items;
-  put(box, h('div', { class: 'small muted' }, 'Similar photos'),
+  put(box, similarTitle(),
     organizeOn() && list.some((x) => !x.archived) ? h('button', { class: 'similar-move', onclick: () => pickSimilar(it, list) }, 'Move these to a folder…') : null,
     h('div', { class: 'similar-grid' }, list.map((x, k) => h('button', {
-      class: 'similar-tile', title: `${x.filename} · ${fmtDate(x.taken_at)} · ${x.closeness}% alike`,
+      class: 'similar-tile', title: `${x.filename} · ${fmtDate(x.taken_at)}${similarWhy(x) ? ` · ${similarWhy(x)}` : ''}`,
       onclick: () => openSimilar(it, list, k),
     }, x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy' }) : h('span', {}, x.filename),
     x.archived ? h('span', { class: 'similar-archived', title: 'In the Archive' }, 'Archived') : null,
     h('span', { class: 'similar-pct' }, `${x.closeness}%`)))));
 }
 
-// Look-alikes that go into one folder together: tick the ones that belong
+// Photos that go into one folder together: the same day, the same event and look-alikes are ticked to begin with
 function pickSimilar(it, list) {
-  const all = [it, ...list.filter((x) => !x.archived && x.kind !== 'document')], on = new Set(all.map((x) => x.id));
+  const all = [it, ...list.filter((x) => !x.archived && x.kind !== 'document')], on = new Set(all.filter((x) => x === it || x.together).map((x) => x.id));
   let go;
   const say = () => { go.textContent = `Pick a folder for ${on.size}…`; go.disabled = !on.size; };
-  modal('Which of these belong together?', h('div', { class: 'similar-pick' }, all.map((x) => h('label', {}, h('input', { type: 'checkbox', checked: true, 'aria-label': x.filename, onchange: (e) => { if (e.target.checked) on.add(x.id); else on.delete(x.id); say(); } }),
-    x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '' }) : h('span', {}, x.filename)))),
+  modal('Which of these belong together?', h('div', { class: 'similar-pick' }, all.map((x) => h('label', {}, h('input', { type: 'checkbox', checked: on.has(x.id), 'aria-label': x.filename, onchange: (e) => { if (e.target.checked) on.add(x.id); else on.delete(x.id); say(); } }),
+    x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '' }) : h('span', {}, x.filename),
+    h('span', { class: 'small muted' }, x === it ? 'This photo' : similarWhy(x))))),
   (close) => [h('button', { onclick: close }, 'Cancel'), go = h('button', { class: 'primary', onclick: () => { close(); window.moveToFolder({ ids: [...on] }); } })], 'wide');
   say();
 }
@@ -3568,6 +3571,8 @@ const TOOLS = [
     () => typeof window.aiTagsPanel === 'function'],
   ['run', 'transcribe', '♪', 'Speech', 'Search what people say in your home videos.',
     (m) => (m.speech ? `${window.speechHours(m.speech.hours)} of long videos to do` : ''), panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
+  ['run', 'longtasks', '◔', 'Long tasks', 'Everything that takes a while, and how long. Start or resume it here.',
+    (m) => (m.paused ? `${m.paused.toLocaleString()} paused` : ''), panelOf('longTasksPanel'), () => typeof window.longTasksPanel === 'function'],
   ['more', 'jobs', '≡', 'Activity', 'See what the app is working on, or pause it.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
   ['more', 'videos', '▶', 'Video thumbnails', 'The small picture you see for each video.',

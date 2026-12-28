@@ -39,6 +39,7 @@ _lock = threading.RLock()
 _jobs: dict[str, "Job"] = {}
 _limit: int | None = None
 _listeners: list = []  # called with the new limit (live programs re-cap themselves)
+_speed_listeners: list = []  # called with (key, unit, how many more were done, running seconds): longtasks.py works out times with it
 
 
 # ------------------------------------------------------------------ the limit
@@ -627,6 +628,21 @@ class awake:
         return False
 
 
+def on_speed(fn) -> None:
+    _speed_listeners.append(fn)
+
+
+def tell_speed(key: str, unit: str, done: float, seconds: float) -> None:
+    for fn in list(_speed_listeners):
+        try:
+            fn(key, unit, done, seconds)
+        except Exception:  # noqa: BLE001 - only the time shown for the next one rests on it
+            pass
+
+
+TELL_EVERY = 60.0  # running seconds: the app can be closed in the middle of a task that takes hours
+
+
 # ------------------------------------------------------------------ one job
 class Stopped(Exception):
     """Raised inside a job's work when the family pressed Stop."""
@@ -654,6 +670,7 @@ class Job:
         self._mark = time.monotonic()  # start of the current running stretch
         self._held = False
         self._samples: collections.deque = collections.deque(maxlen=60)
+        self._told: tuple | None = None  # (unit, running seconds, done) when its speed was last told
         self._eased = -1e9             # when it last waited for memory
         self._tl = threading.local()  # each worker thread paces itself
         self.waiting_for = ""          # the task this one waits for, by its label
@@ -772,6 +789,16 @@ class Job:
             if self._samples and done < self._samples[-1][1]:
                 self._samples.clear()
             self._samples.append((t, done))
+        told = self._told
+        if told is None or told[0] != self.unit or done < told[2]:
+            self._told = (self.unit, t, done)
+        elif t - told[1] >= TELL_EVERY:
+            self._tell(t)
+
+    def _tell(self, t: float) -> None:
+        told, self._told = self._told, (self.unit, t, self.done)
+        if told and told[0] == self.unit:
+            tell_speed(self.key, self.unit, self.done - told[2], t - told[1])
 
     def rate(self) -> float | None:
         """Units per running second, over the last minute or so of samples."""
@@ -799,6 +826,7 @@ class Job:
         self.finished_at = time.time()
         if state == "done" and self.total:
             self.done = self.total
+        self._tell(self._active)
         if detail is not None:
             self.detail = detail
         self._go.set()
@@ -847,6 +875,11 @@ def all_status() -> list[dict]:
             continue
         out.append(st)
     return out
+
+
+def paused_count() -> int:
+    with _lock:
+        return sum(1 for j in _jobs.values() if j.state == "working" and j.paused and not j.stopping)
 
 
 def action(key: str, what: str) -> dict:

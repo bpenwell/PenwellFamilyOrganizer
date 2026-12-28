@@ -2,6 +2,21 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.80.0 — 2026-12-28
+
+Similar photos now go by the date, place, people and tags too, not only by how a photo looks.
+
+- Archived photos come last.
+- Point at a similar photo to see what the two have in common.
+- "Move these to a folder" only ticks photos that clearly belong together.
+
+## 2.79.0 — 2026-12-28
+
+You can now see every long task in one list, with how long it takes before you start it.
+
+- Open Manage, then Clean up, then Long tasks. Tick some or all, and press Start.
+- Tasks you paused are ticked already, also after an update or a restart. Manage and the bar at the bottom show them too.
+
 ## 2.78.0 — 2026-12-28
 
 You can now copy your drive into a folder on the other drive, and start right away instead of waiting for "Checking this drive first".
