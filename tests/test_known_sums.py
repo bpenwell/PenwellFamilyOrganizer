@@ -285,3 +285,61 @@ def test_a_copy_for_family_has_nobody_signed_in(wifi, computer):  # noqa: F811
 
     assert '"phone_logins"' in inspect.getsource(clone.Cloner._catalog)
     assert phonelogins.came_from_another(wifi[0], computer("a").immich.seen, "nobody") is False
+
+
+def _at_once(fn, n=8):
+    import threading
+
+    gate, wrong = threading.Barrier(n), []
+
+    def go():
+        gate.wait()
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            wrong.append(e)
+
+    ts = [threading.Thread(target=go) for _ in range(n)]
+    [t.start() for t in ts], [t.join() for t in ts]
+    return wrong
+
+
+def test_the_list_of_an_older_version_can_be_opened_twice_at_once(tmp_path, monkeypatch):
+    """The import and the job that fills the list both open it when the app starts after the update."""
+    import sqlite3
+
+    for i in range(15):
+        d = tmp_path / str(i)
+        d.mkdir()
+        monkeypatch.setenv("FAMILYPHOTOS_DATA", str(d))
+        c = sqlite3.connect(d / "immich.sqlite")
+        c.execute("CREATE TABLE sums (n INTEGER PRIMARY KEY AUTOINCREMENT, lib TEXT NOT NULL, sha1 TEXT NOT NULL, id TEXT NOT NULL, kind TEXT, taken TEXT, at TEXT, UNIQUE(lib, sha1))")
+        c.execute("INSERT INTO sums(lib, sha1, id) VALUES ('l', 's', 'old-id')")
+        c.commit(), c.close()
+        assert not _at_once(lambda: immich.Seen().close())
+        s = immich.Seen()
+        s.on_drive("l", [("s", "photo", None)])
+        assert s.find("l", "s") == "old-id"
+        s.close()
+
+
+def test_the_columns_for_people_can_be_added_twice_at_once(tmp_path):
+    import sqlite3
+
+    from familyphotos import bestshot
+
+    def add(path):
+        c = sqlite3.connect(path, timeout=20)
+        try:
+            bestshot.ensure_schema(c)
+            c.commit()
+        finally:
+            c.close()
+
+    for i in range(15):
+        path = tmp_path / f"{i}.sqlite"
+        c = sqlite3.connect(path)
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute("CREATE TABLE people_hint (photo_id INTEGER PRIMARY KEY, faces INTEGER, checked_at TEXT)")
+        c.commit(), c.close()
+        assert not _at_once(lambda: add(path))

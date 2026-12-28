@@ -79,13 +79,20 @@ def library_id(lib) -> str:
 class Seen:
     """What phones sent with Immich before, and which phones are signed in: `immich.sqlite` in the app data folder."""
 
+    OPENING = threading.Lock()  # knownsums.Listing opens it at the same moment, and SQLite doesn't wait while the way it is kept (WAL) is changed
+
     def __init__(self):
+        with self.OPENING:
+            self._open()
+
+    def _open(self) -> None:
         self.lock = threading.Lock()
         self.db = sqlite3.connect(os.path.join(paths.app_data_dir(), "immich.sqlite"), check_same_thread=False, timeout=20)
         # noted for every photo while the phone waits: a line lost with the power only means that this photo is sent and recognised again
         self.db.execute("PRAGMA journal_mode = WAL")
         self.db.execute("PRAGMA synchronous = NORMAL")
         with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
             self.db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
             self.db.execute("CREATE TABLE IF NOT EXISTS phones (key TEXT PRIMARY KEY, device TEXT, acks TEXT, at TEXT)")
             self.db.execute("CREATE TABLE IF NOT EXISTS sums (n INTEGER PRIMARY KEY AUTOINCREMENT, lib TEXT NOT NULL,"
@@ -97,7 +104,7 @@ class Seen:
         self.logins = phonelogins.Logins(self.db, self.lock, self.user)
 
     def close(self) -> None:
-        with self.lock:
+        with self.OPENING, self.lock:
             self.db.close()
 
     @staticmethod
