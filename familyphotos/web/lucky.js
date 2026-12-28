@@ -149,10 +149,10 @@
     const fav = (p.priority || 0) > 0;
     const when = r.sure && p.taken_at ? longDate(p.taken_at) : (r.year ? `Around ${r.year}` : 'Date unknown');
     const bits = [];
-    if (r.place) bits.push(h('span', { class: 'lk-bit', title: 'Where it was taken' }, '📍 ', r.place));
+    if (r.place) bits.push(h('span', { class: 'lk-bit', title: 'Where it was taken' }, withIcon('pin', r.place)));
     const what = (r.event && r.event.name) || r.occasion;
     if (what) {
-      bits.push(h('span', { class: 'lk-bit' }, '✦ ', r.event && r.event.name && !(L.filt.event && L.filt.event.id === r.event.id)
+      bits.push(h('span', { class: 'lk-bit' }, icon('events'), ' ', r.event && r.event.name && !(L.filt.event && L.filt.event.id === r.event.id)
         ? h('button', { class: 'lk-link', title: 'Only photos from this event', onclick: () => narrow({ theme: 'event', event: r.event }) }, what) : what));
     }
     if (r.same_day > 1) bits.push(h('span', { class: 'lk-bit' }, h('button', { class: 'lk-link lk-day', title: 'Look through that whole day (D)', onclick: wholeDay }, `${r.same_day.toLocaleString()} photos from that day`)));
@@ -165,7 +165,7 @@
     heart.classList.toggle('on', fav);
     heart.setAttribute('aria-pressed', fav ? 'true' : 'false');
     heart.title = fav ? 'A favorite. Click to make it a normal photo again (F)' : 'Make it a favorite (F)';
-    put(heart, fav ? '★' : '☆');
+    put(heart, icon(fav ? 'star' : 'starline'));
   }
 
   function current() { return L.none ? null : L.shown[L.at]; }
@@ -179,7 +179,7 @@
     r.photo.priority = want === 'favorite' ? 1 : 0;
     caption(r);
     if (want === 'favorite') {
-      const burst = h('div', { class: 'lk-burst', 'aria-hidden': 'true' }, '★');
+      const burst = h('div', { class: 'lk-burst', 'aria-hidden': 'true' }, icon('star'));
       $('.lk-stage', L.el).append(burst);
       setTimeout(() => burst.remove(), 900);
       toast('Saved as a favorite. It comes first in searches.');
@@ -217,7 +217,7 @@
     if (!L.el) return;
     L.el.classList.toggle('playing', on);
     const b = $('.lk-play', L.el);
-    put(b, on ? '❚❚' : '▶', h('span', { class: 'lk-lbl' }, on ? ' Pause' : ' Slideshow'));
+    put(b, icon(on ? 'pause' : 'play'), h('span', { class: 'lk-lbl' }, on ? ' Pause' : ' Slideshow'));
     b.title = on ? 'Stop the slideshow (P)' : `A new photo every ${SHOW_MS / 1000} seconds (P)`;
     if (on) restartTimer(); else clearTimeout(L.timer);
     awake();
@@ -296,23 +296,23 @@
     L.filt = filt || PREF.get('lucky', {}) || {};
     if (L.filt.fav) L.filt = { who: L.filt.who, decade: L.filt.decade, theme: 'fav' };  // kept by an older version
     L.shown = []; L.at = -1; L.next = null; L.none = false; L.playing = false;
-    const btn = (cls, label, title, fn, icon) => h('button', { class: `lk-btn ${cls}`, title, 'aria-label': label, onclick: (e) => { e.currentTarget.blur(); fn(); } }, icon);
+    const btn = (cls, label, title, fn, pic) => h('button', { class: `lk-btn ${cls}`, title, 'aria-label': label, onclick: (e) => { e.currentTarget.blur(); fn(); } }, pic);
     const filtBox = h('div', { class: 'lk-filtbox' });
     L.el = h('div', { class: 'lucky', tabindex: -1, role: 'dialog', 'aria-label': 'Surprise me', onpointermove: awake, onpointerdown: awake },
       h('div', { class: 'lk-stage', onclick: (e) => { if (e.target.classList.contains('lk-img')) another(); } }),
       h('div', { class: 'lk-top' },
-        h('div', { class: 'lk-title' }, '🎲 ', h('span', {}, 'Surprise me'),
+        h('div', { class: 'lk-title' }, icon('dice'), h('span', { class: 'lk-words' }, ' Surprise me'),
           infoTip('Click the photo for another one.')),
         filtBox,
-        h('button', { class: 'lk-close', onclick: close, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕')),
+        h('button', { class: 'lk-close', onclick: close, 'aria-label': 'Close', title: 'Close (Esc)' }, icon('close'))),
       h('div', { class: 'lk-bottom' },
         h('div', { class: 'lk-cap', 'aria-live': 'polite' }, h('div', { class: 'lk-ago' }, 'Picking a photo…')),
         h('div', { class: 'lk-bar' },
-          btn('lk-back', 'Back', 'The one before (←)', back, '‹'),
-          h('button', { class: 'lk-btn lk-go primary', title: 'Another random photo (Space)', onclick: (e) => { e.currentTarget.blur(); another(); } }, h('span', { class: 'lucky-die', 'aria-hidden': 'true' }, '🎲'), ' Another one'),
-          btn('lk-play', 'Slideshow', '', () => setPlaying(!L.playing), '▶'),
-          btn('lk-fav', 'Favorite', '', toggleFav, '☆'),
-          btn('lk-open', 'Details', 'Open the photo\'s own page: tags, date, people, map (I)', openHere, 'ⓘ'))));
+          btn('lk-back', 'Back', 'The one before (←)', back, icon('left')),
+          h('button', { class: 'lk-btn lk-go primary', title: 'Another random photo (Space)', onclick: (e) => { e.currentTarget.blur(); another(); } }, h('span', { class: 'lucky-die', 'aria-hidden': 'true' }, icon('dice')), ' Another one'),
+          btn('lk-play', 'Slideshow', '', () => setPlaying(!L.playing), icon('play')),
+          btn('lk-fav', 'Favorite', '', toggleFav, icon('starline')),
+          btn('lk-open', 'Details', 'Open the photo\'s own page: tags, date, people, map (I)', openHere, icon('info')))));
     document.body.append(L.el);
     setPlaying(false);
     window.addEventListener('keydown', onKey, true);
@@ -338,7 +338,7 @@
   // the dice in the top bar, on every page
   window.luckyButton = function () {
     return h('button', { class: 'lucky-btn', title: 'Opens a random photo from anywhere in your library (L)', 'aria-label': 'Surprise me', onclick: () => window.openLucky() },
-      h('span', { class: 'lucky-die', 'aria-hidden': 'true' }, '🎲'), h('span', { class: 'lucky-word' }, ' Surprise me'));
+      h('span', { class: 'lucky-die', 'aria-hidden': 'true' }, icon('dice')), h('span', { class: 'lucky-word' }, ' Surprise me'));
   };
 
   // L anywhere (not while typing, not in the viewer or a dialog) opens it
@@ -370,7 +370,7 @@
         h('div', { class: 'home-yh' },
           h('span', {}, `${longDate(d.date)}${d.ago != null && d.ago > 0 ? ` · ${agoText(d.ago).toLowerCase()}` : ''}${d.event ? ` · ${d.event}` : ''}`),
           d.count > items.length ? h('span', { class: 'muted' }, `${items.length} of ${d.count}`) : null,
-          h('button', { class: 'link small', onclick: load }, '🎲 Another day')),
+          h('button', { class: 'link small', onclick: load }, withIcon('dice', 'Another day'))),
         h('div', { class: 'home-row lk-dayrow' }, items.map((p) => {
           const el = h('button', { class: 'home-tile', title: `${p.filename}, ${longDate(p.taken_at)}`, 'aria-label': p.filename,
             onclick: () => openTile(el) },

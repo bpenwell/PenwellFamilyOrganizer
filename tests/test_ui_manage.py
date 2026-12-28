@@ -507,7 +507,7 @@ def test_steps_keep_their_place_and_number_and_get_one_tick(page):
     from familyphotos import server as srv_mod
 
     look = """() => [...document.querySelectorAll('.steps .step')].map((c) => [c.dataset.tool || c.dataset.place || c.dataset.step,
-        c.querySelector('.step-num').textContent, (c.innerText.match(/✓/g) || []).length])"""
+        c.querySelector('.step-num').textContent || 'tick', c.querySelectorAll('.step-num .icon').length])"""
     page.wait_for_selector(".next-up:not(.counting) .next-go")
     open_checklist(page)
     before = page.evaluate(look)
@@ -523,7 +523,7 @@ def test_steps_keep_their_place_and_number_and_get_one_tick(page):
     page.wait_for_selector(".step.done[data-tool=dupes]")
     after = page.evaluate(look)
     assert [k for k, *_ in after] == [k for k, *_ in before]
-    assert [n for _, n, _ in after] == ["1", "✓", "3", "4", "5", "6"]
+    assert [n for _, n, _ in after] == ["1", "tick", "3", "4", "5", "6"]
     assert [t for *_, t in after] == [0, 1, 0, 0, 0, 0]
     assert page.inner_text(".manage-count") == "1 done · 1 to do · 4 nothing yet"
     assert not page.errors

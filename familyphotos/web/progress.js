@@ -61,7 +61,7 @@
       h('ul', {}, list.map((st) => {
         const ok = stepEnough(st, m);
         return h('li', { class: ok ? 'done' : '', 'data-step': st.key },
-          h('button', { class: 'link prog-step', onclick: () => goStep(st) }, ok ? '✓ ' : '', st.title),
+          h('button', { class: 'link prog-step', onclick: () => goStep(st) }, ok ? withIcon('check', st.title) : st.title),
           h('span', { class: 'muted' }, stepLine(st, m)),
           h('button', { class: 'prog-enough', 'aria-label': `${ok ? 'Open again' : 'That\'s enough'}: ${st.title}`, onclick: (e) => setEnough(e.currentTarget, st, !ok, redraw) }, ok ? 'Open again' : 'That\'s enough'));
       })));

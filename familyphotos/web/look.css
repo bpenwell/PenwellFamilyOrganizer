@@ -89,7 +89,7 @@ header.top .search input:focus { background: var(--print); color: #2a1c12; borde
 header.top button { background: transparent; color: var(--wood-ink); border-color: color-mix(in srgb, var(--wood-ink) 25%, transparent); }
 header.top button:hover { color: #fff; border-color: var(--accent); }
 header.top .drive-chip { color: var(--wood-muted); }
-header.top .drive-chip > .svg-icon { color: var(--stamp); }
+header.top .drive-chip > .icon { color: var(--stamp); }
 header.top .drive-chip:is(:hover, [aria-expanded=true]) { color: var(--wood-ink); background: color-mix(in srgb, var(--wood-ink) 14%, transparent); }
 nav.tabs { gap: 4px; padding: 3px; background: rgba(0,0,0,.28); border-radius: 7px; box-shadow: inset 0 1px 3px rgba(0,0,0,.4); }
 nav.tabs button { border: none; color: var(--wood-muted); font-family: var(--serif); font-size: 15px; font-weight: 700; letter-spacing: .02em;
@@ -105,8 +105,6 @@ header.top .theme-switch button { width: 30px; height: 26px; padding: 0; border:
   align-items: center; justify-content: center; }
 header.top .theme-switch button:hover { color: var(--wood-ink); }
 header.top .theme-switch button.on { background: var(--print); color: var(--accent); box-shadow: 0 1px 2px rgba(0,0,0,.4); }
-.svg-icon { display: inline-flex; width: 16px; height: 16px; }
-.svg-icon svg { width: 100%; height: 100%; }
 @media (max-width: 1300px) { header.top { gap: 8px; padding: 9px 12px; } nav.tabs button { padding: 5px 10px; } }
 
 /* ---------------------------------------------------------------- the search page: an album cover */
@@ -195,7 +193,7 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 .waiting .tool-icon { background: var(--accent); color: var(--accent-ink); border-color: var(--accent-deep); }
 .tool-status { font-family: var(--type); font-weight: 700; color: var(--muted); margin-top: 2px; }
 .tool-status.todo { color: var(--accent); }
-.tool-status.todo::before { content: "● "; color: var(--stamp); }
+.tool-status.todo::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .55em; border-radius: 50%; background: var(--stamp); vertical-align: .08em; }
 .all-clear { padding: 14px 18px; border: 2px dashed var(--line-strong); border-radius: 4px; color: var(--muted); font-family: var(--type); background: color-mix(in srgb, var(--card) 50%, transparent); }
 .crumb { max-width: none; padding: 14px 16px 0; }
 
@@ -228,14 +226,14 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 /* the arrows on a big photo (its own page and quick look), and the tools at its top left: dark walnut, so they show on a white page or a bright photo too */
 .viewer .nav, .ql-nav { top: 0; bottom: 0; margin: auto 0; z-index: 2; width: 52px; height: 52px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   background: rgba(28,18,10,.78); border: 1px solid rgba(246,233,210,.4); color: #f6e9d2; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
-.viewer .nav .svg-icon, .ql-nav .svg-icon { width: 26px; height: 26px; }
-.viewer .prev .svg-icon, .ql-nav.prev .svg-icon { transform: translateX(-1px); } .viewer .next .svg-icon, .ql-nav.next .svg-icon { transform: translateX(1px); }
+.viewer .nav .icon, .ql-nav .icon { width: 26px; height: 26px; }
+.viewer .prev .icon, .ql-nav.prev .icon { transform: translateX(-1px); } .viewer .next .icon, .ql-nav.next .icon { transform: translateX(1px); }
 .viewer .nav::before, .ql-nav::before { content: ''; position: absolute; inset: -14px -12px; border-radius: 30px; }  /* a near miss still counts */
 .viewer .nav:hover, .ql-nav:hover { background: #c4552a; border-color: #e47b44; color: #fff7ea; }
 .viewer .photo-tools { display: inline-flex; align-items: center; padding: 3px; gap: 2px; border-radius: 99px; background: rgba(28,18,10,.78); border: 1px solid rgba(246,233,210,.4); }
 .viewer .photo-tools button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 40px; height: 36px; padding: 0 9px; border: none; border-radius: 99px; background: none; color: #f6e9d2; }
 .viewer .photo-tools button:hover { background: #c4552a; color: #fff7ea; }
-.viewer .photo-tools .svg-icon { width: 20px; height: 20px; }
+.viewer .photo-tools .icon { width: 20px; height: 20px; }
 .viewer .photo-tools .tool-crop { padding: 0 14px 0 11px; }
 .viewer .rotate-tools > button.primary { border-radius: 99px; padding: 0 14px; height: 32px; align-self: center; }
 .viewer .nav:focus-visible, .ql-nav:focus-visible, .viewer .photo-tools button:focus-visible { outline: 3px solid #ffb27d; outline-offset: 2px; }
@@ -309,7 +307,7 @@ header.top button.free-badge { white-space: nowrap; padding: 4px 10px; font-size
 .version-choice h3 { margin: 0 0 8px; }
 .version-choice ul { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
 .version-choice section > ul li { padding-left: 22px; position: relative; }
-.version-choice section > ul li::before { content: '✓'; position: absolute; left: 0; font-weight: 700; }
+.version-choice section > ul li::before { content: ''; position: absolute; left: 0; top: .2em; width: 15px; height: 15px; background: var(--accent); -webkit-mask: var(--icon-check) center / contain no-repeat; mask: var(--icon-check) center / contain no-repeat; }
 .version-choice .row { margin-top: 10px; }
 .version-choice .go-free { margin-top: auto; }
 .modal.licence-choice .actions { display: none; }

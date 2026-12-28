@@ -820,7 +820,7 @@ def test_ui_the_locked_app_keeps_what_was_typed(page, monkeypatch):
     page.wait_for_selector(".vface b:has-text('Uncle Bob')")
     page.click(".viewer .vclose")
     birth.press("Enter")
-    page.wait_for_selector(".save-state:has-text('✓ Saved')")
+    page.wait_for_selector(".save-state:has-text('Saved')")
     assert lib.conn().execute("SELECT birth_date FROM people WHERE name='Alex'").fetchone()[0] == "1950-07-04"
     assert not page.errors
 

@@ -265,9 +265,9 @@ const PHONE_JOBS = ['phone_import', 'phone_wifi'];
 const onPhonesPage = () => S.view === 'manage' && S.tool === 'phones';
 // a button that shows it's working until the action finishes
 async function busy(btn, label, fn) {
-  const old = btn ? btn.textContent : '';
+  const old = btn ? [...btn.childNodes] : [];  // its words and its icon
   if (btn) { btn.disabled = true; btn.classList.add('busy'); if (label) btn.textContent = label; }
-  try { return await fn(); } finally { if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.textContent = old; } }
+  try { return await fn(); } finally { if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.replaceChildren(...old); } }
 }
 
 // a small button that saves something: a spinner stands in its place until `fn` is done
@@ -514,13 +514,13 @@ async function showPicker(fromRoute) {
     const libName = (d.library_info && d.library_info.name) || 'Family Photos';
     return h('div', { class: 'drive lib' + (last || home ? ' last' : '') },
       home ? homeBadge()
-        : last ? h('div', {}, h('span', { class: 'badge ok' }, '✓ Opened last time')) : null,
+        : last ? h('div', {}, h('span', { class: 'badge ok' }, withIcon('check', 'Opened last time'))) : null,
       d.library_info && d.library_info.cloned_from ? h('div', {}, h('span', { class: 'badge copy-badge' }, `A copy${d.library_info.cloned_at ? `, made ${fmtDate(d.library_info.cloned_at)}` : ''}`)) : null,
       h('div', { class: 'libname' }, libName),
       h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter})${d.library_on === 'computer' ? ' · tags kept on this computer' : ''}`),
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: (e) => openDrive(d, e.currentTarget) }, 'Open')));
   };
-  const homeBadge = () => h('div', {}, h('span', { class: 'badge ok', title: 'Hand-Down Drive was started from this drive.' }, '✓ The app runs from this drive'));
+  const homeBadge = () => h('div', {}, h('span', { class: 'badge ok', title: 'Hand-Down Drive was started from this drive.' }, withIcon('check', 'The app runs from this drive')));
   const freshCard = (d) => h('div', { class: 'drive lib last fresh' }, homeBadge(),
     h('div', { class: 'libname' }, d.new_name || 'Family Photos'),
     h('div', { class: 'small muted' }, `On ${d.label || 'drive'} (${d.letter}). Set it up once, then add your photos.`),
@@ -574,7 +574,7 @@ function desktopOffer() {
     put(box, h('span', {}, `Want to open Hand-Down Drive from your ${st.menu ? 'list of apps' : 'desktop'} next time? `, desktopTip(st)),
       h('span', { class: 'row' },
         h('button', { class: 'desktop-add', onclick: async (e) => {
-          if (await desktopIcon('add', e.currentTarget, 'Adding…')) put(box, h('span', { role: 'status' }, `✓ Hand-Down Drive is ${st.menu ? 'in your list of apps' : 'on your desktop'}. Next time, plug in your drive and open the app there.`));
+          if (await desktopIcon('add', e.currentTarget, 'Adding…')) put(box, h('span', { role: 'status' }, withIcon('check', `Hand-Down Drive is ${st.menu ? 'in your list of apps' : 'on your desktop'}. Next time, plug in your drive and open the app there.`)));
         } }, st.menu ? 'Add it to my apps' : 'Put it on my desktop'),
         h('button', { class: 'link', onclick: async (e) => { if (await desktopIcon('no', e.currentTarget, 'No thanks')) box.remove(); } }, 'No thanks')));
   };
@@ -841,7 +841,7 @@ function folderTree(volumeId, { first, picked, all, keep, here } = {}) {
     r.box = h('input', { type: 'checkbox', value: path, onchange: () => set(path, r.box.checked) });
     r.kids = h('ul', { hidden: true });
     const note = h('span', { class: 'small muted' });
-    const turn = h('button', { type: 'button', class: 'tree-turn', 'aria-expanded': 'false', 'aria-label': `Folders in ${f0.name}`, onclick: () => open() }, '▸');
+    const turn = h('button', { type: 'button', class: 'tree-turn', 'aria-expanded': 'false', 'aria-label': `Folders in ${f0.name}`, onclick: () => open() }, icon('right'));
     const open = async () => {
       if (!r.inside) {
         const a = await busy(turn, '…', () => guard(() => api(`/api/folders/quick?volume_id=${encodeURIComponent(volumeId)}&path=${encodeURIComponent(path)}`)));
@@ -851,7 +851,7 @@ function folderTree(volumeId, { first, picked, all, keep, here } = {}) {
       }
       if (!r.kids.children.length) { fill(r.kids, r.inside); draw(); }
       r.kids.hidden = !r.kids.hidden || !r.inside.length;
-      turn.textContent = r.kids.hidden ? '▸' : '▾';
+      put(turn, icon(r.kids.hidden ? 'right' : 'down'));
       turn.setAttribute('aria-expanded', String(!r.kids.hidden));
     };
     r.show = (f) => {
@@ -859,10 +859,10 @@ function folderTree(volumeId, { first, picked, all, keep, here } = {}) {
       r.box.disabled = f.label === 'private' || locked(f);
       turn.classList.toggle('none', !f.more && !f.reading);
       turn.classList.toggle('soft', !!f.reading);  // not known yet if there's anything to open
-      const words = f.label === 'private' ? '🔒 private' : f.label === 'work' && !on(path) ? 'work' : locked(f) ? 'in your library' : '';
+      const words = f.label === 'private' ? withIcon('lock', 'private') : f.label === 'work' && !on(path) ? 'work' : locked(f) ? 'in your library' : '';
       const count = f.closed ? 'won\'t open' : f.media ? plural(f.media, 'photo') + (f.counting ? ' so far…' : '') : f.counting ? 'counting…' : '';
       note.className = 'small ' + (f.closed ? 'warn' : 'muted');
-      note.textContent = [words, count].filter(Boolean).join(' · ');
+      put(note, words, words && count ? ' · ' : '', count);
     };
     r.line = h('div', { class: 'tree-row' }, turn, h('label', {}, r.box, h('span', {}, f0.name), note));
     r.line.treeRow = r;
@@ -1364,24 +1364,9 @@ const PREF = {
 };
 // The look: a three-way switch in the top bar, light on the left, Match this computer in the middle, dark on the right
 const THEMES = [['light', 'Light'], ['auto', 'Match this computer'], ['dark', 'Dark']];
-const ICON = {
-  light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
-  auto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16v4"/></svg>',
-  dark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>',
-  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6 8.5 12l6 6"/></svg>',
-  next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9.5 6 6 6-6 6"/></svg>',
-  turnLeft: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5v5h5"/><path d="M4.6 9.5a8 8 0 1 1-.4 4.5"/></svg>',
-  turnRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4.5v5h-5"/><path d="M19.4 9.5a8 8 0 1 0 .4 4.5"/></svg>',
-  crop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 2.5v13a2 2 0 0 0 2 2h13"/><path d="M2.5 6.5h13a2 2 0 0 1 2 2v13"/></svg>',
-  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11M7.5 10.500 12 15l4.500-4.500M4 16.500v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
-  drive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13.5 6 6.200A2 2 0 0 1 7.800 5h8.400a2 2 0 0 1 1.800 1.200l3 7.300V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 13.500h18M7 16.300h.01M11 16.300h6"/></svg>',
-  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9.500 6 6 6-6"/></svg>',
-  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
-};
-function svgIcon(name) { const s = h('span', { class: 'svg-icon', 'aria-hidden': 'true' }); s.innerHTML = ICON[name]; return s; }
 function themeSwitch() {
   return h('div', { id: 'theme-switch', class: 'theme-switch', role: 'radiogroup', 'aria-label': 'Light or dark look' },
-    THEMES.map(([k, label]) => h('button', { 'data-theme': k, role: 'radio', title: label, 'aria-label': label, onclick: () => setTheme(k) }, svgIcon(k))));
+    THEMES.map(([k, label]) => h('button', { 'data-theme': k, role: 'radio', title: label, 'aria-label': label, onclick: () => setTheme(k) }, icon(k))));
 }
 function applyTheme(t = PREF.get('theme', 'auto')) {
   document.documentElement.dataset.theme = t;
@@ -1459,7 +1444,7 @@ function driveChip() {
   if (!d || !(d.letter || d.label)) return null;
   const [name, letter] = driveName(d);
   const b = h('button', { class: 'drive-chip', title: `Your photos are on ${name} ${letter}`.trim(), 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => driveMenu(b) },
-    svgIcon('drive'), h('span', { class: 'drive-label' }, name), letter ? h('span', { class: 'drive-letter' }, `\u00a0${letter}`) : null, h('span', { class: 'drive-more', 'aria-hidden': 'true' }, svgIcon('down')));
+    icon('drive'), h('span', { class: 'drive-label' }, name), letter ? h('span', { class: 'drive-letter' }, `\u00a0${letter}`) : null, h('span', { class: 'drive-more', 'aria-hidden': 'true' }, icon('down')));
   return b;
 }
 function driveMenu(btn) {
@@ -1470,7 +1455,7 @@ function driveMenu(btn) {
   show(d);
   api('/api/drive-room').then(show).catch(() => {});  // an import may have filled it since it was opened
   popMenu(btn, [
-    h('div', { class: 'drive-card' }, h('div', { class: 'drive-card-name' }, svgIcon('drive'), h('b', {}, driveName(d).join(' ').trim())),
+    h('div', { class: 'drive-card' }, h('div', { class: 'drive-card-name' }, icon('drive'), h('b', {}, driveName(d).join(' ').trim())),
       h('div', { class: 'small' }, d.label === 'Home folder' ? 'Your photos are in this folder on your computer.' : 'Your photos are on this drive. Keep it plugged in while you use the app.'), room),
     ['Switch drive', switchDrive]]);
 }
@@ -1494,7 +1479,7 @@ function showLibrary() {
       h('span', { class: 'spacer' }),
       typeof window.freeBadge === 'function' ? window.freeBadge() : null,
       typeof window.luckyButton === 'function' ? window.luckyButton() : null,
-      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, svgIcon('download'), 'Import'),
+      h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, icon('import'), 'Import'),
       themeSwitch()),
     h('div', { id: 'view' }));
   applyTheme();
@@ -1632,11 +1617,11 @@ async function searchHome(v) {
       : ['Every photo here is archived or can\'t be found right now. Look in Manage, or ',
         h('button', { class: 'link', onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'choose another drive'), '.']),
     typeof window.homeNotes === 'function' ? window.homeNotes() : null,
-    h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, '⌕'), box, searchTip()),
+    h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, icon('search')), box, searchTip()),
     h('div', { class: 'hero-actions' },
       h('button', { class: 'primary', onclick: () => box.value.trim() && go(box.value) }, 'Search'),
       h('button', { onclick: () => { S.mode = 'gallery'; renderView(); } }, 'See every photo'),
-      typeof window.openLucky === 'function' ? h('button', { class: 'hero-lucky', title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, '🎲 Surprise me') : null),
+      typeof window.openLucky === 'function' ? h('button', { class: 'hero-lucky', title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, withIcon('dice', 'Surprise me')) : null),
     recent.length ? h('div', { class: 'hero-row' }, h('span', { class: 'muted small' }, 'Recent'),
       recent.map((q) => h('button', { class: 'pill', onclick: () => go(q) }, q)),
       h('button', { class: 'link small', onclick: () => { PREF.set('recent', []); renderView(); } }, 'Clear')) : null,
@@ -1657,7 +1642,7 @@ async function searchHome(v) {
 function viewPhotos(v) {
   if (onSearchHome()) return searchHome(v);
   const fb = h('button', { id: 'filters-btn', class: 'filters-btn' + (sideOpen() ? ' on' : ''), 'aria-label': 'Show or hide filters', onclick: () => setSide(!sideOpen()) },
-    '☰ Filters', h('span', { id: 'filter-count', class: 'count' }, activeFilterCount() ? String(activeFilterCount()) : ''));
+    withIcon('filter', 'Filters'), h('span', { id: 'filter-count', class: 'count' }, activeFilterCount() ? String(activeFilterCount()) : ''));
   put(v, h('div', { class: 'layout' + (sideOpen() ? '' : ' side-closed') },
     h('aside', { class: 'side', id: 'side' }, h('div', { class: 'muted small' }, 'Loading…')),
     h('main', { class: 'content' },
@@ -1731,11 +1716,11 @@ async function loadFacets(attempt = 0) {
   section('Folder label', (f.labels || []).map((x) => facet(x, null, () => S.f.label === x, () => toggle('label', x))), 'label');
   const pr = f.priority || {};
   section('Priority', [
-    pr.favorite || S.f.priority === 'favorite' ? facet('★ Favorites', pr.favorite || 0, () => S.f.priority === 'favorite', () => toggle('priority', 'favorite'),
+    pr.favorite || S.f.priority === 'favorite' ? facet(withIcon('star', 'Favorites'), pr.favorite || 0, () => S.f.priority === 'favorite', () => toggle('priority', 'favorite'),
       'Photos you starred. Searches show them first.') : null,
     pr.low || S.f.priority === 'low' ? facet('Low priority', pr.low || 0, () => S.f.priority === 'low', () => toggle('priority', 'low'),
       'Photos you set to low priority. Searches show them last.') : null].filter(Boolean), 'priority');
-  section('Hidden', [facet('🔒 Hidden photos', null, () => false, () => window.openHidden(), 'Photos only you can open. See, filter and put them back on their own page.')], 'hidden');
+  section('Hidden', [facet(withIcon('lock', 'Hidden photos'), null, () => false, () => window.openHidden(), 'Photos only you can open. See, filter and put them back on their own page.')], 'hidden');
   section('Camera', f.cameras.filter((c) => c.cam).map((c) => facet(c.cam, c.n, () => S.f.camera === c.cam, () => toggle('camera', c.cam))), 'cam', 6);
   const flag = (k, label, title) => facet(label, null, () => !!S.f[k], () => { S.f[k] = !S.f[k]; refreshPhotos(); }, title);
   section('Check', [
@@ -1878,7 +1863,7 @@ function renderChips(chips, dym, people, found) {
     loadPhotos(true);
   });
   const again = S.order === 'shuffle' ? h('button', { class: 'link shuffle-again', title: 'Deal the photos out in a new random order',
-    onclick: () => { S.seed = newSeed(); loadPhotos(true); } }, '🔀 Shuffle again') : null;
+    onclick: () => { S.seed = newSeed(); loadPhotos(true); } }, withIcon('shuffle', 'Shuffle again')) : null;
   if (S.q || anyFilter()) {
     add(box, h('button', { class: 'link', onclick: () => {
       if (S.f.place) return openPlaces();  // a place's photos were opened from the list of places: back to it
@@ -2035,9 +2020,9 @@ function cell(it, idx) {
   const sel = S.selected.has(it.id);
   const c = h('div', { class: 'cell' + (sel ? ' selected' : ''), tabindex: 0, 'data-idx': idx, title: `${it.filename}\n${fmtDate(it.taken_at, true)}`,
     style: { '--r': String(cellRatio(it)) } },
-    it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb), loading: 'lazy', decoding: 'async', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? '▶ ' + it.filename : it.kind === 'document' ? ['📄', h('br'), it.filename] : it.filename),
-    it.kind === 'video' ? h('span', { class: 'vid' }, '▶ video') : null,
-    it.priority > 0 ? h('span', { class: 'fav-badge', title: 'Favorite' }, '★') : null,
+    it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb), loading: 'lazy', decoding: 'async', alt: it.filename }) : h('div', { class: 'noimg' }, it.kind === 'video' ? withIcon('play', it.filename) : it.kind === 'document' ? [icon('document'), it.filename] : it.filename),
+    it.kind === 'video' ? h('span', { class: 'vid' }, withIcon('play', 'video')) : null,
+    it.priority > 0 ? h('span', { class: 'fav-badge', title: 'Favorite' }, icon('star')) : null,
     it.live ? h('span', { class: 'live-badge', title: 'Live Photo: open it to play the moment' }, 'LIVE') : null,
     h('span', { class: 'sel', onclick: (e) => { e.stopPropagation(); toggleSelect(it.id, at(), e.shiftKey); } }));
   const at = () => Number(c.dataset.idx);  // photos before it may have gone since (gridDrop)
@@ -2089,8 +2074,9 @@ function toggleSelect(id, idx, range) {
 
 // ---------------------------------------------------------------- priority: favorite, normal, low
 // Where a photo comes in search results: favorites first, low priority last (browsing by date isn't changed).
-const PRIORITY_LABEL = { favorite: '★ Favorites', low: 'Low priority', normal: 'Normal' };
-const PRIORITY_LEVELS = [['favorite', '★ Favorite', 'Comes first in searches'], ['normal', 'Normal', 'As it was'], ['low', 'Low priority', 'Comes last in searches, but everyone still sees it']];
+const PRIORITY_LABEL = { favorite: 'Favorites', low: 'Low priority', normal: 'Normal' };
+const PRIORITY_LEVELS = [['favorite', 'Favorite', 'Comes first in searches'], ['normal', 'Normal', 'As it was'], ['low', 'Low priority', 'Comes last in searches, but everyone still sees it']];
+const levelWords = (k, label) => (k === 'favorite' ? withIcon('star', label) : label);
 const levelOf = (p) => (p > 0 ? 'favorite' : p < 0 ? 'low' : 'normal');
 async function setPriority(ids, level) {
   const r = await apiQuiet('/api/priority', { ids, level });
@@ -2106,7 +2092,7 @@ function priorityPicker(it, d) {
       onclick: async () => {
         if (cur === k) return;
         if (await setPriority([it.id], k)) { d.priority = { favorite: 1, normal: 0, low: -1 }[k]; it.priority = d.priority; draw(k); toast(k === 'favorite' ? 'Favorite: it comes first in searches.' : k === 'low' ? 'Low priority: it comes last in searches.' : 'Back to normal.'); }
-      } }, label)));
+      } }, levelWords(k, label))));
   draw(levelOf(d.priority || 0));
   return box;
 }
@@ -2118,9 +2104,9 @@ function priorityDialog(ids, after) {
       const ok = await busy(e.currentTarget, 'Saving…', () => setPriority(ids, k));
       if (!ok) return;
       close();
-      toast(`${plural(ids.length, 'photo')} set to ${label.replace('★ ', '').toLowerCase()}.`);
+      toast(`${plural(ids.length, 'photo')} set to ${label.toLowerCase()}.`);
       if (after) after();
-    } }, label))], 'click-only');
+    } }, levelWords(k, label)))], 'click-only');
 }
 
 // Everything this search found, also the photos further down that aren't loaded yet
@@ -2150,8 +2136,8 @@ function renderActionBar() {
     h('button', { title: 'Put the files into another folder on your drive', onclick: needOrg(() => window.moveToFolder({ ids }, { sent: () => { S.selected.clear(); refreshSelection(); }, after: movedPhotos })) }, 'Move to folder…'),
     h('button', { title: 'Favorite, normal or low priority: where they come in search results', onclick: () => priorityDialog(ids, () => {
       S.selected.clear(); refreshSelection(); refreshPhotos();
-    }) }, '★ Priority…'),
-    typeof window.hideFlow === 'function' ? h('button', { title: 'Lock these photos so only you can open them', onclick: () => window.hideFlow(ids, gridDrop, { done: gridBack() }) }, '🔒 Hide…') : null,
+    }) }, withIcon('star', 'Priority…')),
+    typeof window.hideFlow === 'function' ? h('button', { title: 'Lock these photos so only you can open them', onclick: () => window.hideFlow(ids, gridDrop, { done: gridBack() }) }, withIcon('lock', 'Hide…')) : null,
     h('button', { class: 'danger', title: 'Set the picked photos aside, or delete them for good', onclick: () => deleteFlow([{ ids, keep_id: null }], () => gridDrop(ids), { done: gridBack() }) }, 'Archive or delete…'),
     h('button', { onclick: (e) => pickAllShown(e.currentTarget) }, S.someOf || S.items.length >= S.total ? 'Pick all shown' : `Pick all ${S.total.toLocaleString()}`),
     h('button', { class: 'link', onclick: () => { S.selected.clear(); refreshSelection(); } }, 'Clear')));
@@ -2507,12 +2493,12 @@ async function renderViewer(quick) {
   v.livePlay = null; v._turn = null;
   // the arrows stay where they are while the photo between them changes
   if (!v._main) {
-    v._prev = h('button', { class: 'nav prev', onclick: () => step(-1), 'aria-label': 'Previous', title: 'Previous (←)' }, svgIcon('back'));
-    v._next = h('button', { class: 'nav next', onclick: () => step(1), 'aria-label': 'Next', title: 'Next (→)' }, svgIcon('next'));
+    v._prev = h('button', { class: 'nav prev', onclick: () => step(-1), 'aria-label': 'Previous', title: 'Previous (←)' }, icon('left'));
+    v._next = h('button', { class: 'nav next', onclick: () => step(1), 'aria-label': 'Next', title: 'Next (→)' }, icon('right'));
     v._count = h('div', { class: 'vcount', 'aria-live': 'polite' });
     v._stage = h('div', { class: 'stage' });
     v._main = h('div', { class: 'vmain' }, v._stage, v._prev, v._next, v._count,
-      h('button', { class: 'close m-only', onclick: closeViewer, 'aria-label': 'Close' }, '✕'));
+      h('button', { class: 'close m-only', onclick: closeViewer, 'aria-label': 'Close' }, icon('close')));
     v._info = h('div', { class: 'info' });
     put(v, v._main, v._info);
   }
@@ -2571,7 +2557,7 @@ async function renderViewer(quick) {
   dropPictures([viewerFull]);
   dropSimilar();
   viewerFull = null;
-  const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕');
+  const closeX = () => h('button', { class: 'vclose', onclick: closeViewer, 'aria-label': 'Close', title: 'Close (Esc)' }, icon('close'));
   // the same photo drawn again (a name or tag changed): its details stay, and stay scrolled where they were, until the new ones are here
   const again = v._infoFor === it.id;
   const info = again ? v._info : h('div', { class: 'info' }, h('div', { class: 'vhead' }, h('div', { class: 'muted' }, 'Loading…'), closeX()));
@@ -2647,7 +2633,7 @@ async function renderViewer(quick) {
       it.kind === 'document' ? null : h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
       it.kind === 'document' || d.archived ? null : h('button', { onclick: () => window.moveToFolder({ ids: [it.id] }, { after: () => { if (vItems()[viewerIdx] === it && $('.viewer')) renderViewer(); } }) }, 'Move to folder…'),
       d.can_sharpen && d.status !== 'damaged' && !d.sharper_copies.length ? h('button', { onclick: () => sharpenFlow([it.id], renderViewer) }, 'Make a sharper copy') : null,
-      typeof window.hideFlow === 'function' ? h('button', { title: `Lock this ${it.kind === 'document' ? 'document' : 'photo'} so only you can open it`, onclick: () => window.hideFlow([it.id], (ids) => viewerGone(it, ids), { done: gridBack() }) }, '🔒 Hide…') : null,
+      typeof window.hideFlow === 'function' ? h('button', { title: `Lock this ${it.kind === 'document' ? 'document' : 'photo'} so only you can open it`, onclick: () => window.hideFlow([it.id], (ids) => viewerGone(it, ids), { done: gridBack() }) }, withIcon('lock', 'Hide…')) : null,
       d.archived ? null : d.part_of ? h('span', { class: 'small muted' }, 'It can\'t be removed here. ', infoTip(`This is one file of ${d.part_of}, which stops working without it.${/DVD|disc/.test(d.part_of) ? ' When the whole DVD is on your drive twice, Duplicates offers to remove the extra one.' : ''}`))
         : h('button', { class: 'danger', onclick: () => viewerDelete(it) }, 'Archive or delete…'))
       : null,
@@ -2755,12 +2741,12 @@ function addRotate(v, it, media, d) {
     const all = total();
     put(bar,
       h('div', { class: 'photo-tools' },
-        h('button', { title: 'Turn left (Shift+R)', 'aria-label': 'Turn left', onclick: () => turn(-1) }, svgIcon('turnLeft')),
-        h('button', { title: 'Turn right (R)', 'aria-label': 'Turn right', onclick: () => turn(1) }, svgIcon('turnRight')),
+        h('button', { title: 'Turn left (Shift+R)', 'aria-label': 'Turn left', onclick: () => turn(-1) }, icon('turnleft')),
+        h('button', { title: 'Turn right (R)', 'aria-label': 'Turn right', onclick: () => turn(1) }, icon('turnright')),
         d.can_crop ? h('button', { class: 'tool-crop', title: 'Crop this photo', 'aria-label': 'Crop…', onclick: () => {
           if (total()) { toast('You turned this photo. Press Save the turn first, then crop it.'); return; }
           cropDialog(it, d);
-        } }, svgIcon('crop'), h('span', {}, 'Crop…')) : null),
+        } }, icon('crop'), h('span', {}, 'Crop…')) : null),
       all ? [h('span', { class: 'small rotate-note', title: 'The app remembers this turn. The photo\'s file hasn\'t changed.' }, 'Turned in this app'),
         d.can_crop ? h('button', { class: 'primary', title: 'Other apps then show the photo this way too', onclick: (e) => save(e.currentTarget, all) }, 'Save the turn') : null] : null);
   };
@@ -2920,7 +2906,7 @@ function cropDialog(it, d, start) {
   const close = modal('Crop this photo', h('div', { class: 'crop' },
     h('p', { class: 'small muted', style: { marginTop: 0 } }, 'Draw a box around the part to keep, or pull its corners. The dark part is cut off.'),
     h('div', { class: 'crop-mat' }, stage), sizeNote),
-  (closeIt) => [h('button', { class: 'crop-reset', title: 'Back to the whole photo', onclick: () => { box = [0, 0, 1, 1]; fresh = true; place(); } }, svgIcon('turnLeft'), 'Reset'),
+  (closeIt) => [h('button', { class: 'crop-reset', title: 'Back to the whole photo', onclick: () => { box = [0, 0, 1, 1]; fresh = true; place(); } }, icon('turnleft'), 'Reset'),
     h('button', { onclick: closeIt }, 'Cancel'),
     h('button', { class: 'primary', onclick: () => {
       if (box[2] - box[0] > 0.995 && box[3] - box[1] > 0.995) { toast('Move a corner or edge in first.'); return; }
@@ -3084,7 +3070,7 @@ function eventCard(e, reload) {
   }
   showView();
   return h('div', { class: 'event' },
-    e.cover_id ? h('img', { src: `/thumb/${e.cover_id}?s=l`, alt: '', onclick: open, loading: 'lazy' }) : h('div', { class: 'ev-nocover', onclick: open }, '📄'),
+    e.cover_id ? h('img', { src: `/thumb/${e.cover_id}?s=l`, alt: '', onclick: open, loading: 'lazy' }) : h('div', { class: 'ev-nocover', onclick: open }, icon('document')),
     body);
 }
 
@@ -3146,8 +3132,8 @@ async function viewReview(v) {
       const n = shownItems().length;
       countEl.textContent = left > n && n ? `Showing ${n.toLocaleString()} of ${plural(left, 'photo')}` : plural(left, 'photo');
       const these = n === 1 ? 'this photo' : `these ${n.toLocaleString()}`;
-      yesAll.textContent = isEvent ? (n === 1 ? '✓ It belongs' : `✓ All ${n.toLocaleString()} belong`) : `✓ Keep on ${these}`;
-      noAll.textContent = isEvent ? (n === 1 ? '✕ It doesn\'t belong' : `✕ None of these ${n.toLocaleString()}`) : `✕ Remove from ${these}`;
+      put(yesAll, withIcon('check', isEvent ? (n === 1 ? 'It belongs' : `All ${n.toLocaleString()} belong`) : `Keep on ${these}`));
+      put(noAll, withIcon('close', isEvent ? (n === 1 ? 'It doesn\'t belong' : `None of these ${n.toLocaleString()}`) : `Remove from ${these}`));
       yesAll.title = isEvent ? `Keep the ${plural(n, 'photo')} shown here in "${g.name}". Photos not shown yet aren't changed.`
         : `Keep "${short}" on the ${plural(n, 'photo')} shown here. Photos not shown yet aren't changed.`;
       noAll.title = isEvent ? `Take the ${plural(n, 'photo')} shown here out of "${g.name}". Photos not shown yet aren't changed.`
@@ -3181,9 +3167,9 @@ async function viewReview(v) {
         followUp = null;
         put(selBar,
           h('b', { class: 'rv-selcount', 'aria-live': 'polite' }, `${k.toLocaleString()} of ${shown.length.toLocaleString()} picked`),
-          sel(isEvent ? '✓ Picked ones belong' : '✓ Keep picked', (b) => batch(true, b, picked()), 'rv-yes small',
+          sel(withIcon('check', isEvent ? 'Picked ones belong' : 'Keep picked'), (b) => batch(true, b, picked()), 'rv-yes small',
             isEvent ? `Keep the picked photos in "${g.name}"` : `Keep "${short}" on the picked photos`),
-          sel(isEvent ? '✕ Picked ones don\'t belong' : '✕ Remove picked', (b) => batch(false, b, picked()), 'rv-no small',
+          sel(withIcon('close', isEvent ? 'Picked ones don\'t belong' : 'Remove picked'), (b) => batch(false, b, picked()), 'rv-no small',
             isEvent ? `Take the picked photos out of "${g.name}" (Delete key)` : `Remove "${short}" from the picked photos (Delete key)`),
           renameBtn,
           h('span', { class: 'spacer' }),
@@ -3198,8 +3184,8 @@ async function viewReview(v) {
         const fu = followUp;
         put(selBar,
           h('span', { class: 'rv-selcount' }, 'And the rest?'),
-          sel(fu.accept ? (isEvent ? `✕ The other ${m.toLocaleString()} don't belong` : `✕ Remove from the other ${m.toLocaleString()} here`)
-            : (isEvent ? `✓ The other ${m.toLocaleString()} belong` : `✓ Keep on the other ${m.toLocaleString()} here`),
+          sel(fu.accept ? withIcon('close', isEvent ? `The other ${m.toLocaleString()} don't belong` : `Remove from the other ${m.toLocaleString()} here`)
+            : withIcon('check', isEvent ? `The other ${m.toLocaleString()} belong` : `Keep on the other ${m.toLocaleString()} here`),
           (b) => batch(!fu.accept, b, shownItems()), fu.accept ? 'rv-no small rv-rest' : 'rv-yes small rv-rest',
           `Decide the opposite for the ${plural(m, 'photo')} still on this card`),
           sel('Not now', () => { followUp = null; syncSel(); }));
@@ -3281,8 +3267,8 @@ async function viewReview(v) {
         caption: (x) => h('div', {}, h('b', {}, isEvent ? `Does this belong to "${g.name}"?` : `Is "${short}" right for this photo?`),
           h('span', { class: 'muted' }, ` · ${Math.round(x.confidence * 100)}% sure · ${x.taken_at ? fmtDate(x.taken_at) : 'no date'}`)),
         actions: (x, done) => [
-          h('button', { class: 'rv-yes', title: 'Key K', onclick: async () => { if (await act(x, true)) done(true); } }, isEvent ? '✓ Belongs' : `✓ Keep "${short}"`),
-          h('button', { class: 'rv-no', title: 'Key X', onclick: async () => { if (await act(x, false)) done(true); } }, isEvent ? '✕ Doesn\'t belong' : `✕ Not "${short}"`),
+          h('button', { class: 'rv-yes', title: 'Key K', onclick: async () => { if (await act(x, true)) done(true); } }, withIcon('check', isEvent ? 'Belongs' : `Keep "${short}"`)),
+          h('button', { class: 'rv-no', title: 'Key X', onclick: async () => { if (await act(x, false)) done(true); } }, withIcon('close', isEvent ? 'Doesn\'t belong' : `Not "${short}"`)),
           h('button', { title: 'Open the photo with all its tags', onclick: () => {
             const all = g.items.map(asItem);
             document.querySelector('.ql-bg') && document.querySelector('.ql-bg').remove();
@@ -3309,15 +3295,15 @@ async function viewReview(v) {
             else look(it);
           } },
           it.thumb ? h('img', { src: thumbSrc(it.photo_id, it.thumb), alt: '', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'noimg' }, it.path.split('/').pop()),
-          h('span', { class: 'rv-zoom', 'aria-hidden': 'true' }, '⤢')),
+          h('span', { class: 'rv-zoom', 'aria-hidden': 'true' }, icon('expand'))),
         h('div', { class: 'rv-meta' },
           h('div', { class: 'rv-conf', title: `The AI was ${pct}% sure this tag fits` }, h('i', { style: { width: `${pct}%` } })),
           h('span', { class: 'small muted' }, `${pct}% sure · ${it.taken_at ? it.taken_at.slice(0, 4) : 'no date'}`)),
         h('div', { class: 'rv-ask', title: isEvent ? `Does it belong to "${g.name}"?` : `Is it ${short}?` },
           isEvent ? 'Belongs to this event?' : h('span', {}, 'Is it ', h('b', {}, short), '?')),
         h('div', { class: 'rv-actions' },
-          h('button', { class: 'rv-yes', title: isEvent ? `Keep it in "${g.name}"` : `Keep "${short}" on this photo`, onclick: () => act(it, true) }, isEvent ? '✓ Belongs' : '✓ Keep'),
-          h('button', { class: 'rv-no', title: isEvent ? `Take it out of "${g.name}"` : `Remove "${short}" from this photo`, onclick: () => act(it, false) }, '✕ Remove')));
+          h('button', { class: 'rv-yes', title: isEvent ? `Keep it in "${g.name}"` : `Keep "${short}" on this photo`, onclick: () => act(it, true) }, withIcon('check', isEvent ? 'Belongs' : 'Keep')),
+          h('button', { class: 'rv-no', title: isEvent ? `Take it out of "${g.name}"` : `Remove "${short}" from this photo`, onclick: () => act(it, false) }, withIcon('close', 'Remove'))));
       return el;
     };
     g.items.forEach((it) => add(tiles, tile(it)));
@@ -3449,13 +3435,13 @@ async function viewReview(v) {
 function reviewDone(r, showAll) {
   const box = h('div', { class: 'empty rv-done' });
   if (r.total) {
-    return add(box, h('h3', {}, `✓ ${reviewFilter} is done`),
+    return add(box, h('h3', {}, withIcon('check', `${reviewFilter} is done`)),
       h('button', { class: 'primary', onclick: showAll }, `Check the other ${plural(r.total, 'tag')} ›`));
   }
   const next = h('span', {});
-  add(box, h('h3', {}, '✓ All caught up'),
+  add(box, h('h3', {}, withIcon('check', 'All caught up')),
     h('div', { class: 'rv-done-go' }, next,
-      typeof window.openLucky === 'function' ? h('button', { title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, '🎲 Surprise me') : null));
+      typeof window.openLucky === 'function' ? h('button', { title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, withIcon('dice', 'Surprise me')) : null));
   loadManageSummary(4000).then((m) => {
     const st = stepAfter(stepOf('review'), m);
     put(next, st ? h('button', { class: 'primary', title: stepLine(st, m), onclick: () => goStep(st) }, `Next: ${st.title} ›`)
@@ -3566,90 +3552,90 @@ function videoPanel() {
 const plain = (fn) => (el) => put(el, fn());
 const panelOf = (name, cls = 'panel') => (el) => { const f = window[name]; if (typeof f === 'function') { const box = h('div', { class: cls }); put(el, box); f(box); } };
 // The way back at the top of a page: where it leads, with an arrow that's easy to hit
-const backButton = (label, onclick) => h('button', { class: 'back', onclick }, svgIcon('back'), label);
-// [group, key, icon, title, what it does, status line from the summary, render into element, available, tone, own heading]
+const backButton = (label, onclick) => h('button', { class: 'back', onclick }, icon('left'), label);
+// [group, key, icon (its name in icons.js), title, what it does, status line from the summary, render into element, available, tone, own heading]
 // group isn't shown any more: which box a tool is in is said in boxes.js. tone 'warn' and a count: it can have something waiting
 const n0 = (x) => (x || 0).toLocaleString();
 const TOOLS = [
-  ['act', 'screenshots', '▯', 'Screenshots', 'Pictures of a phone or computer screen.',
+  ['act', 'screenshots', 'screenshots', 'Screenshots', 'Pictures of a phone or computer screen.',
     (m) => m.screenshots == null ? 'Looking for screenshots…' : m.screenshots ? `${plural(m.screenshots, 'screenshot')} to check` : 'None found', panelOf('screenshotsPage', ''), null, 'warn', true],
-  ['act', 'dupes', '⧉', 'Duplicates', 'Extra copies, and photos that look alike. You choose which to keep.',
+  ['act', 'dupes', 'dupes', 'Duplicates', 'Extra copies, and photos that look alike. You choose which to keep.',
     (m) => m.dupes == null ? 'Comparing your photos…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
-  ['act', 'blurry', '◌', 'Blurry', 'Photos that look out of focus.',
+  ['act', 'blurry', 'blurry', 'Blurry', 'Photos that look out of focus.',
     (m) => m.blurry == null ? 'Looking for blurry photos…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
-  ['act', 'thumbs', '▫', 'Thumbnails', 'Small pictures that other programs left behind.',
+  ['act', 'thumbs', 'thumbs', 'Thumbnails', 'Small pictures that other programs left behind.',
     (m) => m.thumbs == null ? '' : m.thumbs ? `${plural(m.thumbs, 'thumbnail')} to check` : 'None found', (el) => window.viewThumbs(el), null, 'warn', true],
-  ['act', 'dates', '◷', 'Dates', 'Fix wrong dates, and read the ones printed on photos.',
+  ['act', 'dates', 'dates', 'Dates', 'Fix wrong dates, and read the ones printed on photos.',
     (m) => m.file_dates ? `${plural(m.file_dates, 'photo')} with another date in the file` : m.early ? `${plural(m.early, 'date')} can't be right` : m.printed ? `${plural(m.printed, 'printed date')} to check` : m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
-  ['act', 'organize', '▦', 'Sort photos', 'Into folders by year, event, person or place. You see every move first.',
+  ['act', 'organize', 'organize', 'Sort photos', 'Into folders by year, event, person or place. You see every move first.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
     () => typeof window.organizePanel === 'function', 'warn'],
-  ['act', 'deleted', '⌫', 'Deleted folder', 'Photos that older versions of the app set aside.',
+  ['act', 'deleted', 'deleted', 'Deleted folder', 'Photos that older versions of the app set aside.',
     (m) => m.deleted == null ? '' : m.deleted ? `${plural(m.deleted, 'file')} waiting` : 'Empty', plain(deletedPanel), null, 'warn'],
-  ['run', 'phones', '📱', 'Import', 'New photos from a phone, another drive or a memory card.',
+  ['run', 'phones', 'phone', 'Import', 'New photos from a phone, another drive or a memory card.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel', 'ph-page'),
     () => typeof window.phonesPanel === 'function', null, true],
-  ['run', 'clone', '⎘', 'Copy drive', 'Your photos on another drive, for family or as your second copy.',
+  ['run', 'clone', 'clone', 'Copy drive', 'Your photos on another drive, for family or as your second copy.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
-  ['run', 'secondcheck', '✓', 'Check copy', 'Does your second copy have everything?',
+  ['run', 'secondcheck', 'secondcheck', 'Check copy', 'Does your second copy have everything?',
     (m) => (typeof window.secondCheckStatus === 'function' ? window.secondCheckStatus(m) : ''), panelOf('secondCheckPanel'),
     () => typeof window.secondCheckPanel === 'function', null, true],
-  ['run', 'merge', '⇄', 'Names and tags', 'Add the names a relative already gave to the photos you both have.',
+  ['run', 'merge', 'merge', 'Names and tags', 'Add the names a relative already gave to the photos you both have.',
     () => (typeof window.mergeCardStatus === 'function' ? window.mergeCardStatus() : ''), panelOf('mergePanel'),
     () => typeof window.mergePanel === 'function', null, true],
-  ['run', 'scan', '⟳', 'Refresh', 'Finds photos and videos you put on the drive yourself.',
+  ['run', 'scan', 'scan', 'Refresh', 'Finds photos and videos you put on the drive yourself.',
     () => S.lib.last_scan ? `Last looked ${fmtDate(S.lib.last_scan)}` : 'Not done yet', plain(scanPanel)],
-  ['run', 'original', '▤', 'Original folders', 'Open a folder by the name it had before it was sorted.',
+  ['run', 'original', 'original', 'Original folders', 'Open a folder by the name it had before it was sorted.',
      () => '', panelOf('originalPanel'), () => typeof window.originalPanel === 'function'],
-  ['run', 'samefolders', '⧉', 'Duplicate folders', 'Folders with the same photos in them.',
+  ['run', 'samefolders', 'samefolders', 'Duplicate folders', 'Folders with the same photos in them.',
      () => '', panelOf('sameFoldersPanel'), () => typeof window.sameFoldersPanel === 'function'],
-  ['run', 'labels', '▤', 'Your folders', 'Open your drive\'s folders, move photos and say what each folder is for.',
+  ['run', 'labels', 'labels', 'Your folders', 'Open your drive\'s folders, move photos and say what each folder is for.',
     () => '', panelOf('labelsPanel'), () => typeof window.labelsPanel === 'function'],
-  ['run', 'tagging', '✦', 'AI tags', 'AI suggests places, events and things to search for.',
+  ['run', 'tagging', 'tagging', 'AI tags', 'AI suggests places, events and things to search for.',
     () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} without tags` : 'Every event has tags', panelOf('aiTagsPanel'),
     () => typeof window.aiTagsPanel === 'function'],
-  ['run', 'transcribe', '♪', 'Speech', 'Search what people say in your home videos.',
+  ['run', 'transcribe', 'transcribe', 'Speech', 'Search what people say in your home videos.',
     (m) => (m.speech ? `${window.speechHours(m.speech.hours)} of long videos to do` : ''), panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
-  ['run', 'longtasks', '◔', 'Long tasks', 'Everything that takes a while, and how long. Start or resume it here.',
+  ['run', 'longtasks', 'longtasks', 'Long tasks', 'Everything that takes a while, and how long. Start or resume it here.',
     (m) => (m.paused ? `${m.paused.toLocaleString()} paused` : ''), panelOf('longTasksPanel'), () => typeof window.longTasksPanel === 'function'],
-  ['more', 'jobs', '≡', 'Activity', 'See what the app is working on, or pause it.',
+  ['more', 'jobs', 'jobs', 'Activity', 'See what the app is working on, or pause it.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
-  ['more', 'videos', '▶', 'Video thumbnails', 'The small picture you see for each video.',
+  ['more', 'videos', 'videos', 'Video thumbnails', 'The small picture you see for each video.',
     () => !S.posters ? '' : S.posters.state === 'working' ? `${S.posters.done.toLocaleString()} of ${S.posters.total.toLocaleString()} made` : S.posters.state === 'no-ffmpeg' ? 'Not available' : 'Up to date', plain(videoPanel)],
-  ['more', 'tidy', '✎', 'Old AI tags', 'Tidy tags that earlier versions of AI tags added.', () => '', plain(cleanupPanel)],
-  ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, and how much room they take.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
-  ['more', 'carry', '⛁', 'App on drive', 'Put the app on the drive, so it opens on another computer too.',
+  ['more', 'tidy', 'tidy', 'Old AI tags', 'Tidy tags that earlier versions of AI tags added.', () => '', plain(cleanupPanel)],
+  ['more', 'library', 'info', 'Library details', 'How many photos you have, and how much room they take.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
+  ['more', 'carry', 'carry', 'App on drive', 'Put the app on the drive, so it opens on another computer too.',
     () => '', plain(carryPanel)],
-  ['more', 'progress', '★', 'Progress', 'What was done on this drive so far, and who you can find now.',
+  ['more', 'progress', 'progress', 'Progress', 'What was done on this drive so far, and who you can find now.',
     () => '', panelOf('progressPanel'), () => typeof window.progressPanel === 'function'],
-  ['more', 'help', '?', 'Help', 'Answers, keyboard shortcuts and how to reach us.', () => '', panelOf('helpPanel'),
+  ['more', 'help', 'help', 'Help', 'Answers, keyboard shortcuts and how to reach us.', () => '', panelOf('helpPanel'),
     () => typeof window.helpPanel === 'function'],
-  ['more', 'desktop', '▣', 'Desktop icon', 'Open the app from an icon on your desktop.',
+  ['more', 'desktop', 'desktop', 'Desktop icon', 'Open the app from an icon on your desktop.',
     () => '', plain(desktopPanel)],
-  ['more', 'quit', '⏻', 'Close app', 'Closing this browser tab doesn\'t end the app. Close it before you unplug your drive.',
+  ['more', 'quit', 'quit', 'Close app', 'Closing this browser tab doesn\'t end the app. Close it before you unplug your drive.',
     () => '', plain(quitPanel), () => S.inBrowser],
-  ['more', 'updates', '↑', 'Updates', 'Get the newest version, and see what changed.',
+  ['more', 'updates', 'updates', 'Updates', 'Get the newest version, and see what changed.',
     () => (UPD.status && UPD.status.available ? 'A new version is ready' : UPD.status ? `Version ${UPD.status.current}` : ''), plain(updatesPanel)],
-  ['more', 'licence', '⚿', 'Product key', 'Your key and what it unlocks.',
+  ['more', 'licence', 'licence', 'Product key', 'Your key and what it unlocks.',
     () => (typeof window.licenceCardStatus === 'function' ? window.licenceCardStatus() : ''), panelOf('licencePanel'),
     () => typeof window.licencePanel === 'function', undefined, true],
-  ['more', 'diagnostics', '⚕', 'Report problem', 'Something went wrong? Tell us.', () => '', plain(diagnosticsPanel)],
-  ['more', 'opensource', '§', 'Open-source parts', 'The free software that Hand-Down Drive is built with, and its licenses.', () => '', plain(openSourcePanel)],
-  ['more', 'fingerprints', '#', 'File list', 'Only if you once made a list of your files with a survey tool (inventory.csv).', () => '', plain(inventoryPanel)],
-  ['more', 'drives', '⏏', 'Switch drive', 'Close this drive\'s photos and open another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],
+  ['more', 'diagnostics', 'diagnostics', 'Report problem', 'Something went wrong? Tell us.', () => '', plain(diagnosticsPanel)],
+  ['more', 'opensource', 'opensource', 'Open-source parts', 'The free software that Hand-Down Drive is built with, and its licenses.', () => '', plain(openSourcePanel)],
+  ['more', 'fingerprints', 'document', 'File list', 'Only if you once made a list of your files with a survey tool (inventory.csv).', () => '', plain(inventoryPanel)],
+  ['more', 'drives', 'drives', 'Switch drive', 'Close this drive\'s photos and open another drive.', () => (S.drive ? `${S.drive.label || 'Drive'} (${S.drive.letter})` : ''), null],
 ].map(([group, key, icon, title, blurb, status, render, available, tone, ownHead]) => ({ group, key, icon, title, blurb, status, render, available, tone, ownHead }));
 
 // the pages that used to be tabs, as the first row of Manage
 const PLACES = [
-  ['events', '❖', 'Events', 'Photos taken around the same time, grouped together.',
+  ['events', 'events', 'Events', 'Photos taken around the same time, grouped together.',
     () => `${n0(S.lib.stats.events)} events${S.lib.stats.events_untagged ? ` · ${n0(S.lib.stats.events_untagged)} without a name` : ''}`, () => 0],
-  ['people', '☺', 'People', 'Name people. Add birth dates, nicknames and places.', () => 'Names, faces and places', () => 0],
-  ['review', '?', 'AI suggestions', 'Tags the AI wasn\'t sure about. Say which are right.',
+  ['people', 'people', 'People', 'Name people. Add birth dates, nicknames and places.', () => 'Names, faces and places', () => 0],
+  ['review', 'review', 'AI suggestions', 'Tags the AI wasn\'t sure about. Say which are right.',
     () => S.lib.stats.review ? `${n0(S.lib.stats.review)} to check` : 'Nothing to check', () => S.lib.stats.review || 0],
-  ['archive', '▤', 'Archive', 'Photos you set aside. Put them back, or delete them for good.',
+  ['archive', 'archive', 'Archive', 'Photos you set aside. Put them back, or delete them for good.',
     () => S.lib.stats.archived ? `${n0(S.lib.stats.archived)} archived` : 'Nothing archived', () => 0],
-  ['vault', '🔒', 'Hidden photos', 'Photos only you can open, with a passcode.',
+  ['vault', 'lock', 'Hidden photos', 'Photos only you can open, with a passcode.',
     () => (typeof window.vaultCardStatus === 'function' ? window.vaultCardStatus() : ''), () => 0],
 ];
 
@@ -3700,7 +3686,7 @@ async function fixDateDialog(ids, after) {
   // a date it can't read is shown in red right under the box, and the box itself turns red (2.9.1: the note
   // at the bottom of the screen was easy to miss)
   const bad = (msg) => {
-    put(saysAs, '⚠ ', msg);
+    put(saysAs, withIcon('warn', msg));
     saysAs.className = 'fd-says fd-bad';
     saysAs.setAttribute('role', 'alert');
     typed.classList.add('fd-bad-input');
@@ -4018,7 +4004,7 @@ document.documentElement.style.setProperty('--rv-tile', rvTile(PREF.get('rvTile'
 function reviewSizer() {
   const r = h('input', { type: 'range', min: RV_MIN, max: RV_MAX, step: 20, value: rvTile(PREF.get('rvTile', 300)), 'aria-label': 'Picture size', title: 'Picture size' });
   r.addEventListener('input', () => { const px = rvTile(r.value); document.documentElement.style.setProperty('--rv-tile', px + 'px'); PREF.set('rvTile', px); });
-  return h('label', { class: 'rv-size small' }, '▪', r, '■');
+  return h('label', { class: 'rv-size small' }, icon('photo', 'size-small'), r, icon('photo', 'size-big'));
 }
 // Duplicates sets and blurry photos for Swipe review (swipe.js)
 const swipeable = (g) => !g.items.some((x) => x.part_of);
@@ -4142,9 +4128,9 @@ async function viewDuplicates(v, again) {
   const cards = {};
   const goPage = (p) => { DUP.page = p; DUP.picked.clear(); viewDuplicates(v, true).then(() => { const b = v.querySelector('.dup-list'); if (b) window.scrollTo(0, Math.max(0, b.offsetTop - 120)); }); };
   const pager = () => (pages > 1 ? h('span', { class: 'pager' },
-    h('button', { disabled: DUP.page === 0, onclick: () => goPage(DUP.page - 1), 'aria-label': 'Previous page' }, '‹'),
+    h('button', { disabled: DUP.page === 0, onclick: () => goPage(DUP.page - 1), 'aria-label': 'Previous page' }, icon('left')),
     h('span', { class: 'small' }, `Page ${DUP.page + 1} of ${pages}`),
-    h('button', { disabled: DUP.page >= pages - 1, onclick: () => goPage(DUP.page + 1), 'aria-label': 'Next page' }, '›')) : null);
+    h('button', { disabled: DUP.page >= pages - 1, onclick: () => goPage(DUP.page + 1), 'aria-label': 'Next page' }, icon('right'))) : null);
   const safe = onPage.filter((g) => g.safe);
   const renderBar = () => {
     headHeight();
@@ -4306,9 +4292,9 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
 function reviewPager(st, total, go) {
   const pages = Math.max(1, Math.ceil(total / st.per));
   return h('span', { class: 'pager' },
-    h('button', { disabled: st.page === 0, onclick: () => go(st.page - 1), 'aria-label': 'Previous page' }, '‹'),
+    h('button', { disabled: st.page === 0, onclick: () => go(st.page - 1), 'aria-label': 'Previous page' }, icon('left')),
     h('span', { class: 'small' }, total ? `${(st.page * st.per + 1).toLocaleString()}–${Math.min(total, (st.page + 1) * st.per).toLocaleString()} of ${total.toLocaleString()}` : '0'),
-    h('button', { disabled: st.page >= pages - 1, onclick: () => go(st.page + 1), 'aria-label': 'Next page' }, '›'));
+    h('button', { disabled: st.page >= pages - 1, onclick: () => go(st.page + 1), 'aria-label': 'Next page' }, icon('right')));
 }
 // open(i): the viewer; changed(): the picks changed; badge, notes, foot: what the page says on, beside the date of and under a picture
 function reviewTiles(items, st, { open, changed, badge = () => null, notes = () => null, foot = () => null }) {
@@ -4448,9 +4434,9 @@ async function viewArchive(v, again) {
   const per = sel('Photos per page', [[36, '36 per page'], [64, '64 per page'], [120, '120 per page']], AR.per,
     (x) => { AR.per = Number(x); PREF.set('archivePer', AR.per); AR.page = 0; reload(); });
   const pager = () => h('span', { class: 'pager' },
-    h('button', { disabled: AR.page === 0, onclick: () => go(AR.page - 1), 'aria-label': 'Previous page' }, '‹'),
+    h('button', { disabled: AR.page === 0, onclick: () => go(AR.page - 1), 'aria-label': 'Previous page' }, icon('left')),
     h('span', { class: 'small' }, r.total ? `${(AR.page * AR.per + 1).toLocaleString()}–${Math.min(r.total, (AR.page + 1) * AR.per).toLocaleString()} of ${r.total.toLocaleString()}` : '0'),
-    h('button', { disabled: AR.page >= pages - 1, onclick: () => go(AR.page + 1), 'aria-label': 'Next page' }, '›'));
+    h('button', { disabled: AR.page >= pages - 1, onclick: () => go(AR.page + 1), 'aria-label': 'Next page' }, icon('right')));
   const bar = h('div', { class: 'sticky-bar blur-bar' });
   const tiles = h('div', { class: 'blur-grid archive-grid', style: { '--cols': String(AR.per >= 120 ? 8 : AR.per >= 64 ? 8 : 6) } });
   const boxes = [];
@@ -4553,7 +4539,7 @@ function datesToSave() {
         h('div', { class: 'small muted dup-path', title: x.path }, x.path),
         h('div', { class: 'fd-change' },
           h('span', { class: 'fd-before', title: 'The date it had' }, x.prev_taken_at ? fmtDate(x.prev_taken_at, true) : (x.current_file_date ? x.current_file_date.slice(0, 10).replaceAll(':', '-') : 'unknown before')),
-          h('span', { class: 'fd-arrow', 'aria-hidden': 'true' }, ' → '),
+          h('span', { class: 'fd-arrow', 'aria-hidden': 'true' }, icon('arrowright')),
           h('b', { class: 'fd-after', title: 'The date you fixed' }, fmtDate(x.taken_at, true))),
         h('div', { class: 'small muted' },
           x.write_date ? (x.current_file_date ? `The file says ${x.current_file_date.slice(0, 10).replaceAll(':', '-')} now.` : 'The file has no date yet.') : '',
@@ -4785,10 +4771,10 @@ function quickLook(list, idx, opts) {
   const bg = h('div', { class: 'ql-bg' + (panel ? ' ql-editing' + (PREF.get('qlpanel', true) ? '' : ' ql-panel-off') : ''), role: 'dialog', 'aria-label': 'Quick look', onclick: (e) => { if (e.target === bg || e.target.classList.contains('ql-stage')) close(); } },
     h('div', { class: 'ql-main' },
       h('div', { class: 'ql-stage' }, img,
-        h('button', { class: 'ql-nav prev', 'aria-label': 'Previous', onclick: () => go(-1) }, svgIcon('back')),
-        h('button', { class: 'ql-nav next', 'aria-label': 'Next', onclick: () => go(1) }, svgIcon('next')),
-        panel ? h('button', { class: 'ql-panel-toggle', 'aria-label': 'Show or hide the details', title: 'Tags, place, event and stories: show or hide (key I)', onclick: togglePanel }, 'ⓘ Edit details') : null,
-        h('button', { class: 'ql-close', 'aria-label': 'Close', title: 'Close (Esc)', onclick: close }, '✕')),
+        h('button', { class: 'ql-nav prev', 'aria-label': 'Previous', onclick: () => go(-1) }, icon('left')),
+        h('button', { class: 'ql-nav next', 'aria-label': 'Next', onclick: () => go(1) }, icon('right')),
+        panel ? h('button', { class: 'ql-panel-toggle', 'aria-label': 'Show or hide the details', title: 'Tags, place, event and stories: show or hide (key I)', onclick: togglePanel }, withIcon('info', 'Edit details')) : null,
+        h('button', { class: 'ql-close', 'aria-label': 'Close', title: 'Close (Esc)', onclick: close }, icon('close'))),
       h('div', { class: 'ql-bar' }, h('div', { class: 'ql-text' }, cap, count), acts)),
     panel);
   document.addEventListener('keydown', onKey, true);
@@ -4817,9 +4803,9 @@ function deletedPanel() {
     const shown = r.files.slice(DEL.page * DEL.per, (DEL.page + 1) * DEL.per);
     const go = (p) => { DEL.page = Math.max(0, Math.min(pages - 1, p)); load(); };
     const pager = () => pages > 1 ? h('span', { class: 'pager' },
-      h('button', { disabled: DEL.page === 0, onclick: () => go(DEL.page - 1), 'aria-label': 'Previous page' }, '‹'),
+      h('button', { disabled: DEL.page === 0, onclick: () => go(DEL.page - 1), 'aria-label': 'Previous page' }, icon('left')),
       h('span', { class: 'small' }, `${(DEL.page * DEL.per + 1).toLocaleString()}–${Math.min(r.files.length, (DEL.page + 1) * DEL.per).toLocaleString()} of ${r.files.length.toLocaleString()}`),
-      h('button', { disabled: DEL.page >= pages - 1, onclick: () => go(DEL.page + 1), 'aria-label': 'Next page' }, '›')) : null;
+      h('button', { disabled: DEL.page >= pages - 1, onclick: () => go(DEL.page + 1), 'aria-label': 'Next page' }, icon('right'))) : null;
     const look = (k) => quickLook(shown.slice(), k, {
       src: (f) => src(f, true),
       caption: (f) => [h('b', {}, f.path.split('/').pop()), h('span', { class: 'muted' }, ` · ${f.path.split('/').slice(0, -1).join('/')} · ${fmtBytes(f.size)}`)],
@@ -4835,7 +4821,7 @@ function deletedPanel() {
         h('span', { class: 'spacer' }), pager()),
       h('div', { class: 'del-grid' }, shown.map((f, k) => h('div', { class: 'del-tile' + (f.present ? '' : ' gone') },
         h('button', { class: 'del-img', title: f.present ? 'See it bigger' : 'This file is no longer in the Deleted folder', onclick: () => look(k) },
-          h('img', { src: src(f), alt: f.path.split('/').pop(), loading: 'lazy', onerror: (e) => { e.currentTarget.replaceWith(h('span', { class: 'del-noimg' }, f.kind === 'video' ? '▶ video' : f.path.split('.').pop().toUpperCase())); } })),
+          h('img', { src: src(f), alt: f.path.split('/').pop(), loading: 'lazy', onerror: (e) => { e.currentTarget.replaceWith(h('span', { class: 'del-noimg' }, f.kind === 'video' ? withIcon('play', 'video') : f.path.split('.').pop().toUpperCase())); } })),
         h('div', { class: 'del-foot' },
           h('div', { class: 'dup-name small', title: f.path }, f.path.split('/').pop()),
           h('div', { class: 'row small' }, h('span', { class: 'muted' }, fmtBytes(f.size)), h('span', { class: 'spacer' }),

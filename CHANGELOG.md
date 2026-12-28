@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.83.0 — 2026-12-28
+
+The app has its own icons now: bold, clear and drawn to match the logo, in place of emoji and thin symbols.
+
+- They look the same on every computer, in the light and the dark look.
+- Drive photos on the Import page shows a real drive.
+
 ## 2.82.3 — 2026-12-28
 
 The top of the window now says which drive your photos are on, with its name and not only a letter.

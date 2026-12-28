@@ -80,7 +80,7 @@ def test_photos_say_how_many_documents_match(docs):
     pg.wait_for_selector(".hero-box")
     pg.fill("header.top input[type=search], .hero-input >> visible=true", "grandma")
     pg.wait_for_selector("#docnote:not([hidden])")
-    assert "1 document matches too" in pg.inner_text("#docnote") and not pg.locator(".cell .noimg:has-text('📄')").count()
+    assert "1 document matches too" in pg.inner_text("#docnote") and not pg.locator(".cell .noimg .icon").count()
     pg.click("#docnote button")
     pg.wait_for_selector(".doc-card")
     assert pg.locator(".doc-card").count() == 1 and pg.input_value("header.top input[type=search]") == "grandma"

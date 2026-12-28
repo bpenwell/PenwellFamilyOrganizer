@@ -67,7 +67,7 @@
       if (!email || email === last) return;
       last = email;
       const r = await api('/api/share/tell', { to: email, people: made.people, from: made.from }).catch((e) => ({ why: e.message }));
-      told.textContent = r.told ? '✓ Their app will also say that you shared people with them.' : r.why;
+      put(told, r.told ? withIcon('check', 'Their app will also say that you shared people with them.') : r.why);
       told.hidden = !told.textContent;
       if (!r.told) last = '';  // a corrected address is tried again
     });
