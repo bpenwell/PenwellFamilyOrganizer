@@ -3,7 +3,7 @@ import sqlite3
 
 import pytest
 
-from familyphotos import faces, lineage, progress, server as srv_mod, vault
+from familyphotos import faces, lineage, phones, progress, server as srv_mod, vault
 
 from .test_app import env, lib  # noqa: F401  (fixtures)
 from .manage_boxes import open_checklist
@@ -68,13 +68,88 @@ def test_the_start_and_every_import_after_it(lib):  # noqa: F811
     r = c.execute("SELECT * FROM progress_marks").fetchall()
     assert len(r) == 1 and (r[0]["copies"], r[0]["blurry"], r[0]["face_groups"], r[0]["about"]) == (7, 3, 9, 0)
     progress.arrived(lib)  # nothing new
-    c.execute("INSERT INTO photos(path, folder, filename, ext, kind, status, added_at) VALUES ('n/1.jpg','n','1.jpg','.jpg','photo','ok','2026-01-01')")
+    c.execute("INSERT INTO photos(path, folder, filename, ext, kind, status, added_at) VALUES ('n/1.jpg','n','1.jpg','.jpg','photo','ok','2099-01-01T10:00:00')")
     c.commit()
     progress.arrived(lib)
     assert c.execute("SELECT COUNT(*) FROM progress_marks").fetchone()[0] == 2
     _delete(lib, all_[0], all_[1])
-    s = progress.page(lib)["start"]
-    assert (s["photos"], s["added"], s["about"], s["nobody"]) == (before, 1, False, True)  # a photo that was cleared was there at the start
+    s = adds_up(lib)
+    assert (s["photos"], s["added"], s["deleted"], s["about"], s["handed"]) == (before, 1, 1, False, False)  # a photo that was cleared was there at the start
+
+
+def adds_up(lib):  # noqa: F811
+    s = progress.story(lib)
+    there = lib.conn().execute(f"SELECT COUNT(*) FROM photos WHERE {progress.LIVE} AND kind!='document'").fetchone()[0]
+    assert s["photos"] + s["added"] - s["deleted"] - s["archived"] == s["now"] == there, s
+    n = progress.counts(lib)
+    assert n["copies"] + n["photos"] == s["deleted"] + s["archived"]
+    return s
+
+
+def _add(lib, name, kind="photo", at="2099-01-01T10:00:00"):  # noqa: F811
+    """A photo that comes in later, the way the scan saves it."""
+    c = lib.conn()
+    pid = c.execute("INSERT INTO photos(id, path, folder, filename, ext, kind, status, size, added_at)"
+                    f" VALUES ({lineage.NEW_ID},?,'n',?,?,?,'ok',10,?)", (f"n/{name}", name, "." + name.split(".")[1], kind, at)).lastrowid
+    c.commit()
+    return pid
+
+
+def test_the_line_on_top_always_adds_up(lib, monkeypatch):  # noqa: F811
+    progress.arrived(lib)
+    c = lib.conn()
+    whole = adds_up(lib)["photos"]
+    a, b, d, e = ids(lib)[:4]
+    _delete(lib, a, b)
+    c.execute("UPDATE photos SET status='archived', archived_at='2099-01-01' WHERE id=?", (b,))
+    assert (adds_up(lib)["photos"], adds_up(lib)["archived"]) == (whole, 1)
+    c.execute("UPDATE photos SET status='missing' WHERE id=?", (d,))  # gone, or in a folder that was left out: in no number at all
+    assert adds_up(lib)["photos"] == whole - 1
+    doc = c.execute("SELECT id FROM photos WHERE kind='document' LIMIT 1").fetchone()[0]
+    _delete(lib, doc, None)
+    monkeypatch.setattr(lineage, "now", lambda: "2099-01-02T10:00:00")
+    new = _add(lib, "1.jpg")
+    _add(lib, "2.jpg")
+    _delete(lib, new, None)
+    s = adds_up(lib)
+    assert (s["photos"], s["added"], s["deleted"], s["archived"]) == (whole - 1, 2, 2, 1)
+
+
+def test_a_new_photo_never_gets_the_id_of_a_deleted_one(lib):  # noqa: F811
+    """With the id came the deleted photo's original name and folder."""
+    last = lib.conn().execute("SELECT MAX(id) FROM photos").fetchone()[0]
+    was = lib.conn().execute("SELECT filename FROM photos WHERE id=?", (last,)).fetchone()[0]
+    _delete(lib, last, None)
+    from PIL import Image
+
+    from .test_app import scan
+    Image.new("RGB", (640, 480), (9, 80, 200)).save(lib.abs_path("Pictures/brand new.jpg"))
+    scan(lib)
+    new = lib.conn().execute("SELECT id FROM photos WHERE filename='brand new.jpg'").fetchone()[0]
+    assert new > last and lineage.origin(lib, new) is None and lineage.origin(lib, last)["orig_filename"] == was
+
+
+def test_ids_an_older_version_gave_twice_still_add_up(lib):  # noqa: F811
+    progress.arrived(lib)
+    whole = adds_up(lib)["photos"]
+    last = ids(lib)[-1]
+    c = lib.conn()
+    c.execute("DELETE FROM photos WHERE id>?", (last,))
+    c.execute("UPDATE progress_marks SET upto=?", (last,))
+    c.commit()
+    whole = adds_up(lib)["photos"]
+    _delete(lib, last, None)
+    c.execute("INSERT INTO photos(id, path, folder, filename, ext, kind, status, added_at) VALUES (?,'n/9.jpg','n','9.jpg','.jpg','photo','ok','2099-01-01T10:00:00')", (last,))
+    c.commit()
+    s = adds_up(lib)
+    assert (s["photos"], s["added"], s["deleted"]) == (whole, 1, 1)
+
+
+def test_the_years(lib, album):  # noqa: F811
+    n = lib.conn().execute(f"SELECT COUNT(*) FROM photos WHERE {progress.LIVE} AND kind='photo'").fetchone()[0]
+    album("2019-05-01")
+    album("2019-06-01")
+    assert progress.years(lib) == [[1950, n - 2], [2019, 2]]
 
 
 def test_a_drive_from_before_this_gets_an_estimated_start(lib):  # noqa: F811
@@ -87,6 +162,53 @@ def test_a_drive_from_before_this_gets_an_estimated_start(lib):  # noqa: F811
     progress.note(lib, copies=5)  # what is waiting today isn't what was waiting then
     r = c.execute("SELECT * FROM progress_marks").fetchone()
     assert r["about"] == 1 and r["at"].startswith("2026-03-03") and r["upto"] < late and r["copies"] is None
+    assert adds_up(lib)["added"] == c.execute("SELECT COUNT(*) FROM photos WHERE id>=? AND kind!='document' AND status!='missing'", (late,)).fetchone()[0]
+
+
+def test_the_first_look_at_a_big_drive_can_take_days(lib):  # noqa: F811
+    c = lib.conn()
+    some = ids(lib)
+    c.execute("UPDATE photos SET added_at='2026-03-03T10:00:00'")
+    for i, at in ((-3, "2026-03-04T08:00:00"), (-2, "2026-03-05T07:30:00"), (-1, "2026-03-05T20:00:00")):
+        c.execute("UPDATE photos SET added_at=? WHERE id=?", (at, some[i]))
+    c.commit()
+    progress.begin(lib, about=True)
+    whole = adds_up(lib)["photos"]
+    assert adds_up(lib)["added"] == 0
+    for i in (-2, -1):  # a whole day of it is cleared, and the last ones: the start stays where it was
+        _delete(lib, some[i], None)
+    progress.begin(lib, about=True)
+    assert (adds_up(lib)["photos"], adds_up(lib)["added"]) == (whole, 0)
+
+
+def test_what_a_phone_brought_was_not_there_at_the_start(lib):  # noqa: F811
+    c = lib.conn()
+    c.execute("UPDATE photos SET added_at='2026-03-03T10:00:00'")
+    c.execute("UPDATE photos SET added_at='2026-03-03T20:00:00' WHERE id=?", (ids(lib)[-1],))
+    c.execute(f"DROP TABLE IF EXISTS {progress.TABLE}")  # as the version before this one kept it
+    c.execute(progress.SCHEMA.replace(", until TEXT", ""))
+    c.execute("INSERT INTO progress_marks(at, upto, about) VALUES ('2026-03-03T10:00:00', 999, 1)")
+    phones.ensure_schema(c, None)
+    c.execute("INSERT INTO phone_imports(device, item_key, name, size, path, outcome, at) VALUES ('p','1','1.jpg',1,'x','added','2026-03-03T19:59:00')")
+    c.commit()
+    progress.begin(lib, about=True)
+    assert adds_up(lib)["added"] == 1
+
+
+def test_a_photo_put_back_never_gets_the_history_of_another(lib):  # noqa: F811
+    c = lib.conn()
+    c.execute("DELETE FROM photos WHERE id>?", (ids(lib)[-1],))
+    c.commit()
+    pid = ids(lib)[-1]
+    name = c.execute("SELECT filename FROM photos WHERE id=?", (pid,)).fetchone()[0]
+    key, _ = vault.set_up(lib, "passcode-1234")
+    entry = vault.hide_one(lib, key, pid)["entry"]
+    other = _add(lib, "other.jpg")
+    assert other == pid  # nothing tells that one was hidden
+    _delete(lib, other, None)
+    vault.put_back(lib, key, entry)
+    back = c.execute("SELECT id FROM photos WHERE filename=?", (name,)).fetchone()[0]
+    assert back != pid and lineage.origin(lib, back)["orig_filename"] == name and lineage.origin(lib, pid)["orig_filename"] == "other.jpg"
 
 
 def test_a_copy_handed_down_begins_its_own(lib, album):  # noqa: F811
@@ -103,7 +225,15 @@ def test_a_copy_handed_down_begins_its_own(lib, album):  # noqa: F811
     assert not progress.worked(lib)
     album("2020-05-01", "Sam", source="user")
     n = progress.counts(lib)
-    assert (n["people"], n["dates"]) == (1, 1) and progress.page(lib)["start"]["nobody"] is False
+    assert (n["people"], n["dates"]) == (1, 1)
+    c, whole = lib.conn(), adds_up(lib)["photos"]
+    c.execute("UPDATE progress_marks SET at='2026-01-01T00:00:00'")
+    c.execute("UPDATE photos SET added_at='2025-01-01T00:00:00'")
+    c.execute("UPDATE photos SET status='archived', archived_at='2025-06-01' WHERE id=?", (ids(lib)[0],))  # in the Archive when the copy was made
+    c.commit()
+    _delete(lib, ids(lib)[1], None)
+    s = adds_up(lib)
+    assert s["handed"] and (s["photos"], s["deleted"], s["archived"]) == (whole - 1, 1, 0)
 
 
 def test_a_hidden_photo_is_in_no_number(lib, album):  # noqa: F811
@@ -112,14 +242,15 @@ def test_a_hidden_photo_is_in_no_number(lib, album):  # noqa: F811
     album("2020-05-01", "Theo", source="user")
     progress.arrived(lib)
     pid = lib.conn().execute("SELECT id FROM photos WHERE date_source='user' LIMIT 1").fetchone()[0]
-    was = progress.page(lib)
+    was, faces_ = progress.page(lib), progress.people(lib)["people"][0]["photos"]
     key, _ = vault.set_up(lib, "passcode-1234")
     vault.hide_one(lib, key, pid)
     now = progress.page(lib)
-    assert now["start"]["photos"] == was["start"]["photos"] - 1 and now["done"]["dates"] == 1 and now["people"][0]["photos"] == 1
+    assert now["story"]["photos"] == was["story"]["photos"] - 1 and now["done"]["dates"] == 1
+    assert faces_ == 2 and progress.people(lib)["people"][0]["photos"] == 1 and adds_up(lib)["added"] == 0
     assert now["done"]["copies"] == now["done"]["photos"] == 0
     kept = [dict(r) for r in lib.conn().execute("SELECT * FROM progress_marks")]
-    assert set(kept[0]) == {"id", "at", "upto", "about", "copies", "blurry", "face_groups", "base"}  # no total of the library
+    assert set(kept[0]) == {"id", "at", "upto", "about", "copies", "blurry", "face_groups", "base", "until"}  # no total of the library
 
 
 def test_that_is_enough(lib):  # noqa: F811
@@ -163,17 +294,39 @@ def test_the_page(page):
     lib.conn().commit()
     page.reload()
     page.click(".next-sofar")
-    page.wait_for_selector(".prog-people h3:text-is('You can find Theo in 6 photos now')")
-    assert "tool=progress" in page.url and page.locator(".prog-prints img").count() == 5
-    assert "Now 2 people do." in page.inner_text(".prog-people")
+    page.wait_for_selector(".prog-people h3:text-is('6 photos of Theo')")
+    assert "tool=progress" in page.url and page.locator(".prog-prints img").count() == 6
+    assert page.inner_text(".prog-done dl > div:has-text('people named') dd") == "2"
+    now = progress.story(lib)["now"]
+    assert f"{now}" in page.inner_text(".prog-now") and "the same as at the start" in page.inner_text(".prog-story")
     page.click(".prog-faces button:has-text('Sam')")
-    page.wait_for_selector(".prog-people h3:text-is('You can find Sam in 3 photos now')")
+    page.wait_for_selector(".prog-people h3:text-is('3 photos of Sam')")
     page.locator(".prog-prints button").first.click()
     page.wait_for_selector(".viewer")
     page.keyboard.press("Escape")
     page.wait_for_selector(".viewer", state="detached")
     page.click(".back")
     page.wait_for_selector(".next-up")
+    assert not page.errors
+
+
+def test_the_start_stands_on_top_and_a_year_opens_its_photos(page):
+    lib = srv_mod.STATE.require_lib()  # noqa: F811
+    c = lib.conn()
+    c.execute("DELETE FROM progress_marks")
+    c.commit()
+    progress.begin(lib)
+    whole = adds_up(lib)["photos"]
+    _delete(lib, ids(lib)[0], ids(lib)[1])
+    _add(lib, "1.jpg")
+    _add(lib, "2.jpg")
+    page.goto(page.url0 + "#/manage?tool=progress")
+    page.wait_for_selector(".prog-start")
+    assert str(whole) in page.inner_text(".prog-start") and str(whole + 1) in page.inner_text(".prog-now")
+    assert "+2" in page.inner_text(".prog-thread") and "1" in page.inner_text(".prog-thread li:last-child")
+    y, n = progress.years(lib)[-1]
+    page.click(f".prog-year[data-tip^='{y}:']")
+    page.wait_for_url(f"**year={y}**")
     assert not page.errors
 
 
@@ -193,7 +346,7 @@ def test_enough_takes_a_step_off_the_list_for_good(page):
     page.wait_for_selector(".next-up:not(.counting)")
     assert "Events" not in page.inner_text(".next-up")
     open_checklist(page)
-    page.wait_for_selector(".step.done[data-step=events]:has-text('Finished. 1 new since')")
+    page.wait_for_selector(".step.done[data-step=events]:has-text('Finished · 1 new since')")
     page.click(".box-page > .back")
     page.click(".next-sofar")
     page.click(".prog-left li[data-step=events] .prog-enough")

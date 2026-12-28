@@ -385,6 +385,11 @@ class Library:
                     from .printed import ensure_schema as _printed_schema
 
                     _printed_schema(c)
+                if not {"origins", "file_changes"} <= have:  # where each photo came from; every new photo's id is worked out from them (lineage.NEW_ID)
+                    from .lineage import ensure_schema as _lineage_schema
+
+                    _lineage_schema(c)
+                    c.commit()
                 if "early_ok" not in have:  # "the date is right" for a photo from before somebody in it was born
                     from .tooearly import ensure_schema as _early_schema
 

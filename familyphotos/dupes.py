@@ -1462,8 +1462,8 @@ def _row_back(c, row: dict, tags_json: str | None, **changes) -> int:
     if c.execute("SELECT 1 FROM photos WHERE id=?", (row["id"],)).fetchone() or c.execute(
         "SELECT 1 FROM photos WHERE path=?", (row["path"],)
     ).fetchone():
-        row.pop("id")
         c.execute("DELETE FROM photos WHERE path=?", (row["path"],))
+        row["id"] = c.execute(f"SELECT {lineage.NEW_ID}").fetchone()[0]
     c.execute(f"INSERT INTO photos ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
     pid = c.execute("SELECT id FROM photos WHERE path=?", (row["path"],)).fetchone()[0]
     for t in json.loads(tags_json or "[]"):

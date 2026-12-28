@@ -3595,7 +3595,7 @@ const TOOLS = [
   ['more', 'library', 'ℹ', 'Library details', 'How many photos you have, and how much room they take.', () => fmtBytes(S.lib.stats.bytes), plain(libraryPanel)],
   ['more', 'carry', '⛁', 'App on drive', 'Put the app on the drive, so it opens on another computer too.',
     () => '', plain(carryPanel)],
-  ['more', 'progress', '★', 'Progress', 'What was done on this drive so far, and who you can find now.',
+  ['more', 'progress', '★', 'Progress', 'How many photos you started with, and what was done since.',
     () => '', panelOf('progressPanel'), () => typeof window.progressPanel === 'function'],
   ['more', 'help', '?', 'Help', 'Answers, keyboard shortcuts and how to reach us.', () => '', panelOf('helpPanel'),
     () => typeof window.helpPanel === 'function'],

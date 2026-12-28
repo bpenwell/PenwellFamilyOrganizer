@@ -157,7 +157,7 @@ const shownSteps = (m = manageSummary) => STEPS.filter((st) => (!st.available ||
   && stepLeft(st, m) !== undefined && (!st.optional || stepLeft(st, m) > 0));
 const stepLine = (st, m) => {
   const n = stepLeft(st, m), still = stepStill(st, m);
-  if (stepEnough(st, m)) return n > m.enough[st.key] ? `Finished. ${(n - m.enough[st.key]).toLocaleString()} new since` : 'Finished';
+  if (stepEnough(st, m)) return n > m.enough[st.key] ? `Finished · ${(n - m.enough[st.key]).toLocaleString()} new since` : 'Finished';
   if (!n && still) return `${stillWhat(still)}: ${stillHow(still)}`;
   if (!n && stepFailed(st, m)) return 'Couldn\'t be checked. Open it to try again.';
   if (stepIdle(st, m)) return st.idle;
