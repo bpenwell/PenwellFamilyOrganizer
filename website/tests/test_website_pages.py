@@ -95,6 +95,8 @@ def test_downloads_go_through_the_download_page_only_when_on_sale():
     assert downloads["windows"] == viewer["download_url"]
     assert {u.rsplit("/", 1)[1] for u in downloads.values()} == {
         "HandDownDrive.exe", "HandDownDrive-mac-apple.dmg", "HandDownDrive-mac-intel.dmg", "HandDownDrive-linux.AppImage"}
+    # the newest release often has no Mac files yet, so those name one that has: "latest" would be a dead link
+    assert all(("/releases/latest/" in u) == (not name.startswith("mac_")) for name, u in downloads.items())
     for f in [*SITE.glob("*.html"), *SITE.glob("*.js")]:
         assert not re.search(rf'href="[^"]*{re.escape(exe)}', f.read_text("utf-8")), f.name
         if f.name not in ("download.html", "numbers.js"):   # the owner's page counts downloads
