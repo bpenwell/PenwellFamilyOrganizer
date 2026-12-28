@@ -3490,6 +3490,8 @@ class Handler(BaseHTTPRequestHandler):
 
             pid = int(path.rsplit("/", 1)[1])
             n = max(1, min(20, int((params.get("n") or ["10"])[0])))
+            if params.get("same"):  # before it is archived or deleted: does one that looks the same stay?
+                return self._json({"same": similar.same_look(lib, pid, _looks_generation(lib), _leaving(lib))})
             return self._json({"items": similar.similar(lib, pid, n, _looks_generation(lib))})
         if path == "/api/delete":
             return self._json(STATE.deleting.status() if STATE.deleting else {"state": "none"})
