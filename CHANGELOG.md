@@ -2,6 +2,19 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.84.0 — 2026-12-28
+
+Hand-Down Drive now tells you when Immich is open on your phone but has stopped sending, and what to do.
+
+- After you turn on Enable Backup, go to the phone's home screen and open Immich again. Then it sends everything.
+- Immich shows how full your photo drive is, instead of 0 bytes.
+- Renaming a phone while it sends is safe: its photos and count stay together.
+
+Immich now skips the photos your drive already has, even when you plug the drive into another computer.
+
+- The first time, the app reads your older photos once. Import › Phone photos shows how far it is.
+- Your phone stays signed in on every computer you use this drive with. Sign in once more with the new address shown there.
+
 ## 2.83.0 — 2026-12-28
 
 The app has its own icons now: bold, clear and drawn to match the logo, in place of emoji and thin symbols.

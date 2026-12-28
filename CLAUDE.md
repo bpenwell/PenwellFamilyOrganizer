@@ -238,8 +238,13 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     deleted or that one is here before it was read back; what came is remembered in `immich.sqlite` in the app data folder, never on the drive
     Every phone has its own sign-in (`phonelogins.py`, `web/phonelist.js`): the password says which phone it is, is good for one phone and is kept in memory only; the keys and names are in `immich.sqlite`.
     The phone knows one address: `_guard` keeps port 53319 (or takes it back) and listens anew when this computer doesn't answer itself; `deaf` and a phone's state `moved` tell the page
+    What is here already (`knownsums.py`): the list a phone gets is made from the drive (`photos.sha1`, `origins.sha1`, `phone_sums`), so it is the same on every computer. The scan makes the fingerprints; `Listing` does
+    older photos and videos a phone may have. Anything that writes new bytes into a file sets `sha1=NULL`. Ids on the list are the same everywhere (`Seen._id`). Sign-ins go with the drive (`phonelogins.carry`, `bring`), and
+    `homename.py` answers for `handdown-xxxx.local`, the drive's own address on the home network
     There is no switch to import by itself, and the app never starts with the computer (the family asked for both): the phone decides when Immich may send in the background
-    `why` says why a phone is quiet: `away` (it stopped answering at its address) or `icloud` (a few photos every 5 minutes). A named phone's photos get its name as a tag (`filing.tag_phones`)
+    `why` says why a phone is quiet: `away` (it stopped answering at its address), `icloud` (a few photos every 5 minutes) or `idle`: Immich sends only what it had ready when it began and then stops
+    without a word until it is opened again; nothing here can start it. `immichlive.py` answers the line the app keeps open while it is on the screen, which is how we know; over it the phone is told to ask for the list again.
+    A phone can be renamed while it sends (`rename` moves everything kept by its name). A named phone's photos get its name as a tag (`filing.tag_phones`)
     The app always sends three files at a time and nothing here can change that; each waits until its photo was read back (docs/import-with-immich.md has the measurements)
   * `finishing.py` what is done with a LocalSend file once it has arrived (write out, read back, place), beside the receiving:
     LocalSend has a fixed couple of files on their way and waits for each answer, so the answer comes on arrival, and the last

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import threading
@@ -310,6 +311,7 @@ def test_inventory_sha1_import(lib, tmp_path):
 
     c = lib.conn()
     size = c.execute("SELECT size FROM photos WHERE path='Pictures/Maine/IMG_1001.jpg'").fetchone()[0]
+    c.execute("UPDATE photos SET sha1=NULL")
     csv_path = tmp_path / "inventory.csv"
     csv_path.write_text(
         '\ufeff"Path","Root","Size","Sha1"\n'
@@ -331,7 +333,9 @@ def test_scan_picks_up_inventory(env, tmp_path):
         f.write(f'"Path","Size","Sha1"\n"F:\\Pictures\\Maine\\IMG_1001.jpg","{size}","{"c" * 40}"\n')
     job = scan(lib)
     assert "earlier file list" in job.message
-    assert lib.conn().execute("SELECT COUNT(*) FROM photos WHERE sha1 IS NOT NULL").fetchone()[0] == 1
+    with open(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg"), "rb") as f:  # what the scan read itself counts for more than an old list
+        real = hashlib.sha1(f.read()).hexdigest()
+    assert lib.conn().execute("SELECT sha1 FROM photos WHERE path='Pictures/Maine/IMG_1001.jpg'").fetchone()[0] == real
 
 
 def test_moved_files_keep_tags_and_stories(lib):
