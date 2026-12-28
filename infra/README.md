@@ -107,7 +107,7 @@ Cloud tagging is the one piece that costs per use. It is on the AWS bill, under 
 The deploy sets it up by itself (`handdowndrive_infra/ai_setup/`): it makes a Bedrock project named `hand-down-drive-cloud` that
 keeps nothing (`dataRetention` mode `none`), and says hello to the model. When that doesn't work, the site deploys anyway and
 AI tags stay closed. `https://handdowndrive.com/api/tag/check` says whether the AI answers, and why not. To run the setup
-again, raise `SETUP` in `site_stack.py`. The model is also tried once an hour (rule `AiTryAgain`), so when AWS offers it to this account later,
+again, raise `SETUP` in `site_stack.py`. When the model stays silent, the output `AiOthers` says which others answer this account and what its limits are. The model is also tried once an hour (rule `AiTryAgain`), so when AWS offers it to this account later,
 AI tags open by themselves.
 
 **When Bedrock says the model "is not available for this account"** (`AiSetupSays` in the deploy's outputs has its words), the site can ask

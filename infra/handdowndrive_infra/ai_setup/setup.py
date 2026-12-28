@@ -81,6 +81,45 @@ def access(call, model):
     return json.dumps({k: v for k, v in got.items() if k != "modelId"})
 
 
+# asked once when the first model doesn't answer: the same one from anywhere, the one before it, and one of Amazon's own
+OTHERS = {"us.anthropic.claude-haiku-4-5-20251001-v1:0": None, "global.anthropic.claude-haiku-5-5": None,
+          "us.amazon.nova-2-lite-v1:0": {"messages": [{"role": "user", "content": [{"text": "Say hello."}]}],
+                                         "inferenceConfig": {"maxTokens": 20}}}
+
+
+def quotas(want=("Haiku 5.5", "Haiku 4.5", "Nova 2 Lite")):
+    """{model: tokens a minute AWS lets this account use across regions}. 0 means: not for this account."""
+    import boto3
+    found = {}
+    for page in boto3.client("service-quotas").get_paginator("list_service_quotas").paginate(ServiceCode="bedrock"):
+        for q in page["Quotas"]:
+            name = q["QuotaName"]
+            model = next((m for m in want if m in name), None)
+            if model and "tokens per" in name.lower():
+                found[name.replace("model inference ", "")[:70]] = q["Value"]
+    return found
+
+
+def look_around(call, project, limits=quotas):
+    """What this account can use instead, in a few words for the deploy's log."""
+    said = []
+    for model, body in OTHERS.items():
+        try:
+            if body:
+                call("POST", "bedrock-runtime", f"/model/{urllib.parse.quote(model, safe='')}/invoke", body,
+                     {"X-Amzn-Bedrock-ProjectIdentifier": project})
+            else:
+                first_call(call, project, model)
+            said.append(model + ": answers")
+        except Exception as e:   # noqa: BLE001
+            said.append(f"{model}: {says(why(e))[:230]}")
+    try:
+        said.append("limits " + json.dumps(limits()))
+    except Exception as e:   # noqa: BLE001
+        said.append("limits: " + says(why(e))[:150])
+    return " | ".join(said)[:2000]
+
+
 def try_again(model, call):
     try:
         first_call(call, find_or_make(call), model)
@@ -91,7 +130,7 @@ def try_again(model, call):
     return says(word)
 
 
-def handler(event, context, call=aws, sleep=time.sleep):
+def handler(event, context, call=aws, sleep=time.sleep, limits=quotas):
     if event.get("TryAgain"):   # the hourly one
         return try_again(event["TryAgain"], call)
     before = event.get("PhysicalResourceId") or ""
@@ -104,7 +143,7 @@ def handler(event, context, call=aws, sleep=time.sleep):
         print("AI SETUP: no project:", why(e), flush=True)
         # not when Bedrock answered that it keeps something
         project = before if before.startswith("proj_") and not isinstance(e, KeepsSomething) else ""
-    word = "no project"
+    word, others = "no project", ""
     if project:
         for wait in (20, 40, 60, 0):   # AWS says up to 2 minutes, and that it can take 15
             try:
@@ -119,5 +158,6 @@ def handler(event, context, call=aws, sleep=time.sleep):
                 word += " | access: " + access(call, model)
             except Exception as e:   # noqa: BLE001
                 word += " | access: " + why(e)
-        print("AI SETUP:", word, flush=True)
-    return {"PhysicalResourceId": project or before or "no-ai-project", "Data": {"ProjectId": project, "Says": says(word)}}
+            others = look_around(call, project, limits)
+        print("AI SETUP:", word, others, flush=True)
+    return {"PhysicalResourceId": project or before or "no-ai-project", "Data": {"ProjectId": project, "Says": says(word), "Others": others or "not looked at"}}
