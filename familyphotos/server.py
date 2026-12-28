@@ -19,7 +19,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, longtasks, merge,
+from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
                metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress
 from .catalog import Library, now
@@ -56,6 +56,7 @@ class AppState:
         self.merge_look = None    # merge.Look
         self.merging = None       # merge.Merger
         self.comparing = None     # samefolders.Compare
+        self.phone_sums = None    # knownsums.Listing
         self.file_dates = None    # filedates.Check
         self.checking_copy = None  # secondcheck.Check
         self.sharpen_setup = sharpen.Setup()
@@ -320,6 +321,9 @@ def _open_library(d: dict, probe=None) -> dict:
         _resume_faces(STATE.lib)
         _resume_pets(STATE.lib)
         _resume_printed(STATE.lib)
+        if STATE.phone_sums:
+            STATE.phone_sums.ctl.halt()
+        _list_known(STATE.lib)
         ai_tags.halt()  # AI tags worked on the drive that was open
         _stop_comparing()
         _counts.clear()
@@ -675,6 +679,8 @@ def _start_task(lib: Library, key: str) -> None:
         file_dates_action("/api/file-dates/scan", {})
     elif key == "printed":
         start_printed()
+    elif key == "phonesums":
+        _list_known(lib, asked=True)
     elif key == "transcribe":
         start_transcribe()
     elif key == "aitags":
@@ -2215,6 +2221,7 @@ def _start_wifi(lib: Library, dest: str, ip: str = ""):
     rx.on_stop = stopped
     rx.waits_for = _phone_waits_for
     rx.on_quiet = lambda folders, n, rx=rx: _wifi_quiet(rx, folders, n)
+    rx.list_known = lambda asked: _list_known(lib, asked)
     STATE.wifi = rx.start()
     return rx
 
@@ -2645,6 +2652,7 @@ class AfterPhotos:
                 start_faces()
             _resume_printed(lib)  # both wait for the faces by themselves
             _resume_pets(lib)
+            _list_known(lib)
         except (ApiError, sqlite3.Error):
             pass
         except Exception as e:  # noqa: BLE001 - the pages still work these out when they are opened
@@ -2778,8 +2786,29 @@ def start_pets(redo_all: bool = False, **extra) -> dict:
     return {"started": True}
 
 
+def _list_known(lib: Library, asked: bool = False):
+    """Which photos here a phone needn't send (knownsums.py). `asked`: a phone just signed in; else it only goes on where that happened before.
+    Returns the job, also one that is at work already."""
+    try:
+        with STATE.lock:
+            job = STATE.phone_sums
+            if STATE.closing or STATE.lib is None or STATE.lib.lib_dir != lib.lib_dir:
+                return None
+            if job and job.lib.lib_dir == lib.lib_dir and job.running():
+                return job
+            if asked and not knownsums.wanted(lib):
+                lib.meta_set(knownsums.WANTED, "1")
+            if not knownsums.wanted(lib) or not licensing.unlocked_for(lib):
+                return None
+            STATE.phone_sums = knownsums.Listing(lib, busy=lambda: _after()() or bool(STATE.moving_files())).start()
+            return STATE.phone_sums
+    except (OSError, sqlite3.Error) as e:
+        diag.record("Finding photos a phone can skip", e)
+        return None
+
+
 def _halt_pets() -> None:
-    for job in (STATE.pets, STATE.printed):
+    for job in (STATE.pets, STATE.printed, STATE.phone_sums):
         if job:
             job.ctl.halt()
 
@@ -4802,7 +4831,7 @@ def _busy_writing() -> bool:
     # background helpers that fill in previews, look hashes and sharpness scores row by row ("starting" ones only read,
     # or wait for the one before them)
     return any(getattr(job, "state", None) == "working" for job in (
-        STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.shots, STATE.tones, STATE.bestshot, STATE.people_look, STATE.transcribe, ai_tags.RUNNER)) or bool(STATE.pets and STATE.pets.active and STATE.pets.ctl.status()["state"] == "working") or bool(
+        STATE.posters, STATE.doc_looks, STATE.looks, STATE.sharp, STATE.shots, STATE.tones, STATE.bestshot, STATE.people_look, STATE.transcribe, STATE.phone_sums, ai_tags.RUNNER)) or bool(STATE.pets and STATE.pets.active and STATE.pets.ctl.status()["state"] == "working") or bool(
         STATE.printed and STATE.printed.active and STATE.printed.ctl.status()["state"] == "working")
 
 
@@ -5119,7 +5148,7 @@ def restart_into(new_exe: str) -> None:
             STATE.wifi.stop("closed", wait=False)
         AUTO_IMPORT_STOP.set()
         _stop_comparing()
-    for t in [STATE.faces and STATE.faces._thread, STATE.pets and STATE.pets.thread, STATE.printed and STATE.printed.thread, STATE.scan and getattr(STATE.scan, "_thread", None),
+    for t in [STATE.faces and STATE.faces._thread, STATE.pets and STATE.pets.thread, STATE.printed and STATE.printed.thread, STATE.phone_sums and STATE.phone_sums.thread, STATE.scan and getattr(STATE.scan, "_thread", None),
               STATE.phone_scan and STATE.phone_scan._thread,
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,

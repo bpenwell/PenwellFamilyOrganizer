@@ -30,7 +30,7 @@ def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):
     said = page.locator(".ph-type").all_inner_texts()
     assert said == [f"http://{rx.ip}:{rx.immich.port}", "me@home", rx.immich.password]
     assert not page.is_visible(".ph-qr") and "Enable Backup" in page.inner_text(".ph-how") and "Free Up Space" in page.inner_text(".ph-do")
-    assert "Keep Immich open while it sends" in page.inner_text(".ph-how") and page.is_visible(".ph-later")
+    assert "open Immich again. Keep it open while it sends" in page.inner_text(".ph-how") and page.is_visible(".ph-later")
     _shot(page, "pc-immich")
     for w in (900, 700, 400):
         page.set_viewport_size({"width": w, "height": 800})
@@ -181,3 +181,45 @@ def test_the_page_says_when_no_phone_can_reach_this_computer(page, monkeypatch):
     monkeypatch.setattr(immich.Immich, "deaf", lambda self: False)
     page.wait_for_selector(".ph-deaf", state="detached")
     assert rx.on and not page.errors, page.errors
+
+
+def test_the_page_says_how_far_the_list_is_and_when_to_open_immich_again(page, monkeypatch):  # noqa: F811
+    from familyphotos import homename, immich
+
+    rx = _open(page)
+    phone = Phone(rx)
+    assert phone.sign_in()[0] == 201
+    known = {"state": "working", "percent": 42, "eta": 720, "untold": False}
+    status = immich.Immich.status
+    monkeypatch.setattr(immich.Immich, "status", lambda self: {**status(self), "known": known, "home_url": f"http://{self.name_host}:53319"})
+    page.wait_for_selector(".ph-known:has-text('Finding photos your phone can skip: 42%, about 12 min left')")
+    assert "Enable Backup" in page.get_attribute(".ph-known .info-tip", "data-tip")
+    _shot(page, "pc-immich-known")
+    known.update(state="done", percent=100, eta=None, untold=True)
+    page.wait_for_selector(".ph-known.now:has-text('Close Immich on your phone and open it again')")
+    _shot(page, "pc-immich-known-again")
+    known.update(untold=False)
+    page.wait_for_selector(".ph-known", state="detached")
+    page.click(".ph-add-phone")
+    page.wait_for_selector(f".modal .ph-home-url:has-text('{homename.name_for(rx.immich.lib_id)}')")
+    _shot(page, "pc-immich-home-name")
+    page.set_viewport_size({"width": 400, "height": 800})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not page.errors, page.errors
+
+
+def test_photos_on_the_drive_are_on_the_phones_list(page, env):  # noqa: F811
+    """The whole app: signing in is enough, and Long tasks has it too."""
+    from familyphotos import server as srv_mod
+
+    from .test_immich import _sum
+
+    rx = _open(page)
+    phone = Phone(rx)
+    assert phone.sign_in()[0] == 201
+    phone.sync()
+    assert _sum(os.path.join(env, "Pictures", "2005 Lake Trip", "DSC0001.jpg")) in phone.here
+    rx.listing.thread.join(20)
+    assert rx.listing.ctl.state == "done" and srv_mod.STATE.phone_sums is rx.listing
+    row = next(t for t in srv_mod.tasks_overview()["tasks"] if t["key"] == "phonesums")
+    assert (row["state"], row["left"]) == ("done", 0)

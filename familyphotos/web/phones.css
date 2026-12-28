@@ -283,8 +283,8 @@ button.ph-this-drive { justify-content: flex-start; box-shadow: none; background
 .ph-phone-state i { flex: none; box-sizing: border-box; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--muted); }
 .ph-phones li[data-state="here"] .ph-phone-state i, .ph-phones li[data-state="sending"] .ph-phone-state i { border-color: var(--accent); background: var(--accent); }
 .ph-phones li[data-state="sending"] .ph-phone-state i { animation: breathe .9s steps(8) infinite alternate; }
-.ph-phones li:is([data-state="paused"], [data-state="away"], [data-state="icloud"], [data-state="moved"]) .ph-phone-state { font-weight: 600; }
-.ph-phones li:is([data-state="paused"], [data-state="away"], [data-state="icloud"], [data-state="moved"]) .ph-phone-state i { border-color: var(--warn); background: var(--warn); }
+.ph-phones li:is([data-state="paused"], [data-state="away"], [data-state="icloud"], [data-state="idle"], [data-state="moved"]) .ph-phone-state { font-weight: 600; }
+.ph-phones li:is([data-state="paused"], [data-state="away"], [data-state="icloud"], [data-state="idle"], [data-state="moved"]) .ph-phone-state i { border-color: var(--warn); background: var(--warn); }
 @media (prefers-reduced-motion: reduce) { .ph-phones li[data-state="sending"] .ph-phone-state i { animation: none; } }
 .ph-phone-do { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
 .ph-phone-do button { padding: 0; font-size: inherit; }
@@ -293,3 +293,7 @@ button.ph-this-drive { justify-content: flex-start; box-shadow: none; background
 .ph-why { max-width: 560px; margin: 10px auto 0; font-size: 16px; }
 .ph-add .ph-wifi-status { margin-bottom: 0; }
 .modal .ph-whose-row { display: grid; margin: 10px 0 14px; font-weight: 600; }  /* a dialog makes its labels blocks */
+.ph-known { margin: 10px 0; }
+.ph-known.now { font-weight: 600; }
+.ph-home-url { margin: 4px 0 10px; }
+.ph-home-url b { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }

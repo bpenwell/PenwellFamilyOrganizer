@@ -892,9 +892,9 @@ function phNetName(w) { return (w.network && w.network.wifi !== false && w.netwo
 // The help for a phone that can't find this computer, the most likely reason first.
 const PH_ROOM = 'check that your phone has free space. Photos kept in iCloud are downloaded to the phone first.';
 // `more`: what else is good to know while it sends
-const phKeepOpen = (more) => infoTip(more ? `It shows how many are left. ${more}` : `Phones pause an app that isn't on the screen. Did it stop? Open Immich again. If that doesn't help, ${PH_ROOM}`, 'Why?');
+const phKeepOpen = (more) => infoTip(more ? `It shows how many are left. ${more}` : `Immich gets your photos ready first, and opening it again sends the ones that weren't ready yet. Phones pause an app that isn't on the screen. Did it stop? Go to the home screen and open Immich again. If that doesn't help, ${PH_ROOM}`, 'Why?');
 // nothing came for a while: often the phone is full (Immich fills it with originals from iCloud, and stops)
-const phStuck = () => infoTip(`Is Immich open already? Then ${PH_ROOM}`, 'Still stopped?');
+const phStuck = () => infoTip(`Is Immich open already? Go to the home screen and open it again. If that doesn't help, ${PH_ROOM}`, 'Still stopped?');
 function phWifiHelp(w, onCheck, onAddress) {
   const name = phNetName(w);
   const wired = w.network && w.network.wifi === false;
@@ -963,7 +963,7 @@ function phHow(ui, w, done) {
       infoTip('Immich is made by other people. It sends your photos straight to this computer, not online.')],
     ['In Immich, tap the cloud, choose albums and turn on ', b('Enable Backup'), '.',
       infoTip('Want everything on an iPhone? Choose the album Recents. Photos already on your drive are skipped.')],
-    ['Keep Immich open while it sends.', phKeepOpen()],
+    ['Go to the phone\'s home screen and open Immich again. Keep it open while it sends.', phKeepOpen()],
   ] : [
     [name ? 'Put your phone on this Wi-Fi' : 'Put your phone on the same Wi-Fi as this computer', name ? [': ', h('b', { class: 'ph-ssid' }, withIcon('wifi', name))] : '.',
       wired ? infoTip('This computer is on a network cable, so use the Wi-Fi from the same router.', 'Which Wi-Fi?') : null],

@@ -741,7 +741,7 @@ class Placer:
     def __init__(self, lib: Library, dest_rel: str, device_label: str, keep_folders: bool = False):
         self.lib = lib
         self.keep_folders = keep_folders
-        self.base_rel = f"{dest_rel}/{device_folder(device_label)}"
+        self.base_rel = f"{dest_rel}/{self._folder(dest_rel, device_folder(device_label))}"
         self.docs_rel = f"{DOC_DEST}/{device_folder(device_label)}"
         self.groups: dict[str, tuple[str, str]] = {}  # group -> (folder rel, final stem)
         self.hashes: dict[str, str] = {}              # fingerprints added by this import -> where they are
@@ -750,6 +750,14 @@ class Placer:
         self.jpgs: dict[str, list[int]] = {}          # the library's JPGs by name, without ending or " (2)" ...
         self.jpgs_to = 0                              # ... up to this photo id
         self.lock = threading.Lock()
+
+    def _folder(self, dest_rel: str, name: str) -> str:
+        """A folder that is there and differs only in capitals ("mom's phone") is this one: Windows and Macs don't tell the two apart, the catalog does."""
+        try:
+            there = os.listdir(self.lib.abs_path(dest_rel))
+        except OSError:
+            return name
+        return name if name in there else next((d for d in sorted(there) if d.casefold() == name.casefold()), name)
 
     def look_again(self) -> None:
         """Photos may have been deleted, hidden or renamed since the last ones came in."""
@@ -1517,6 +1525,8 @@ class WifiReceiver:
         self.last_upload = 0.0
         self.lock = threading.Lock()
         self.localsend = None  # what the LocalSend app sends to (localsend.py), once started
+        self.list_known = None  # starts `knownsums.Listing`, which photos here a phone can skip (set by the app)
+        self.listing = None
         self.immich = None     # what the Immich app sends to (immich.py), once the import page asked for it
         handler = type("PhoneHandler", (_PhoneHandler,), {"rx": self})
         for p in ([port] if port else [8766, 8767, 8768, 0]):
@@ -1557,6 +1567,8 @@ class WifiReceiver:
             if self.immich is None and self.on and not self.closing:
                 try:
                     self.immich = Immich(self).start()
+                    if self.list_known:
+                        self.listing = self.list_known(False)
                 except (OSError, sqlite3.Error) as e:
                     diag.record("Import with Immich", e)
                     raise CantImport("Hand-Down Drive couldn't get ready for Immich. Choose Hand-picked, or restart the app and try again.") from None
@@ -1567,6 +1579,16 @@ class WifiReceiver:
         if self.phone_seen is None:
             self.phone_seen = time.time()
         self.devices.add(device)
+
+    def renamed(self, old: str, new: str) -> None:
+        """A phone has another name, maybe in the middle of sending (Immich). What came before stays where it is, and is added like the rest."""
+        with self.lock:
+            for p in [*self.phones.values(), *self.active.values()]:
+                if p["device"] == old:
+                    p["device"] = new
+            if old in self.devices:
+                self.devices.discard(old)
+                self.devices.add(new)
 
     @property
     def on(self) -> bool:
@@ -1704,7 +1726,8 @@ class WifiReceiver:
 
     BUSY = ("choosing", "preparing", "checking", "held", "sending")
     GO_ON = "open Immich on your phone to continue"
-    WHY = {"away": "seems to be on mobile data, connect it to your Wi-Fi", "icloud": "waiting for photos kept in iCloud"}  # (`Immich.why`)
+    WHY = {"away": "seems to be on mobile data, connect it to your Wi-Fi", "icloud": "waiting for photos kept in iCloud",
+           "idle": "stopped, go to the phone's home screen and open Immich again"}  # (`Immich.why`)
     STUCK = ("picker_failed", "stopped")  # over for now, but not finished: someone has to do something
 
     def _background_over(self, t: float) -> bool:
@@ -1716,7 +1739,7 @@ class WifiReceiver:
         with self.lock:
             phones = [dict(p) for p in self.phones.values() if not self._replaced(p, time.time())]
             busy = self._busy_phones(t)
-        if busy:
+        if busy or (self.immich is not None and self.immich.live.any()):  # (Immich on its screen, perhaps still getting its photos ready)
             return False  # IDLE_STOP ends it if that phone never comes back
         # LocalSend says "finished" after every batch, and the next one may be being picked: only the phone page's Done is one
         if phones and all(p["phase"] == "finished" and not p["session"].startswith(("localsend-", "immich-")) for p in phones):
@@ -2545,15 +2568,17 @@ def login_page(rx: WifiReceiver, password: str) -> str:
         body = ("<h1>This sign-in was used</h1><p>If this phone is signed in to Immich, you're done here. If not, look at the computer: "
                 "it shows a new code.</p>")
     else:
+        by_name = st.get("home_url") or ""
         rows = "".join(f'<div class="card row"><div><span class="small muted">{k}</span><code id="v{i}">{html.escape(v)}</code></div>'
                        f'<button class="copy" data-for="v{i}">Copy</button></div>'
                        for i, (k, v) in enumerate((("Server Endpoint URL", one["url"]), ("Email", one["email"]), ("Password", one["password"]))))
         body = (f"<h1>Sign in {html.escape(one['who'])}</h1><p>Open <b>Immich</b> on this phone. Copy each line and paste it there.</p>{rows}"
-                "<p>Then tap the cloud at the top of Immich, choose your albums and turn on <b>Enable Backup</b>.</p>"
+                "<p>Then tap the cloud at the top of Immich, choose your albums and turn on <b>Enable Backup</b>. After that, go to your home screen and open Immich again.</p>"
                 '<p class="muted">Not on the phone yet? It\'s free:</p>'
                 '<a class="second" href="https://apps.apple.com/app/id1613945652" target="_blank" rel="noopener">Get Immich for iPhone or iPad</a>'
                 '<a class="second" href="https://play.google.com/store/apps/details?id=app.alextran.immich" target="_blank" rel="noopener">Get Immich for Android</a>'
-                '<p class="small muted">This sign-in is for one phone. Every phone gets its own on the computer.</p>')
+                '<p class="small muted">This sign-in is for one phone. Every phone gets its own on the computer.</p>'
+                + (HOME_NAME_SCRIPT.replace("__URL__", json.dumps(by_name)) if by_name else ""))
     return ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
             f'<meta name="robots" content="noindex"><title>Sign in to Immich</title>{style}{LOGIN_STYLE}</head><body>'
             f'<div class="brand">Hand-Down Drive</div>{body}{LOGIN_SCRIPT}</body></html>')
@@ -2565,6 +2590,10 @@ LOGIN_STYLE = """<style>
 .copy { min-width:92px; min-height:48px; border:0; border-radius:12px; background:var(--accent); color:var(--accent-ink); font-weight:600; }
 .copy.did { background:var(--ok); } .second { box-sizing:border-box; text-align:center; text-decoration:none; font-weight:600; }
 </style>"""
+# Can this phone find the computer by its name? Then it gets that address, which stays the same on every computer with this drive.
+HOME_NAME_SCRIPT = """<script>
+fetch(__URL__ + '/api/server/ping', { mode: 'no-cors', cache: 'no-store' }).then(function () { document.getElementById('v0').textContent = __URL__; }, function () {});
+</script>"""
 # (a page without https can't use the clipboard any other way)
 LOGIN_SCRIPT = """<script>
 document.querySelectorAll('.copy').forEach(function (b) { b.onclick = function () {

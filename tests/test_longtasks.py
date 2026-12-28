@@ -91,7 +91,10 @@ def test_every_task_is_on_the_list_with_its_name(opened, speech_works):  # noqa:
     _until(lambda: not [j for j in jobs.all_status() if j["state"] in ("working", "waiting")])
     got = call(url, "/api/tasks")
     names = {t["key"]: t["name"] for t in got["tasks"]}
-    assert set(longtasks.ORDER) - {"documents", "aitags"} <= set(names), names
+    assert set(longtasks.ORDER) - {"documents", "aitags", "phonesums"} <= set(names), names
+    assert "phonesums" not in names, "no phone ever signed in here"
+    _lib.meta_set("phone_sums", "0")  # one did, and somebody pressed Stop
+    assert row(url, "phonesums")["name"] == longtasks.ASKED_FOR["phonesums"]
     for key, attr, name, _unit in longtasks.BY_ITSELF:
         job = getattr(srv.STATE, attr)
         if job:
