@@ -104,6 +104,15 @@ One line, the same on every screen (`phTally` in `phones.js`, `tally` in `phones
 * On the computer while photos come in, the big line has the total ("1,344 photos from iPhone so far") and the line under the bar what became of
   them ("1,323 new · 21 already on your drive"), and nothing when all of them are new. A number is said once on a page.
 
+## The Progress page
+
+Headings and labels are short titles with capitals, one to four words, because each stands beside a big number: "Photos at Start", "Photos Now", "Faces You Named", "Photos by Year", "Done", "To Do".
+
+* The line on top always adds up: Photos at Start, then "+1,036 Added" and "−1,325 Removed", then Photos Now. Never "added since" or "cleared".
+* "Removed" is deleted for good and moved to the Archive together. Its ⓘ says how many of each.
+* The start has its date under it. When it was worked out afterwards, that line says "Estimate for", with an ⓘ.
+* A step is "Done" once somebody presses "Mark done", and "Reopen" brings it back. "Done · 5 new" when more came in later.
+
 ## Small things
 
 * Sentence case everywhere: "Copy drive", not "Copy Drive". No full stop on titles, buttons and statuses.

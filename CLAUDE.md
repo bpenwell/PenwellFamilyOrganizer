@@ -92,10 +92,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     lock (every POST not in `FREE_POSTS` answers 402, apart from naming the first `FREE_NAMES` people), admin override `auto` (unlocked while `KEYS_REQUIRED` is False) / `off` / `on` (from source only); `web/licence.js` Manage › Product key, and without one the Unlock everything page; work the app starts by itself asks `unlocked_for(lib)`; `count_computer` tells the website which computers use a key (2 each, any drives; no answer never locks)
   * `onecopy.py` one copy of the app at a time and one for each library: `claim`/`let_go` (a named mutex on Windows, a lock in the temp folder elsewhere, nothing on the
     drive), taken before the app starts and in `_open_library`; a second start brings the first forward (`first_copy`)
-  * `progress.py` Manage › Progress (`web/progress.js`, "See your progress" on the Next up card): first `story`, at the start + added - cleared = now (the family asked for the original number up front; it must always add up,
+  * `progress.py` Manage › Progress (`web/progress.js`, "See your progress" on the Next up card): first `story`, at the start + added - removed = now (the family asked for the original number up front; it must always add up,
     so all four come from the same rows), then who can be found now, what was done, counted from what the catalog keeps anyway, so work from before it existed counts, and a bar for each year.
     Done and left are never one fraction or a percentage (the family asked for this). `progress_marks` keeps the start and every import, never a total of the library (it would tell that a photo was hidden); a copy handed down begins its own.
-    "That's enough" (meta `progress_enough`) finishes a step: `stepTodo` in manage.js, not `stepLeft`, is what is still offered
+    "Mark done" (meta `progress_enough`) finishes a step: `stepTodo` in manage.js, not `stepLeft`, is what is still offered
     Each part of the page comes in by itself, never held up by the slowest one. The counts read `progress.INDEXES`, never a whole table: a hard disk needs half a minute for that
   * `ready.py` reads the catalog ahead once when a drive opens and keeps the numbers for Progress counted, lightly (the family asked for this): one thread that gives way, rests 50 times as long
     as the last count took, and looks only when something was saved. Nothing it counts is written down

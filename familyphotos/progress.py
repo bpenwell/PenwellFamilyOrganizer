@@ -10,11 +10,11 @@ after it, with what was waiting then (`copies`, `blurry`, `face_groups`, filled 
 `base` is what was done before the first row: only in a copy handed down (clone.py), which begins a record of its own.
 `about` marks a beginning that was worked out afterwards, on a drive from before this existed; `until` is when it was over.
 
-`story` is the line on top of the page: the photos at the start + added - cleared = the ones in the library now. All of it is counted from the
+`story` is the line on top of the page: the photos at the start + added - removed = the ones in the library now. All of it is counted from the
 same rows, so it always adds up. A photo that is missing is in none of it (one in a folder that was left out looks the same: never tell how many).
 What came later is told by `added_at`, not by the id: older versions gave the id of a deleted photo to the next one that came in.
 
-"That's enough" (`set_enough`): the family decides when a step is finished, and photos that come later don't undo it.
+"Mark done" (`set_enough`): the family decides when a step is finished, and photos that come later don't undo it.
 Read-only apart from its own table and meta key."""
 from __future__ import annotations
 
@@ -252,7 +252,7 @@ def forget(out) -> None:
     out.execute("DELETE FROM meta WHERE key=?", (ENOUGH,))
 
 
-# --------------------------------------------------------------------------- "That's enough"
+# --------------------------------------------------------------------------- "Mark done"
 def enough(lib: Library) -> dict:
     try:
         d = json.loads(lib.meta_get(ENOUGH) or "{}")
@@ -296,7 +296,7 @@ def _people(c) -> list[dict]:
 
 
 def story(lib: Library) -> dict:
-    """At the start + added - cleared = in the library now. Counted anew each time (see the top)."""
+    """At the start + added - removed = in the library now. Counted anew each time (see the top)."""
     c = lib.conn()
     now_, videos = c.execute(f"SELECT COUNT(*), SUM(kind='video') FROM {_photos(c)} WHERE {LIVE} AND kind!='document'").fetchone()
     out = {"now": now_, "videos": videos or 0}
