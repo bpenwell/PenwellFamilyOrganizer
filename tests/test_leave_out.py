@@ -15,6 +15,16 @@ from .test_merge_faces import two  # noqa: F401
 SECRET = ("zanzibar", "biscuitine")  # said in a video; a dog
 
 
+def _with_video(lib):  # noqa: F811
+    """The made-up drive has a video only where ffmpeg is (sample_drive.py). Nothing here plays it, so any file will do."""
+    p = os.path.join(lib.drive_root, "Videos", "1996 Birthday.mp4")
+    if not os.path.exists(p):
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.write(b"\0\0\0\x18ftypisom\0\0\2\0isomiso2" + bytes(range(256)) * 200)
+        scan(lib)
+
+
 def _video(lib):  # noqa: F811
     return lib.conn().execute("SELECT id FROM photos WHERE kind='video' AND status='ok' ORDER BY id").fetchone()[0]
 
@@ -28,6 +38,7 @@ def _say(lib, vid):  # noqa: F811
 
 
 def _tell(lib):  # noqa: F811
+    _with_video(lib)
     c = lib.conn()
     pets.ensure_schema(c)
     _say(lib, _video(lib))

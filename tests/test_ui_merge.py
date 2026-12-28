@@ -165,10 +165,11 @@ def test_folders_at_any_depth_come_in_and_their_names_follow(page, env, tmp_path
 def test_pets_and_what_was_said_can_be_left_out(page, env, tmp_path, monkeypatch):  # noqa: F811
     from familyphotos import server as srv_mod
 
-    from .test_leave_out import _tell
+    from .test_leave_out import _tell, _with_video
 
     shots = os.environ.get("MERGE_SHOT_DIR", str(tmp_path))
     root = str(tmp_path / "mias")
+    _with_video(srv_mod.STATE.lib)
     for x in ("Pictures", "Videos"):
         shutil.copytree(os.path.join(env, x), os.path.join(root, x))
     monkeypatch.setenv("FAMILYPHOTOS_ROOTS", os.pathsep.join([env, root]))
