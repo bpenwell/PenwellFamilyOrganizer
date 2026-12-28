@@ -56,15 +56,16 @@ def _has(c, name: str, kind: str = "table") -> bool:
 # The page counts all photos, everything ever cleared out and every named face. Without these, each count reads whole tables full of
 # fingerprints and paths, which takes a hard disk half a minute. The first begins with `added_at` on purpose: one that began with
 # `status` would be taken for "status='ok'" too, and then the photos are looked up one by one. Made by `Ready`, in the background; every
-# question here is answered the same without them. The WHERE lines have to be written like DELETED and KEPT below, or SQLite doesn't use them.
+# question here is answered the same without them. The WHERE lines have to be written like DELETED and KEPT below, or SQLite doesn't use them,
+# and what they ask about is in the index too: older versions of SQLite (3.45) look up each row otherwise.
 DELETED = "reason>='delete' AND reason<'deletf'"
 KEPT = "instr(reason,'(kept ')>0"
 NAMED = "status='ok' AND person IS NOT NULL"
 INDEXES = {
     "photos": ["ix_photos_counts ON photos(added_at, status, kind, taken_at, date_source, archived_at, size, lat)"],
-    "file_changes": [f"ix_changes_deleted ON file_changes(photo_id, at, from_path) WHERE {DELETED}", f"ix_changes_kept ON file_changes(photo_id) WHERE {KEPT}"],
+    "file_changes": [f"ix_changes_deleted ON file_changes(photo_id, at, from_path, reason) WHERE {DELETED}", f"ix_changes_kept ON file_changes(photo_id, reason) WHERE {KEPT}"],
     "origins": ["ix_origins_size ON origins(photo_id, size)"],
-    "faces": [f"ix_faces_named ON faces(person_source, photo_id) WHERE {NAMED}"],
+    "faces": [f"ix_faces_named ON faces(person_source, photo_id, status, person) WHERE {NAMED}"],
 }
 
 
