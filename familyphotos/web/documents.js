@@ -7,7 +7,6 @@ const DOC = { q: '', type: null, year: null, folder: null, order: 'desc', items:
 const DOC_KINDS = { pdf: 'PDF', word: 'Word', sheet: 'Spreadsheets', slides: 'Slides', text: 'Text' };
 const DOC_PAPER = { pdf: 'PDF', word: 'Word', sheet: 'Sheet', slides: 'Slides', text: 'Text' };
 const DOC_SORTS = [['desc', 'Newest first'], ['asc', 'Oldest first'], ['name', 'Name, A to Z']];
-const DOC_HINT = 'Search documents by name or folder: recipe · letter from Grandma Jo · 1994';
 const DOC_FOLDERS = 12;
 
 function documentRoute(p) {

@@ -133,7 +133,7 @@ jobs:
       matrix:
         part: ["1/2", "2/2"]
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30   # usually about 9; now and then GitHub's computer is half as fast
     steps:
       - uses: actions/checkout@v4
         with:

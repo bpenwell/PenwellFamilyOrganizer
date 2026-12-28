@@ -1425,8 +1425,39 @@ async function refreshLib() {
   markDocumentsTab();
 }
 
-const VIDEO_HINT = 'Search videos and what was said: happy birthday · Alex 1996 · tape 12';
-const SEARCH_HINT = 'Search: Alex baseball · Theo\'s birthday · bonfire in Maine · Sam when she was 10 · 1990s Christmas';
+// What an empty search box says: what it searches, then one thing to try at a time, each rolling up to make room for the
+// next. Never all of them in a row, and no buttons under the box (the family asked for this).
+const SEARCH_HINTS = {
+  photos: ['Search your family photos', 'Alex baseball', 'Theo\'s birthday', 'bonfire in Maine', 'Sam when she was 10', '1990s Christmas'],
+  videos: ['Search videos and what was said', 'happy birthday', 'Alex 1996', 'tape 12'],
+  documents: ['Search documents by name or folder', 'recipe', 'letter from Grandma Jo', '1994'],
+};
+const HINT_MS = 4000, ROLL = { duration: 400, easing: 'ease-in-out' };
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Goes right after its box, whose placeholder is a space: the words are on top of it, for the eye only (the box has a label).
+function searchHint(hints) {
+  const el = h('span', { class: 'try-hint', 'aria-hidden': 'true' });
+  let list = null, at = 0;
+  const line = () => h('span', {}, at ? `Try: ${list[at]}` : list[0]);
+  el.say = (next) => { if (next !== list) { list = next; at = 0; put(el, line()); } };
+  el.more = (ideas) => { list = [list[0], ...ideas]; };
+  el.idea = () => (at ? list[at] : '');
+  el.roll = () => {
+    if (list.length < 2) return;
+    const old = el.lastChild;
+    at = (at + 1) % list.length;
+    const now = line();
+    put(el, old, now);
+    if (calm()) { old.remove(); return; }
+    now.animate([{ transform: 'translateY(100%)', opacity: 0 }, { transform: 'none', opacity: 1 }], ROLL);
+    old.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(-100%)', opacity: 0 }], ROLL).onfinish = () => old.remove();
+  };
+  el.say(hints);
+  return el;
+}
+const hintTimer = setInterval(() => {
+  if (!document.hidden) document.querySelectorAll('input:placeholder-shown ~ .try-hint').forEach((el) => el.roll());
+}, HINT_MS);
 const searchTip = () => infoTip('Type names, places, years or things, in any order. To find words exactly as you type them, put them in "double quotes", like "lake house" 1994. To narrow a search down, use Filters.', 'How search works.');
 // One rule for searches and filters, the same on Photos and Videos: new words start a fresh search, so filters
 // picked before them come off; filters picked afterwards narrow it. `takenOff` remembers what came off for "Put it back".
@@ -1492,26 +1523,26 @@ function driveMenu(btn) {
 }
 async function switchDrive() { await api('/api/close', {}); showPicker(); }
 function showLibrary() {
-  const search = h('input', { type: 'search', placeholder: SEARCH_HINT, value: S.q, 'aria-label': 'Search photos' });
+  const search = h('input', { type: 'search', placeholder: ' ', value: S.q, 'aria-label': 'Search photos' });
   search.addEventListener('input', debounce(() => runSearch(search.value), 350));
   const reviewCount = S.lib.stats.review;
   const goHome = () => { S.q = ''; S.mode = 'search'; resetFilterOnly(); S.view = 'photos'; search.value = ''; renderView(); };
   put(app(),
     h('header', { class: 'top' },
-      h('button', { class: 'logo-btn', title: 'Search home', 'aria-label': 'Search home', onclick: goHome },
+      h('div', { class: 'top-left' }, h('button', { class: 'logo-btn', title: 'Search home', 'aria-label': 'Search home', onclick: goHome },
         h('img', { class: 'logo', src: '/favicon.svg', alt: '', width: 24, height: 24 })),
       h('div', { class: 'lib-id' },
         h('button', { class: 'title', title: 'Search home', onclick: goHome }, S.lib.name || 'Family Photos'),
-        driveChip()),
-      h('div', { class: 'search' }, search, searchTip()),
+        driveChip())),
+      h('div', { class: 'search' }, search, searchHint(SEARCH_HINTS.photos), searchTip()),
       h('nav', { class: 'tabs', id: 'tabs' }, shownTabs().map(([k, label]) =>
         h('button', { class: (tabOf(S.view) === k ? 'on' : '') + (k === 'manage' && updateReady() ? ' shine' : ''), 'data-tab': k, onclick: () => openTab(k) },
           label, k === 'manage' ? h('span', { id: 'review-count', class: 'tab-badge', title: 'AI suggestions to check', hidden: !reviewCount }, reviewCount ? reviewCount.toLocaleString() : '') : null))),
       h('span', { class: 'spacer' }),
-      typeof window.freeBadge === 'function' ? window.freeBadge() : null,
+      h('div', { class: 'top-right' }, typeof window.freeBadge === 'function' ? window.freeBadge() : null,
       typeof window.luckyButton === 'function' ? window.luckyButton() : null,
       h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, icon('import'), 'Import'),
-      themeSwitch()),
+      themeSwitch())),
     h('div', { id: 'view' }));
   applyTheme();
   renderWorkbar();
@@ -1544,6 +1575,14 @@ function renderView() {
   shownPage = page;
   return drawn;
 }
+// the tabs are in the middle on the search page, and slide over to make room for the search box on every other one
+function placeTabs(top, home) {
+  const tabs = $('#tabs');
+  const from = top.dataset.placed && top.classList.contains('home') !== home && !calm() ? tabs.getBoundingClientRect().left : null;
+  top.classList.toggle('home', home);
+  top.dataset.placed = '1';
+  if (from !== null) tabs.animate([{ transform: `translateX(${from - tabs.getBoundingClientRect().left}px)` }, { transform: 'none' }], { duration: 350, easing: 'ease' });
+}
 function drawView() {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tabOf(S.view)));
   markDocumentsTab();
@@ -1554,9 +1593,10 @@ function drawView() {
   const box = $('header.top input[type=search]');
   const boxQ = S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.view === 'documents' ? DOC.q : S.q;
   if (box && ['photos', 'videos', 'documents'].includes(S.view) && box.value.trim() !== boxQ) box.value = boxQ;
-  if (box) box.placeholder = S.view === 'videos' ? VIDEO_HINT : S.view === 'documents' ? DOC_HINT : SEARCH_HINT;
+  const hint = $('header.top .try-hint');
+  if (hint) hint.say(SEARCH_HINTS[S.view] || SEARCH_HINTS.photos);
   const top = $('header.top');
-  if (top) top.classList.toggle('home', S.view === 'photos' && onSearchHome());
+  if (top) placeTabs(top, S.view === 'photos' && onSearchHome());
   shownKey = null;
   if (S.view !== 'photos') { syncRoute(); shownKey = routeKey(location.hash); }
   const views = { photos: viewPhotos, events: viewEvents, people: viewPeople, review: viewReview, manage: viewManage, archive: viewArchive };
@@ -1634,13 +1674,12 @@ async function searchHome(v) {
         h('button', { class: 'link', onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'Choose another drive'))));
   }
   const s = S.lib.stats || {};
-  const box = h('input', { type: 'search', class: 'hero-input', placeholder: 'Search your family photos', 'aria-label': 'Search photos', autocomplete: 'off' });
+  const box = h('input', { type: 'search', class: 'hero-input', placeholder: ' ', 'aria-label': 'Search photos', autocomplete: 'off' });
   box.addEventListener('input', debounce(() => { if (box.value.trim()) runSearch(box.value); }, 350));
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && box.value.trim()) runSearch(box.value); });
   const go = (q) => { rememberSearch(q); runSearch(q); };
-  const tries = h('div', { class: 'hero-tries' });
+  const hint = searchHint(SEARCH_HINTS.photos.slice(0, 1));
   const strip = h('div', { class: 'hero-strip' });
-  const recent = PREF.get('recent', []);
   put(v, h('main', { class: 'hero' },
     h('h1', { class: 'hero-title' }, S.lib.name || 'Family Photos'),
     h('div', { class: 'hero-sub muted' }, (s.photos || 0) + (s.videos || 0)
@@ -1648,24 +1687,21 @@ async function searchHome(v) {
       : ['Every photo here is archived or can\'t be found right now. Look in Manage, or ',
         h('button', { class: 'link', onclick: async () => { await api('/api/close', {}); showPicker(); } }, 'choose another drive'), '.']),
     typeof window.homeNotes === 'function' ? window.homeNotes() : null,
-    h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, icon('search')), box, searchTip()),
+    h('div', { class: 'hero-box' }, h('span', { class: 'hero-icon', 'aria-hidden': 'true' }, icon('search')), box, hint, searchTip()),
     h('div', { class: 'hero-actions' },
-      h('button', { class: 'primary', onclick: () => box.value.trim() && go(box.value) }, 'Search'),
+      h('button', { class: 'primary', onclick: () => { const q = box.value.trim() || hint.idea(); if (q) go(q); } }, 'Search'),
       h('button', { onclick: () => { S.mode = 'gallery'; renderView(); } }, 'See every photo'),
       typeof window.openLucky === 'function' ? h('button', { class: 'hero-lucky', title: 'Opens a random photo from anywhere in your library (L)', onclick: () => window.openLucky() }, withIcon('dice', 'Surprise me')) : null),
-    recent.length ? h('div', { class: 'hero-row' }, h('span', { class: 'muted small' }, 'Recent'),
-      recent.map((q) => h('button', { class: 'pill', onclick: () => go(q) }, q)),
-      h('button', { class: 'link small', onclick: () => { PREF.set('recent', []); renderView(); } }, 'Clear')) : null,
-    tries, strip));
-  if (typeof attachSuggest === 'function') attachSuggest(box, go);
+    strip));
+  if (typeof attachSuggest === 'function') attachSuggest(box, go, hint.idea);
   box.focus();
-  // ideas to try, from the library itself
+  // things to try, from the library itself: somebody, a place, an event, a decade, and around again. Search or Enter
+  // in the empty box looks for the one that is showing.
   api('/api/facets?order=desc').then((f) => {
-    if (S.view !== 'photos' || !onSearchHome()) return;
     const pick = (g, n) => (f.tags[g] || []).slice(0, n).map((t) => t.name.split('/').pop());
-    const ideas = [...pick('People', 5), ...pick('Places', 3), ...pick('Events', 5)];
     const decades = [...new Set(f.years.map((y) => `${String(y.y).slice(0, 3)}0s`))].filter((d) => /^\d{4}s$/.test(d)).slice(0, 4);
-    if (ideas.length || decades.length) put(tries, h('span', { class: 'muted small' }, 'Try'), [...ideas, ...decades].map((q) => h('button', { class: 'pill', onclick: () => go(q) }, q)));
+    const kinds = [pick('People', 5), pick('Places', 3), pick('Events', 5), decades];
+    hint.more([...new Set([0, 1, 2, 3, 4].flatMap((i) => kinds.map((k) => k[i])).filter(Boolean))]);
   }).catch(() => {});
   if (typeof heroExtras === 'function') heroExtras(strip);
 }

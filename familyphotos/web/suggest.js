@@ -16,6 +16,7 @@
       .slice(0, t ? 2 : 8)
       .map((q) => ({ label: q, kind: 'Recent', query: q, typed: typed.trim() }));
   }
+  const CLEAR = { label: 'Clear recent searches', kind: '', query: 'Clear recent searches', clear: true };
 
   // the label with the typed part in bold
   function marked(label, typed) {
@@ -25,7 +26,7 @@
     return [label.slice(0, i), h('strong', { class: 'sg-hit' }, label.slice(i, i + t.length)), label.slice(i + t.length)];
   }
 
-  function attachSuggest(input, go) {
+  function attachSuggest(input, go, idea) {  // idea: what Enter in the empty box looks for
     if (!input || input.dataset.suggest) return;
     input.dataset.suggest = '1';
     input.setAttribute('autocomplete', 'off');
@@ -57,12 +58,12 @@
       items = list; active = -1;
       if (!list.length || document.activeElement !== input) { close(); return; }
       put(box, list.map((it, i) => h('div', {
-        class: `sg-item${it.kind === 'Recent' ? ' recent' : ''}`, id: `${id}-${i}`, role: 'option',
+        class: `sg-item${it.kind === 'Recent' ? ' recent' : it.clear ? ' clear' : ''}`, id: `${id}-${i}`, role: 'option',
         onmousedown: (e) => e.preventDefault(), // keep the focus in the box
         onmousemove: () => { if (active !== i) setActive(i); },
         onclick: () => choose(i),
       },
-      h('span', { class: 'sg-icon', 'aria-hidden': 'true' }, icon(it.kind === 'Recent' ? 'recent' : 'search')),
+      h('span', { class: 'sg-icon', 'aria-hidden': 'true' }, icon(it.kind === 'Recent' ? 'recent' : it.clear ? 'close' : 'search')),
       h('span', { class: 'sg-label' }, it.kind === 'Recent' ? marked(it.label, typed) : [it.query.slice(0, it.query.length - it.label.length), marked(it.label, it.typed)],
         it.detail ? h('span', { class: 'sg-detail' }, it.detail) : null),
       h('span', { class: 'sg-meta' }, it.kind === 'Recent' ? 'Recent' : it.kind,
@@ -74,7 +75,7 @@
       clearTimeout(timer);
       const q = input.value;
       const mine = ++seq;
-      if (!q.trim()) { show(recentItems(''), ''); return; }
+      if (!q.trim()) { const r = recentItems(''); show(r.length ? [...r, CLEAR] : r, ''); return; }
       const recent = recentItems(q);
       timer = setTimeout(async () => {
         let got = [];
@@ -90,6 +91,7 @@
     function choose(i) {
       const it = items[i];
       if (!it) return;
+      if (it.clear) { PREF.set('recent', []); close(); return; }
       input.value = it.query;
       close();
       quietUntil = Date.now() + 800;
@@ -113,14 +115,15 @@
         if (e.isComposing) return;
         e.preventDefault(); e.stopImmediatePropagation();
         if (open && active >= 0) { choose(active); return; }
-        const q = input.value.trim();
+        const q = input.value.trim() || (idea ? idea() : '');
         close();
         quietUntil = Date.now() + 800;
         if (q) go(q);
       } else if (e.key === 'Tab' && open && !e.shiftKey) {
         // fill in the suggestion and keep typing
-        e.preventDefault();
         const it = items[Math.max(active, 0)];
+        if (it.clear) return;
+        e.preventDefault();
         input.value = it.query + ' ';
         input.dispatchEvent(new Event('input', { bubbles: true }));
       } else if (e.key === 'Escape' && open) {

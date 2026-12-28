@@ -25,6 +25,24 @@ def pytest_collection_modifyitems(config, items):
     items[:] = items[n - 1::of]
 
 
+class NameFailures:
+    """Says which test failed, and why, as soon as it does: a run that is cut off later never gets to its summary."""
+
+    def __init__(self, config):
+        self.config = config
+
+    def pytest_runtest_logreport(self, report):
+        if report.failed:
+            crash = getattr(report.longrepr, "reprcrash", None)
+            why = (crash.message if crash else str(report.longrepr)).strip().splitlines()[:1]
+            self.config.pluginmanager.get_plugin("terminalreporter").write_line(f"\nFAILED ({report.when}) {report.nodeid}: {''.join(why)[:300]}")
+
+
+def pytest_configure(config):
+    if not hasattr(config, "workerinput"):  # with -n the tests run in workers, and this is told about each
+        config.pluginmanager.register(NameFailures(config))
+
+
 # not waited for: the one behind the Activity panel's charts and the one that looks for locks never end and change nothing
 QUIET = {"usage", "catalog-watch"}
 
