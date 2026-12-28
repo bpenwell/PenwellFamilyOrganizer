@@ -208,7 +208,8 @@ class Updater(clone.Cloner):
             ownfolders.join(lib, copy, {rel.rpartition("/")[0] for rel in plan.known & good}, self._going())
             job.check()
             job.progress(job.done, detail="Bringing names, tags and stories up to date…")
-            self.result["names"] = carry(lib, copy, when, fresh, job.check, self._going(), self.keep, self.first)
+            self.result["names"] = carry(lib, copy, when, fresh, job.check, self._going(), self.keep, self.first,
+                                         self._info().get("cloned_at"))
         finally:
             from .thumbcache import drive_store
 
@@ -278,15 +279,16 @@ class Updater(clone.Cloner):
 
 # ------------------------------------------------------------------ names, tags, dates and stories
 def carry(src: Library, dst: Library, when: str, fresh: set[int], check=lambda: None, going: set[str] | None = None,
-          keep: list[str] | tuple = (), first: list[str] | tuple = ()) -> int:
+          keep: list[str] | tuple = (), first: list[str] | tuple = (), made: str | None = None) -> int:
     """Bring what the family did here since `when` over to the copy; `fresh` are the photos just added to it (they
-    get everything). `keep` stays here, `first` goes for the first time (clone.KEEPABLE). Returns how many names, tags, dates and stories changed there. All of it or nothing."""
+    get everything). `keep` stays here, `first` goes for the first time (clone.KEEPABLE). `made`: the day of the copy,
+    when that was before `when`. Returns how many names, tags, dates and stories changed there. All of it or nothing."""
     s, d = src.conn(), dst.conn()
     for c in (s, d):
         datefix.ensure_schema(c)
         lineage.ensure_schema(c)
     try:
-        it = _Carry(src, dst, when, fresh, check, going, keep, first)
+        it = _Carry(src, dst, when, fresh, check, going, keep, first, made)
         n = it.run()
         d.commit()
     except BaseException:
@@ -300,13 +302,17 @@ def carry(src: Library, dst: Library, when: str, fresh: set[int], check=lambda: 
 
 
 class _Carry:
-    def __init__(self, src, dst, when, fresh, check, going=None, keep=(), first=()):
-        self.keep, self.first = keep, first
+    def __init__(self, src, dst, when, fresh, check, going=None, keep=(), first=(), made=None):
+        self.keep, self.first, self.made = keep, first, made or when
         self.going = going  # labels: nothing is said there about photos that have another one here
         self.src, self.dst, self.when, self.fresh, self.check = src, dst, when, fresh, check
         self.s, self.d = src.conn(), dst.conn()
         self.changed = 0
         self.spoken: list[int] = []  # videos on the copy that got their speech to text now
+        # what an update wrote on the copy and when that was set here: anything else set since the copy was made is theirs
+        self.d.execute("CREATE TABLE IF NOT EXISTS update_wrote (kind TEXT NOT NULL, photo_id INTEGER NOT NULL, item INTEGER NOT NULL, at TEXT,"
+                       " PRIMARY KEY (kind, photo_id, item))")
+        self.wrote = {(r["kind"], r["photo_id"], r["item"]): r["at"] for r in self.d.execute("SELECT * FROM update_wrote")}
         self.pairs = self._pair()  # photo id on the copy -> photo id here
 
     def _pair(self) -> dict[int, int]:
@@ -334,6 +340,14 @@ class _Carry:
 
     def theirs(self, at: str | None) -> bool:
         return _after(at, self.when)
+
+    def set_there(self, kind: str, pid: int, item: int, at: str | None) -> bool:
+        """Did they set this themselves on the copy, also before an earlier update? Then it stays, however often the copy is updated."""
+        return _after(at, self.made) and self.wrote.get((kind, pid, item)) != at
+
+    def note(self, kind: str, pid: int, item: int, at: str | None) -> None:
+        self.wrote[kind, pid, item] = at
+        self.d.execute("INSERT OR REPLACE INTO update_wrote(kind, photo_id, item, at) VALUES (?,?,?,?)", (kind, pid, item, at))
 
     def run(self) -> int:
         events = self._events()  # looked at before the tags change: whose name is on each event?
@@ -369,7 +383,7 @@ class _Carry:
                     # not on the copy: new here, or they took it off there
                     if r["status"] == "rejected" or not (pid in self.fresh or self.theirs(r["updated_at"]) or k[0] == "Pets" and "pets" in self.first):
                         continue
-                elif self.theirs(old["updated_at"]) and old["source"] == "user":
+                elif old["source"] == "user" and self.set_there("tag", pid, old["tag_id"], old["updated_at"]):
                     continue
                 elif (old["status"], old["source"]) == (r["status"], r["source"]):
                     continue
@@ -378,12 +392,13 @@ class _Carry:
                 elif old["source"] == "user" and r["source"] != "user":
                     continue
                 self.dst.set_tag(pid, r["grp"], r["name"], r["source"], r["confidence"], r["status"], r["note"])
-                self.d.execute("UPDATE photo_tags SET updated_at=? WHERE photo_id=? AND tag_id=?",
-                               (r["updated_at"], pid, self.dst.tag_id(r["grp"], r["name"])))
+                tid = self.dst.tag_id(r["grp"], r["name"])
+                self.d.execute("UPDATE photo_tags SET updated_at=? WHERE photo_id=? AND tag_id=?", (r["updated_at"], pid, tid))
+                self.note("tag", pid, tid, r["updated_at"])
                 self.changed += 1
             for k, old in there.items():  # renamed or put together with another here: the old name goes
                 if k not in here and pid not in self.fresh and old["source"] != "file" and old["status"] != "rejected" \
-                        and old["updated_at"] and not self.theirs(old["updated_at"]):
+                        and old["updated_at"] and not (self.set_there("tag", pid, old["tag_id"], old["updated_at"]) if old["source"] == "user" else self.theirs(old["updated_at"])):
                     self.d.execute("DELETE FROM photo_tags WHERE photo_id=? AND tag_id=?", (pid, old["tag_id"]))
                     self.changed += 1
         known = {(r["grp"], r["name"].lower()) for r in self.s.execute("SELECT grp, name FROM tags")}
@@ -407,7 +422,7 @@ class _Carry:
                                 " FROM faces").fetchall():
             r = here.get(f["id"])
             if not r or self.pairs.get(f["photo_id"]) != r["photo_id"] or (f["x"], f["y"]) != (r["x"], r["y"]) \
-                    or self.theirs(f["updated_at"]):
+                    or self.theirs(f["updated_at"]) or f["person_source"] == "user" and _after(f["updated_at"], self.made):  # (one from here keeps its old time)
                 continue
             if r["person"] and r["person"].lower() not in self.names_there:
                 continue  # somebody who is only in what stays here
@@ -453,12 +468,13 @@ class _Carry:
                         continue
                 elif not fix or not self.theirs(fix["fixed_at"]):
                     continue
-                elif p["date_source"] == "user" and (pid not in fixed_there or self.theirs(fixed_there[pid])):
+                elif p["date_source"] == "user" and (pid not in fixed_there or self.set_there("date", pid, 0, fixed_there[pid])):
                     continue
             self.d.execute("UPDATE photos SET taken_at=?, date_source=? WHERE id=?", (r["taken_at"], r["date_source"], pid))
             if fix and r["date_source"] == "user":  # so it can be undone, or written into the file, there too
                 self.d.execute("INSERT OR REPLACE INTO date_fixes(photo_id, taken_at, fixed_at, prev_taken_at, prev_source)"
                                " VALUES (?,?,?,?,?)", (pid, fix["taken_at"], fix["fixed_at"], p["taken_at"], p["date_source"]))
+                self.note("date", pid, 0, fix["fixed_at"])
             self.changed += 1
 
     def _photos(self) -> None:
@@ -529,10 +545,10 @@ class _Carry:
     def _named_there(self, eid: int, ev) -> bool:
         """Did they confirm or change this event on the copy? Doing that tags every photo in it."""
         rows = self.d.execute(
-            "SELECT pt.updated_at FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
+            "SELECT pt.photo_id, pt.tag_id, pt.updated_at FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
             " WHERE p.event_id=? AND pt.source='user' AND ((t.grp='Events' AND t.name=? COLLATE NOCASE)"
             " OR (t.grp='Places' AND t.name=? COLLATE NOCASE))", (eid, ev["name"], ev["place"])).fetchall()
-        return not rows or any(self.theirs(r[0]) for r in rows)
+        return not rows or any(self.set_there("tag", *r) for r in rows)
 
     def _stories(self) -> None:
         path_there: dict[str, tuple[int, str]] = {}
@@ -568,14 +584,16 @@ class _Carry:
             if old is None:
                 if not self.theirs(r["created_at"]) and not new:
                     continue  # it was on the copy, and they took it off
-                self.d.execute("INSERT INTO stories(target, target_key, title, body, author, created_at, updated_at)"
-                               " VALUES (?,?,?,?,?,?,?)", (r["target"], key, r["title"], r["body"], r["author"],
-                                                           r["created_at"], r["updated_at"]))
-            elif (old["body"], old["title"]) == (r["body"], r["title"]) or self.theirs(old["updated_at"]):
+                sid = self.d.execute("INSERT INTO stories(target, target_key, title, body, author, created_at, updated_at)"
+                                     " VALUES (?,?,?,?,?,?,?)", (r["target"], key, r["title"], r["body"], r["author"],
+                                                                 r["created_at"], r["updated_at"])).lastrowid
+                self.note("story", 0, sid, r["updated_at"])
+            elif (old["body"], old["title"]) == (r["body"], r["title"]) or self.set_there("story", 0, old["id"], old["updated_at"]):
                 continue
             else:
                 self.d.execute("UPDATE stories SET title=?, body=?, author=?, updated_at=? WHERE id=?",
                                (r["title"], r["body"], r["author"], r["updated_at"], old["id"]))
+                self.note("story", 0, old["id"], r["updated_at"])
             self.changed += 1
 
 
