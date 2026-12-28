@@ -108,7 +108,7 @@
       h('ul', {}, [...open, ...over].map((st) => {
         const ok = stepEnough(st, m);
         return h('li', { class: ok ? 'done' : '', 'data-step': st.key },
-          h('button', { class: 'link prog-step', onclick: () => goStep(st) }, ok ? '✓ ' : '', st.title),
+          h('button', { class: 'link prog-step', onclick: () => goStep(st) }, ok ? withIcon('check', st.title) : st.title),
           h('span', { class: 'prog-soft' }, line(st, m)),
           ok || stepLeft(st, m) > 0 ? h('button', { class: 'link prog-enough', 'aria-label': `${ok ? 'Open again' : 'That\'s enough'}: ${st.title}`,
             onclick: (e) => setEnough(e.currentTarget, st, !ok, redraw) }, ok ? 'Open again' : 'That\'s enough') : null);

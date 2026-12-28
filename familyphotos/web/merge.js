@@ -58,7 +58,7 @@ function mergeIntro(step, shared) {
     h('h2', {}, 'Names and tags', infoTip('Also adds tags, event names, dates, favorites and stories. Folders and file names don\'t matter. Hidden photos never come along, and the other drive isn\'t changed.')),
     h('p', { class: 'muted' }, 'Add the names someone in the family already gave to the photos you both have.'),
     h('ol', { class: 'ph-flow', 'aria-label': 'Steps' }, [shared ? 'Open the file' : MERGE_FLOW[0], ...MERGE_FLOW.slice(1)].map((s, i) => h('li', { class: i < step ? 'done' : i === step ? 'now' : '', 'aria-current': i === step ? 'step' : null },
-      h('span', { class: 'ph-flow-dot', 'aria-hidden': 'true' }, i < step ? '✓' : String(i + 1)), h('span', {}, s)))));
+      h('span', { class: 'ph-flow-dot', 'aria-hidden': 'true' }, i < step ? icon('check') : String(i + 1)), h('span', {}, s)))));
 }
 
 async function mergeLook(volume_id) {
@@ -207,7 +207,7 @@ function mergeResult(box, job, info, reload) {
     return;
   }
   if (job.undo) {
-    put(box, h('h2', {}, 'Names and tags'), h('div', { class: 'panel' }, h('b', {}, r.whole ? '✓ Your library is as it was before' : 'Stopped before all of it was taken out'),
+    put(box, h('h2', {}, 'Names and tags'), h('div', { class: 'panel' }, h('b', {}, r.whole ? withIcon('check', 'Your library is as it was before') : 'Stopped before all of it was taken out'),
       r.kept ? h('p', { class: 'small' }, `${plural(r.kept, 'thing')} you changed since then stayed the way you made ${r.kept === 1 ? 'it' : 'them'}.`) : null,
       h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => leave(reload) }, 'OK')), mergeUndoLine(info, reload)));
     return;
@@ -217,7 +217,7 @@ function mergeResult(box, job, info, reload) {
   const tally = [[r.people_named, 'person', 'people'], [r.faces, 'face', 'faces'], [r.tags, 'tag', 'tags'], [r.event_names, 'event name', 'event names'], [r.dates, 'fixed date', 'fixed dates'],
     [r.stories, 'story', 'stories'], [r.favorites, 'favorite', 'favorites'], [r.transcripts, 'video with its text', 'videos with their text']].filter(([n]) => n);
   put(box, mergeIntro(whole ? 4 : 2, job.shared), h('div', { class: 'panel clone-done merge-done' },
-    h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, whole ? '✓' : '!'), h('b', {}, !whole ? 'Stopped. What was added so far is kept.' : none ? (info.differs ? `There's nothing new to add from ${job.from}` : `You already have everything from ${job.from}`) : `The names from ${job.from} are on your photos. No photos were copied`)),
+    h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, whole ? icon('check') : '!'), h('b', {}, !whole ? 'Stopped. What was added so far is kept.' : none ? (info.differs ? `There's nothing new to add from ${job.from}` : `You already have everything from ${job.from}`) : `The names from ${job.from} are on your photos. No photos were copied`)),
     none ? null : h('div', { class: 'clone-tally' }, tally.map(([n, one, many]) => h('div', {}, h('b', {}, n.toLocaleString()), h('span', {}, n === 1 ? one : many)))),
     r.kept && !info.differs ? h('p', { class: 'small' }, `In ${plural(r.kept, 'place')} you had set something else yourself. Yours stayed.`) : null,
     mergeDiffersLine(info, reload),
@@ -261,7 +261,7 @@ async function mergeDiffers(box, reload) {
         h('div', { class: 'row' },
           h('button', { class: 'merge-mine', onclick: () => settle([e.id], false) }, `Keep “${say(e, e.mine)}”`),
           h('button', { class: 'merge-theirs', onclick: () => settle([e.id], true) }, `Use “${say(e, e.theirs)}” from ${e.from}`)))))
-      : h('p', {}, '✓ Nothing left to compare.')),
+      : h('p', {}, withIcon('check', 'Nothing left to compare.'))),
     h('div', { class: 'row merge-actions' }, h('button', { class: r.items.length ? '' : 'primary', onclick: back }, r.items.length ? 'Back' : 'Done'),
       r.items.length > 1 ? h('button', { class: 'merge-keep-all', onclick: () => settle(r.items.map((e) => e.id), false) }, r.total > r.items.length ? `Keep mine for these ${r.items.length}` : 'Keep mine for all') : null));
 }

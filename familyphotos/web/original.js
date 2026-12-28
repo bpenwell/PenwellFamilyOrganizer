@@ -35,7 +35,7 @@ window.originalPanel = async function originalPanel(box) {
     const grid = h('div', { class: 'orig-grid' });
     const tile = (p, i) => h('button', { class: 'home-tile orig-tile', title: p.first_name, 'aria-label': p.first_name, onclick: () => openViewerList(list, i) },
       p.thumb ? h('img', { src: thumbSrc(p.id, p.thumb), alt: '', loading: 'lazy' }) : h('span', { class: 'orig-none small' }, p.first_name),
-      p.kind === 'video' ? h('span', { class: 'home-play', 'aria-hidden': 'true' }, '▶') : null);
+      p.kind === 'video' ? h('span', { class: 'home-play', 'aria-hidden': 'true' }, icon('play')) : null);
     add(grid, ...list.map(tile));
     let next = r.start + 200;
     const more = h('button', { hidden: next >= r.own, onclick: () => busy(more, 'Loading…', async () => {

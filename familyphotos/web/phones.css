@@ -143,7 +143,7 @@ header.top button.phones-btn { white-space: nowrap; display: inline-flex; align-
 .ph-focus-foot[hidden] { display: none; }
 .ph-stay { display: flex; gap: 10px; align-items: center; justify-content: center; line-height: 1.4; }
 .ph-stay[hidden] { display: none; }
-.ph-stay > .svg-icon { flex: none; width: 20px; height: 20px; color: var(--accent); }
+.ph-stay > .icon { width: 20px; height: 20px; color: var(--accent); }
 .ph-card-row { justify-content: center; }
 .ph-card-note { text-align: center; }
 .ph-qr-again { display: block; margin: 12px auto 0; background: #fff; padding: 5px; border-radius: 6px; image-rendering: pixelated; }
@@ -184,7 +184,7 @@ div.ph-check { width: 84px; height: 84px; border-radius: 50%; display: grid; pla
   background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 9px color-mix(in srgb, var(--accent) 16%, transparent); animation: ph-pop .45s cubic-bezier(.2, 1.4, .4, 1) both; }
 .ph-finale.partly div.ph-check { background: none; color: var(--warn); border: 3px solid var(--warn); box-shadow: none; }
 div.ph-check.ph-waits { background: var(--card); color: var(--accent); }
-.ph-waits .svg-icon { width: 44px; height: 44px; }
+.ph-waits .icon { width: 44px; height: 44px; }
 .ph-finale .ph-done-title { font-size: clamp(26px, 4vw, 40px); line-height: 1.2; margin-top: 10px; text-wrap: balance; }
 .ph-finale .ph-done-title:focus { outline: none; }
 .ph-finale-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }

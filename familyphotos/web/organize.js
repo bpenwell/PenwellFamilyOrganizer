@@ -305,7 +305,7 @@ function showPreview(out, p, reload) {
     m.thumb ? h('img', { src: thumbSrc(m.id, m.thumb), alt: '', loading: 'lazy' }) : h('span', { class: 'fd-noimg' }),
     h('div', { class: 'org-move-text' },
       h('div', { class: 'small muted org-from', title: m.from }, m.from),
-      h('div', { class: 'org-to', title: m.to }, '→ ', m.to)))));
+      h('div', { class: 'org-to', title: m.to }, withIcon('arrowright', m.to))))));
   const one = (n, a, b) => (n === 1 ? a : b);
   const from = p.sources || [];
   const joins = p.joins || [];

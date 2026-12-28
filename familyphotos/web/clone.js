@@ -407,7 +407,7 @@ function cloneResult(j, info, reload) {
   }
   if (j.state === 'done' && j.update) {
     return h('div', { class: 'panel clone-done' },
-      h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, '✓'),
+      h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, icon('check')),
         h('b', {}, `The copy on ${j.label || j.target} is up to date.`)),
       h('p', { class: 'small' }, [j.copied ? `${plural(j.copied, 'file')} added and checked` : 'No new files to add',
         j.names ? `${plural(j.names, 'name, tag, date or story', 'names, tags, dates and stories')} brought over` : null].filter(Boolean).join(', '), '.'),
@@ -417,7 +417,7 @@ function cloneResult(j, info, reload) {
   const place = j.in_folder ? `in the folder “${j.in_folder}”` : 'at the top of the drive';
   if (j.state === 'done') {
     return h('div', { class: 'panel clone-done' },
-      h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, '✓'),
+      h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, icon('check')),
         h('b', {}, `The copy on ${j.label || j.target} is ready to hand down.`)),
       h('div', { class: 'clone-tally' }, [[j.photos, j.photos === 1 ? 'photo' : 'photos'], [j.people, j.people === 1 ? 'person named' : 'people named']].filter(([n]) => n)
         .map(([n, what]) => h('div', {}, h('b', {}, n.toLocaleString()), h('span', {}, what)))),

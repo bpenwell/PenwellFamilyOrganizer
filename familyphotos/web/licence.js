@@ -191,12 +191,12 @@ window.licencePanel = async (box) => {
   const ok = st.level === 'licensed';
   const field = keyField();
   const enter = [field, h('div', { class: 'row' }, saveKeyButton(field, redraw), ok ? null : buyLink(st), lostLink(st))];
-  const saved = st.key_on_drive ? '✓ Saved on this drive'
+  const saved = st.key_on_drive ? withIcon('check', 'Saved on this drive')
     : st.drive_open ? ['Saved on this computer only. ', h('button', { class: 'link licence-to-drive', onclick: async () => { if (await keepOnDrive()) redraw(); } }, 'Keep it on this drive too')]
       : 'Saved on this computer';
   const remove = st.has_key ? h('button', { onclick: () => removeKey(redraw) }, 'Remove key') : null;
   put(box, h('h2', {}, 'Product key'),
-    h('p', { class: 'licence-level licence-' + st.level }, h('b', {}, ok ? '✓ Everything is unlocked' : st.why)),
+    h('p', { class: 'licence-level licence-' + st.level }, h('b', {}, ok ? withIcon('check', 'Everything is unlocked') : st.why)),
     k ? h('div', { class: 'licence-key' },
       h('div', {}, `${keyPlan(k)} for ${k.email}${k.role === 'family' && k.by ? `, from ${k.by}` : ''}, since ${fmtDate(k.issued)}`),
       h('div', { class: 'small muted' }, `Works on ${plural(k.pcs || 2, 'computer')} of yours, with any drives and any photos.`),
@@ -322,15 +322,15 @@ const FEATURE_OF = [
 ];
 // [what, without a key, with one]
 const COMPARE = [
-  ['Look through, search and play everything', '✓', '✓'],
-  ['Copy the whole drive for family', '✓', '✓'],
+  ['Look through, search and play everything', true, true],
+  ['Copy the whole drive for family', true, true],
   ['Name people', '3 people', 'Everyone'],
-  ['Bring in photos from your phone', '', '✓'],
-  ['Add stories, tags and dates', '', '✓'],
-  ['Get help with tags from AI', '', '✓'],
-  ['Clear out duplicates and blurry photos', '', '✓'],
-  ['Search what people say in home videos', '', '✓'],
-  ['Crop, sharpen and hide photos', '', '✓'],
+  ['Bring in photos from your phone', false, true],
+  ['Add stories, tags and dates', false, true],
+  ['Get help with tags from AI', false, true],
+  ['Clear out duplicates and blurry photos', false, true],
+  ['Search what people say in home videos', false, true],
+  ['Crop, sharpen and hide photos', false, true],
 ];
 // what's waiting on this drive, in its own numbers; only things the app has really found
 function waitingFor(m) {
@@ -344,7 +344,7 @@ function unlockPage(box, st) {
   const waiting = h('div', { class: 'unlock-waiting', hidden: true });
   const plans = h('div', { class: 'unlock-plans' });
   const buy = h('div', { class: 'row unlock-buy' }, buyLink(st, 'as-button'));
-  const cell = (v) => h('td', {}, v || h('span', { class: 'muted', 'aria-label': 'No' }, '–'));
+  const cell = (v) => h('td', {}, v === true ? h('span', { class: 'yes', role: 'img', 'aria-label': 'Yes' }, icon('check')) : v || h('span', { class: 'muted', 'aria-label': 'No' }, '–'));
   put(box, h('div', { class: 'unlock-page' },
     h('h2', {}, 'Unlock everything'),
     h('p', { class: 'unlock-lead' }, 'Name everyone and write down the stories while someone still remembers them. You pay once, with no monthly bill.'),

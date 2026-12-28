@@ -324,7 +324,7 @@ def test_a_group_that_stopped_and_was_sent_again_counts_once(pair, tmp_path):  #
     assert sorted(got["files"]) == ["id3", "id4"]
     page.wait_for_selector(".ph-phone[data-phase=sending]", timeout=8000)
     assert page.locator(".ph-phone-stopped").count() == 0
-    assert page.inner_text(".ph-saved") == "✓ 3 saved to your drive so far"
+    assert page.inner_text(".ph-saved") == "3 saved to your drive so far"
     assert [app.upload(got, f)[0] for f in got["files"]] == [200, 200]
     page.wait_for_selector(".ph-done-title:text('5 photos saved to your drive')", timeout=8000)
     _seen(page)

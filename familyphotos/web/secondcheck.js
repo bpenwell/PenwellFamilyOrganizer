@@ -122,7 +122,7 @@ window.secondCheckPanel = async function secondCheckPanel(box) {
     if (r.apart) notes.unshift(h('p', { class: 'small sc-apart' }, `${plural(r.apart, 'file')} ${r.apart === 1 ? 'is' : 'are'} only on this drive${r.apart_labels.length ? `, because ${r.apart_labels.join(' and ')} ${r.apart_labels.length === 1 ? 'isn\'t' : 'aren\'t'} on the copy` : ''}.`));
     if (r.passed) {
       return h('div', { class: 'panel sc-result sc-passed' },
-        h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, '✓'), h('b', {}, r.apart ? 'This copy has everything you picked' : 'Your second copy has everything')),
+        h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, icon('check')), h('b', {}, r.apart ? 'This copy has everything you picked' : 'Your second copy has everything')),
         h('p', {}, `All ${plural(r.files, 'file')} (${fmtBytes(r.bytes)}) ${r.apart ? 'you picked' : 'on this drive'} are on ${where} too. Checked ${fmtDate(r.at)}.`),
         h('p', { class: 'small muted' }, 'Photos you add from now on aren\'t on it until you copy them too.'),
         h('div', { class: 'sc-lists' }, notes), plug, h('div', { class: 'row' }, go('Check again', 'again'), go('Read every file again', 'new', 'link')));
@@ -157,9 +157,9 @@ window.secondCheckPanel = async function secondCheckPanel(box) {
           add(kids, ...r.folders.map(row));
         }
         kids.hidden = !kids.hidden;
-        turn.textContent = kids.hidden ? '▸' : '▾';
+        put(turn, icon(kids.hidden ? 'right' : 'down'));
         turn.setAttribute('aria-expanded', String(!kids.hidden));
-      } }, '▸') : h('span', { class: 'tree-turn' });
+      } }, icon('right')) : h('span', { class: 'tree-turn' });
       return h('li', {}, h('div', { class: 'sc-row' }, turn, h('label', {}, h('input', { type: 'radio', name: 'sc-folder', value: f.path, checked: SC.folders[t.root] === f.path, onchange: () => picked(f.path) }), f.name)), kids);
     };
     return async (into) => {

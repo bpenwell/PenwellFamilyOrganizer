@@ -201,10 +201,10 @@ function sorterBody(opts) {
   const tile = (f) => {
     const el = h('button', { class: 'face sorter-face' + (picked.has(f.id) ? ' picked' : '') + (saving.has(f.id) ? ' saving' : ''), title: `${faceDate(f)}\n${f.path}\nClick to pick, hold Shift to pick a row of them, double-click to open the photo.` },
       h('img', { src: `/face/${f.id}`, alt: '', loading: 'lazy' }),
-      opts.mode === 'person' && f.source ? h('span', { class: `src src-${f.source}` }, f.source === 'user' ? '✓' : f.source === 'auto' ? 'auto' : '?')
+      opts.mode === 'person' && f.source ? h('span', { class: `src src-${f.source}` }, f.source === 'user' ? icon('check') : f.source === 'auto' ? 'auto' : '?')
         : f.auto ? h('span', { class: 'src src-auto', title: 'The app set this one aside, because it looks like a stranger' }, 'auto') : null,
       f.fit != null ? h('span', { class: 'fit' }, pct(Math.max(0, f.fit))) : f.alike ? h('span', { class: 'fit fit-open', title: `${f.alike} other faces without a name look like this one. Click to see them all.` }, `×${f.alike + 1}`) : null,
-      f.tagged && f.tagged.length ? h('span', { class: 'tagged', title: `This photo is tagged ${f.tagged.join(', ')}` }, '🏷') : null);
+      f.tagged && f.tagged.length ? h('span', { class: 'tagged', title: `This photo is tagged ${f.tagged.join(', ')}` }, icon('tag')) : null);
     el.addEventListener('click', (e) => {
       if (e.target.closest('.fit-open')) { e.stopPropagation(); openAlike(f); return; }
       if (e.shiftKey && last != null) {
@@ -367,7 +367,7 @@ function faceSorter(title, help, opts) {
   // closing is an ✕ in the corner, not a button at the bottom: a "Done" there read as "save what I selected"
   const close = modal(title, h('div', {}, help ? h('p', { class: 'small muted' }, help) : null, body),
     () => [], 'wide sorter-modal sticky', () => { if (changed && onChange) onChange(); });
-  body.closest('.modal').prepend(h('button', { class: 'sorter-close', onclick: close, 'aria-label': 'Close', title: 'Close (Esc)' }, '✕'));
+  body.closest('.modal').prepend(h('button', { class: 'sorter-close', onclick: close, 'aria-label': 'Close', title: 'Close (Esc)' }, icon('close')));
 }
 
 async function groupDialog(g, v) {
@@ -508,7 +508,7 @@ function drawFacePanel(box, v, st) {
   const part = (title, text, ...rest) => h('div', { class: 'face-step' }, h('h3', {}, title), h('p', { class: 'small muted' }, text), ...rest);
   const options = !sm.photos_checked && !sm.faces && !sm.has_data ? null : h('details', { class: 'face-options small', open: PEOPLE_UI.options, ontoggle: (e) => { PEOPLE_UI.options = e.currentTarget.open; } },
     h('summary', {}, 'Options'),
-    findBtn || !sm.photos_checked ? null : h('p', {}, `✓ Every photo has been checked (${sm.photos_checked.toLocaleString()})`),
+    findBtn || !sm.photos_checked ? null : h('p', {}, withIcon('check', `Every photo has been checked (${sm.photos_checked.toLocaleString()})`)),
     sm.faces ? part('People in the background',
       ['The app leaves out people who are only in the background of a photo. ', infoTip('You can still name them, under In the background.')],
       h('label', { class: 'row small' }, h('input', { type: 'checkbox', class: 'show-background', checked: sm.show_background, onchange: async (e) => {
@@ -613,8 +613,8 @@ function groupCard(g, v) {
     next.disabled = to + 1 >= pages || to > 0 && to * size >= draft.faces.length;
   };
   const flip = openOnce((step) => turn(Math.max(0, draft.page + step)));
-  const back = h('button', { 'aria-label': 'Faces before these', title: 'Faces before these', onclick: () => flip(-1) }, '‹');
-  const next = h('button', { 'aria-label': 'More faces', title: 'More faces', onclick: () => flip(1) }, '›');
+  const back = h('button', { 'aria-label': 'Faces before these', title: 'Faces before these', onclick: () => flip(-1) }, icon('left'));
+  const next = h('button', { 'aria-label': 'More faces', title: 'More faces', onclick: () => flip(1) }, icon('right'));
   doubts.forEach((f) => seen.add(f.id));
   const card = h('div', { class: 'panel facegroup' + (PEOPLE_UI.saving.has(g.id) ? ' saving' : '') },
     h('div', { class: 'row' }, h('b', {}, g.guess ? `Is this ${g.guess.name}?` : plural(g.faces, 'face')),
@@ -721,7 +721,7 @@ async function savePerson(row, p, fields, v, merge = false) {
     return;
   }
   p.birth_date = birth; p.aliases = aliases;
-  if (status) { status.textContent = '✓ Saved'; status.className = 'save-state small ok'; setTimeout(() => { if (status.textContent === '✓ Saved') status.textContent = ''; }, 2500); }
+  if (status) { put(status, withIcon('check', 'Saved')); status.className = 'save-state small ok'; setTimeout(() => { if (status.textContent.trim() === 'Saved') status.textContent = ''; }, 2500); }
 }
 function confirmMerge(from, into, v, extra) {
   modal(`Merge ${from} into ${into}?`,
@@ -1141,7 +1141,7 @@ async function viewPeople(v) {
       : h('div', { class: 'muted' }, 'Nobody has a name yet. Look for faces above, or pick some photos and press Add tag.')),
     org ? h('div', { class: 'panel row add-person' }, h('b', {}, 'Add a person'), newName, newBd, addBtn) : null,
     sm.unsorted ? pileSection(v, `Faces without a name (${sm.unsorted.toLocaleString()})`,
-      'Pick some faces and type a name. ×3 means three faces look alike: click it to see them. 🏷 means the photo has a name, but this face doesn\'t yet.',
+      'Pick some faces and type a name. ×3 means three faces look alike: click it to see them. A small tag on a face means the photo has a name, but this face doesn\'t yet.',
       { key: 'unsorted', mode: 'pile', tip: h('div', { class: 'face-tip' },
         h('b', {}, 'Name the groups above first. '),
         'Then check again, and the app takes out the faces it now recognizes.',

@@ -44,7 +44,7 @@ window.aiTagsPanel = async (box) => {
     choices,
     h('div', { class: 'ait-detail' }, st.provider === 'files' ? filesPart() : runPart(st, redraw)),
     job ? h('div', { class: 'ait-job' }, jobRow(job, redraw)) : null,
-    h('p', { class: 'small muted ait-privacy' }, '🔒 ',
+    h('p', { class: 'small muted ait-privacy' }, icon('lock'), ' ',
       st.provider === 'files'
         ? 'Your agent reads the to-do list and small previews on the drive. Hidden and archived photos are never on the list.'
         : 'Small previews leave this computer, with folder names, dates and tags, and only after you press Start. Full-size photos, videos, hidden photos and archived photos never do.'));
