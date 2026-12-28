@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 
+from . import circles
 from .catalog import Library, now
 
 DETAIL_FIELDS = ("relation", "known_from", "location", "work_school", "description")
@@ -363,9 +364,9 @@ def save_details(lib: Library, name: str, fields: dict, links: list[dict] | None
     return details(lib, stored)
 
 
-def graph(lib: Library, together_min: int = 3, max_together: int = 400) -> dict:
-    """The People map: everyone with links or photos, the links the family set, and who's often photographed
-    together (pairs in at least ``together_min`` photos, strongest first)."""
+def graph(lib: Library, together_min: int = 1, max_together: int = 20000) -> dict:
+    """The People map: everybody with a name, the links the family set, who is photographed together (pairs in at
+    least ``together_min`` photos, strongest first) and the ``groups`` they're shown in (circles.py)."""
     c = lib.conn()
     counts = {r[0]: r[1] for r in c.execute(
         "SELECT t.name, COUNT(pt.photo_id) FROM tags t LEFT JOIN photo_tags pt ON pt.tag_id=t.id AND pt.status!='rejected'"
@@ -399,5 +400,6 @@ def graph(lib: Library, together_min: int = 3, max_together: int = 400) -> dict:
         i = next((v for k, v in info.items() if _key(k) == _key(n)), {})
         nodes.append({"name": n, "photos": counts.get(n, 0), "face_id": face.get(n.lower()),
                       "relation": i.get("relation"), "location": i.get("location"),
-                      "work_school": i.get("work_school"), "known_from": i.get("known_from")})
-    return {"nodes": nodes, "links": links, "together": together}
+                      "work_school": i.get("work_school"), "known_from": i.get("known_from"),
+                      "birth_date": i.get("birth_date")})
+    return {"nodes": nodes, "links": links, "together": together, "groups": circles.groups(nodes, links, together)}

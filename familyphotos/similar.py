@@ -37,6 +37,7 @@ LOOK = ([0, 4, 10, 16, 22, 28], [1.0, 1.0, 0.7, 0.3, 0.1, 0.0])  # differing sha
 GAP = ([60, 3600, 6 * 3600, 86400, 7 * 86400, 31 * 86400, 366 * 86400, 5 * 366 * 86400],
        [1.0, 0.9, 0.8, 0.7, 0.4, 0.2, 0.05, 0.0])   # seconds apart
 FAR = ([0.1, 1, 10, 50, 200], [1.0, 0.8, 0.4, 0.15, 0.0])  # km apart
+SAME_LOOK = 3.0    # differing shape bits + colour difference / 24: up to here somebody takes the two for one photo
 ALIKE = 0.5        # from here on the look alone says they belong together
 WHO = ("People", "Pets")
 _NO_DATE = np.iinfo(np.int64).min
@@ -182,11 +183,32 @@ def _km(ix: Index, me: int) -> np.ndarray:
     return 12742.0 * np.arcsin(np.sqrt(np.clip(h, 0, 1)))
 
 
+def _apart(ix: Index, me: int) -> np.ndarray:
+    return _popcount(ix.shape ^ ix.shape[me]) + np.abs(ix.colour - ix.colour[me]).sum(axis=1) / 24.0
+
+
+def same_look(lib: Library, pid: int, generation=None, leaving=frozenset()) -> dict | None:
+    """The photo in the library that looks the same as this one, by the look alone: not archived, nor on its way out (`leaving`)."""
+    ix = index(lib, generation)
+    me = int(np.searchsorted(ix.ids, pid))
+    if me >= len(ix.ids) or ix.ids[me] != pid or not ix.has_look[me]:
+        return None
+    apart = np.where(ix.has_look & ~ix.archived, _apart(ix, me), np.inf)
+    apart[me] = np.inf
+    near = np.nonzero(apart <= SAME_LOOK)[0]
+    for i in near[np.argsort(apart[near], kind="stable")]:
+        r = None if int(ix.ids[i]) in leaving else lib.conn().execute(
+            "SELECT id, thumb FROM photos WHERE id=? AND status NOT IN ('missing','archived')", (int(ix.ids[i]),)).fetchone()
+        if r:  # the index can be a few minutes old
+            return dict(r)
+    return None
+
+
 def _parts(c, ix: Index, me: int) -> dict[str, np.ndarray]:
     """What is known about this photo, and how close every other one comes in it (0 to 1)."""
     out = {}
     if ix.has_look[me]:
-        apart = _popcount(ix.shape ^ ix.shape[me]) + np.abs(ix.colour - ix.colour[me]).sum(axis=1) / 24.0
+        apart = _apart(ix, me)
         out["look"] = np.where(ix.has_look, np.interp(apart, *LOOK), 0.0)
     if ix.taken[me] != _NO_DATE:
         known = ix.taken != _NO_DATE
