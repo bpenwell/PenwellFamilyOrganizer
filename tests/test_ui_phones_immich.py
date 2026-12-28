@@ -30,7 +30,7 @@ def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):
     said = page.locator(".ph-type").all_inner_texts()
     assert said == [f"http://{rx.ip}:{rx.immich.port}", "me@home", rx.immich.password]
     assert not page.is_visible(".ph-qr") and "Enable Backup" in page.inner_text(".ph-how") and "Free Up Space" in page.inner_text(".ph-do")
-    assert "Keep Immich open while it sends" in page.inner_text(".ph-how") and page.is_visible(".ph-always")
+    assert "Keep Immich open while it sends" in page.inner_text(".ph-how") and page.is_visible(".ph-later")
     _shot(page, "pc-immich")
     for w in (900, 700, 400):
         page.set_viewport_size({"width": w, "height": 800})
@@ -42,7 +42,7 @@ def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):
     page.wait_for_selector(".ph-connected:has-text('Choose albums in Immich')")
     assert page.locator(".ph-how li.done").count() == 2
     by_hand(page)  # there and back: the other way in is still there
-    assert "LocalSend" in page.inner_text(".ph-how") and not page.is_visible(".ph-type-box") and not page.is_visible(".ph-always")
+    assert "LocalSend" in page.inner_text(".ph-how") and not page.is_visible(".ph-type-box") and not page.is_visible(".ph-later")
     _shot(page, "pc-by-hand")
     page.click(".ph-apps [data-app=immich]")
 

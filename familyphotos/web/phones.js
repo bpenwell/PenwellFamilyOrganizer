@@ -933,13 +933,14 @@ function phSetup() {
     under: h('div', { class: 'ph-under' }),
   };
   phHow(ui, null, 0);
-  ui.always = h('div', { class: 'ph-always-place' });  // always.js, only with whole albums
   ui.card = h('div', { class: 'ph-card ph-wifi-cols' }, ui.pick,
     h('div', { class: 'ph-qr-box' }, ui.qr, h('div', { class: 'small muted' }, 'Or type this in the phone\'s browser'), ui.url),
     phImmichBox(ui),
     h('div', { class: 'ph-do' },
       ui.how, ui.tight = h('p', { class: 'ph-tight' }, 'Live Photos arrive as still photos.'),
-      ui.careful = h('p', { class: 'ph-tight', hidden: true }, 'Don\'t use "Free Up Space" in Immich: it deletes photos from your phone.'), ui.status, ui.always, ui.help));
+      ui.careful = h('p', { class: 'ph-tight', hidden: true }, 'Don\'t use "Free Up Space" in Immich: it deletes photos from your phone.'), ui.status,
+      ui.later = h('p', { class: 'ph-tight ph-later', hidden: true }, 'Next time, open this page and then Immich on your phone. It sends only the new photos. ',
+        infoTip('While Immich is closed, an iPhone lets it send only now and then.', 'Does Immich have to be open?')), ui.help));
   phWhichApp(ui, {});
   ui.choose = (app) => { PH.app = app; phWhichApp(ui, {}); phHow(ui, null, 0); };  // until phWifi knows more
   ui.setup = h('div', { class: 'ph-setup' }, h('p', { class: 'muted ph-lead' }, 'Works for iPhone and Android'), ui.card, ui.under);
@@ -996,7 +997,7 @@ function phWhichApp(ui, w) {
   ui.card.querySelector('.ph-qr-box').hidden = im;
   ui.immich.hidden = !im;
   ui.tight.hidden = im;
-  ui.careful.hidden = ui.always.hidden = !im;
+  ui.careful.hidden = ui.later.hidden = !im;
   if (ui.air) ui.air.hidden = im;  // AirDrop is for a few photos too
   const x = w.immich || {};
   const some = !!(x.phones && x.phones.length);
@@ -1012,8 +1013,6 @@ async function phWifi(ui, body, box, info) {
   const again = () => phDraw(box);
   const start = (more) => api('/api/phones/wifi/start', { dest: (info.options || {}).dest, ...more });
   if (S.os === 'mac') { put(ui.under, ui.air = phAirOffer(box)); ui.air.hidden = phWhole(); }
-  const always = window.phAlways(() => { PH.app = 'immich'; phDraw(box); });
-  put(ui.always, always);
 
   let st = info.wifi;
   if (!st || !st.on || (st.net === 'changed' && !st.phone_seen)) {
@@ -1080,15 +1079,13 @@ async function phWifi(ui, body, box, info) {
   let cancelling = false;  // the looks meanwhile draw nothing: the old code would flash by
   const cancel = h('button', { class: 'ph-cancel', title: 'Stops the import. What already arrived stays in your library.', onclick: async (e) => {
     cancelling = true;
-    const always = !!$('.ph-always.on');  // (Cancel turns that off too)
     const r = await busy(e.currentTarget, 'Cancelling…', () => guard(() => api('/api/phones/wifi/stop', { cancel: true })));
     cancelling = false;
     if (!r || seq !== PH.seq || !el.isConnected) return;
-    if (always) toast('New photos don\'t import automatically any more.');
     const came = phWifiResult(r);
     if (came.added || came.already || came.removed || came.failed) { phWifiOver(body, box, r); return; }
     phAway(r);  // nothing came in: back to the start, with a new code
-    if (!always) toast('Import cancelled. Nothing was copied.');
+    toast('Import cancelled. Nothing was copied.');
     again();
   } }, 'Cancel');
   const keepWords = h('span', {});
@@ -1125,7 +1122,7 @@ async function phWifi(ui, body, box, info) {
   };
   put(ui.banners, trouble, netBox, askBox);
   put(ui.under, hint, recv, finishRow, ui.air);
-  // during an import: who is signed in, a way in for one more, and the switch, so it can be turned off there too
+  // during an import: who is signed in, and a way in for one more
   const phonesList = h('div');
   const phonesFoot = h('section', { class: 'ph-card ph-phones-foot', hidden: true }, phonesList);
   add(el, flow, foot, prints, phonesFoot);
@@ -1209,8 +1206,6 @@ async function phWifi(ui, body, box, info) {
     ui.setup.hidden = focus || asking;
     phonesFoot.hidden = !focus || !(w.immich && w.immich.phones.length);
     if (!phonesFoot.hidden) phPhoneList(phonesList, w, draw);
-    const place = phonesFoot.hidden ? ui.always : phonesFoot;
-    if (always.parentNode !== place) place.append(always);
     ui.steps.hidden = !focus || over;
     foot.hidden = !focus || over;
     cancel.hidden = !going.length;  // once everything has arrived there's nothing left to cancel

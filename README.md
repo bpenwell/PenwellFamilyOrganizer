@@ -17,7 +17,7 @@ box in plain words. Copy the drive for your sister and every name and story goes
 | Find faces and name three people | yes | yes |
 | Bring in photos from your phone, name everyone, tag, fix dates, clean up duplicates, turn speech in videos into text | | yes |
 
-A key is a one-time purchase, $39 for you or $69 for you and 4 family members. [Get a key](https://handdowndrive.com/?ref=github#pricing)
+A key is a one-time purchase: $39 for you, or $69 for you and 4 family members ($39 through January 10, 2027). [Get a key](https://handdowndrive.com/?ref=github#pricing)
 and it arrives by email right after paying.
 
 **A warning the first time you open it?** Computers show one for new programs they haven't seen much of yet.
@@ -32,6 +32,8 @@ and it arrives by email right after paying.
 
 ## What it does
 
+* **Photos straight from your phone.** Press **Import**, then **Phone photos**. Whole albums come over your home Wi-Fi with Immich,
+  or pick photos by hand with LocalSend. Both are free phone apps by other people. No cable, and nothing goes through a cloud.
 * **Any drive.** On start it lists every connected drive and opens the one you pick. The last one
   you used is offered first.
 * **The library travels with the drive.** Tags, people, events and previews are stored in a
@@ -49,13 +51,17 @@ and it arrives by email right after paying.
 * **Stories.** Add your own words to a photo, a whole event, a person or a place ("We flew out to
   see Grandma and stayed a week"). Stories are saved on the drive (also as plain `stories.json`) and
   searching any word in them finds the photos.
-* **Documents too.** PDFs, letters, Word and text files are cataloged alongside photos, dated and
-  taggable; PDFs and text open right in the viewer.
-* **Name faces once.** On the People page, **Look for faces** looks in every photo (on this
-  computer) and groups the ones that look alike. Click away any face that doesn't
+* **Documents too, if you tick them.** PDFs, Word files, spreadsheets and slide shows get a tab of their own, with a picture of the
+  first page, and open right in the app.
+* **Name faces once.** The app asks before it looks for faces, does it on this computer only, and groups
+  the ones that look alike. Click away any face that doesn't
   belong, type a name, and that person is found in the rest of your photos and tagged, so searching
   their name finds them. Close calls wait under *Check faces* for a yes or no; anything you correct
-  stays corrected. New photos are checked after each scan.
+  stays corrected. New photos are checked after each scan. Dogs and cats can be named the same way, under People › Pets.
+* **Clean up at your own pace.** Manage lists screenshots, duplicates, blurry photos, small thumbnails and wrong dates. You decide what goes, and
+  **See your progress** shows how far you've come.
+* **Copies for the family.** Manage › Share and back up › Copy drive puts the library on another drive, with only the folders you choose. Later
+  the same page adds what's new to that copy, and **Check copy** makes sure every file is really there.
 * **Teach it places once.** Select photos, choose **This is…**, type *Grandma's lake cabin*. The place
   goes into `known-places.json` on the drive, and AI tagging uses it to tag other photos of the same place.
 
@@ -78,13 +84,13 @@ and it arrives by email right after paying.
 
 Video previews are made with the ffmpeg that ships inside the app. Videos scanned by an older version get their previews in the background the next time a library is opened.
 
-**Duplicates:** Manage › Duplicates lists exact copies and look-alikes (resized or re-saved copies). Pick the one to keep; its copies' tags and stories go to it. Then choose for the others: **Archive** moves them out of the way on the same drive, and Manage › Archive can put them back. **Delete for good** removes them, and that can't be undone.
+**Duplicates:** Manage › Clean up › Duplicates lists exact copies and look-alikes (resized or re-saved copies). Pick the one to keep; its copies' tags and stories go to it. Then choose for the others: **Archive** moves them out of the way on the same drive, and Manage › Clean up › Archive can put them back. **Delete for good** removes them, and that can't be undone.
 
 **Wrong dates:** "Wrong date?" in the photo viewer offers the dates of the same photo's copies and its neighbours in the folder, or a typed date. Fixes are saved in the catalog straight away. Manage › Clean up › Dates puts them into the files too (the EXIF date of JPEGs and any date in the file name), after a preview, with backups and an undo.
 
 **Speech to text:** Manage › People and tags › Speech turns what is said in every video into timed text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer. It is set up once on request (on Windows the program from whisper.cpp's GitHub release, checked against GitHub's SHA-256; on Mac and Linux it comes with the app; and the `small.en` speech model, checked against whisper.cpp's published SHA-1), or reuses a copy in `Documents\PhotoCatalog\tools\whisper`. Videos are done in 5-minute pieces, so it can be stopped and continued any time; the words become searchable and show in the viewer.
 
-**Activity:** long tasks (scan, previews, faces, speech to text) can be paused, resumed and stopped from Manage › Activity or the bar at the bottom, and show time left. The panel shows Hand-Down Drive's live processor and memory use against its limits, with Quiet, Balanced and Fast presets. A processor limit (default 50%) caps them; on Windows, programs like whisper run in a job object with a hard CPU cap, the same mechanism Opera GX's limiter uses.
+**Activity:** long tasks (scan, previews, faces, speech to text) can be paused, resumed and stopped from Manage › Settings and help › Activity or the bar at the bottom, and show time left. The panel shows Hand-Down Drive's live processor and memory use against its limits, with Quiet, Balanced and Fast presets. There is no processor or memory limit until you set one; on Windows, programs like whisper run in a job object with a hard CPU cap, the same mechanism Opera GX's limiter uses.
 
 **Updates:** the app checks GitHub for a new release when it starts and every hour. "Update and restart" downloads the new version for your computer, checks its SHA-256 against GitHub, puts it in the place of the running one (the old one is kept until the new one starts) and restarts on the same address.
 A copy installed before the rename keeps its file name (`Family Photos.exe`) when it updates, so shortcuts keep

@@ -78,6 +78,7 @@ main.manage-tool:has(.ph-page) > .tool-head { max-width: 1080px; margin: 0 auto 
 .ph-pick > h3 { margin-bottom: 14px; }
 .ph-found button { font-size: inherit; }
 p.ph-tight { margin: 16px 0 0; }
+p.ph-later { margin: 0 0 14px; }
 p.ph-lead { margin: 2px 0 18px; }
 .ph-card-head { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; justify-content: space-between; margin-bottom: 14px; }
 @media (prefers-reduced-motion: reduce) {
@@ -267,12 +268,6 @@ button.ph-this-drive { justify-content: flex-start; box-shadow: none; background
 .ph-pick-tree h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
 .ph-pick-tree .row { margin: 14px 0 6px; align-items: center; }
 
-/* the tick for whole albums (always.js) */
-.ph-always { margin: 0 0 14px; }
-.ph-always-head { display: flex; align-items: center; gap: 6px; }
-.ph-always label { margin: 0; font-weight: 600; cursor: pointer; }
-.ph-always-say:not(:empty) { margin-top: 4px; }
-.ph-phones-foot .ph-always { margin: 16px 0 0; }
 /* each phone's own sign-in (phonelist.js) */
 .ph-sign-in { display: grid; gap: 4px; }
 .ph-sign-in[hidden], .ph-whose-row[hidden] { display: none; }
