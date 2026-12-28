@@ -168,7 +168,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `crop.py` hand crop and rotate from the viewer: confirm, backup, a note on the drive (`state` started), replace the file, undo (JPEG rotate is lossless); `finish_changes` settles one that was cut off when the library opens;
     HEIC can be read, not written (`pi-heif`, never `pillow-heif`: docs/open-source.md), so it becomes a JPG beside where it was;
     `set_view_turns` remembers a turn for viewing only (`photos.view_turns`, turned preview, `/media` served turned), file untouched
-  * `similar.py` Similar photos in the viewer, ranked from the dupes look fingerprints (numpy, cached per catalog change)
+  * `similar.py` Similar photos in the viewer: one score from date, look, place, people, tags and event (`WEIGHTS`, only what is known about the open photo counts), with `why` for the page;
+    archived ones always after the others (the family asked for both). Flat numpy arrays, cached per catalog change
   * `sharpen.py` AI-sharpened copies (Real-ESRGAN, downloaded once to the app data folder), saved next to the original
   * `vault.py` hidden photos: AES-256-GCM sealed files in `_PhotoLibrary/Vault/<random id>/` (data, thumb, meta, extras),
     key wrapped by scrypt from the passcode and from a recovery code (`Vault/vault.json`), unlocked key in memory only

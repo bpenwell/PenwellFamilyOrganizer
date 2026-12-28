@@ -181,7 +181,7 @@ def test_a_new_photo_like_an_archived_one_is_offered_beside_the_one_kept(blur_li
     assert sets() == []
 
 
-def test_similar_photos_include_archived_marked(base):  # noqa: F811
+def test_similar_photos_show_archived_ones_last(base):  # noqa: F811
     from familyphotos import similar
     from familyphotos import server as srv_mod
 
@@ -189,10 +189,9 @@ def test_similar_photos_include_archived_marked(base):  # noqa: F811
     ids = _ids(base)
     sharp, shaky = ids["Pictures/Focus/sharp.jpg"], ids["Pictures/Focus/shaky.jpg"]
     _run(base, "archive", [{"ids": [shaky], "keep_id": None}])
-    got = {x["id"]: x for x in similar.similar(lib, sharp, 10, "after-archive")}
-    if shaky in got:  # look-alike enough to be listed: it must say it's archived
-        assert got[shaky]["archived"] is True
-    assert all(x["archived"] is False for i, x in got.items() if i != shaky)
+    got = similar.similar(lib, sharp, 10, "after-archive")
+    assert [x["id"] for x in got if x["archived"]] in ([], [shaky])  # listed only when alike enough
+    assert sorted(got, key=lambda x: x["archived"]) == got
 
 
 def test_old_deleted_folder_moves_into_archive(base, env):  # noqa: F811
