@@ -257,7 +257,7 @@ def test_only_the_ticked_labels_go(page, env, tmp_path, monkeypatch):  # noqa: F
     assert page.is_disabled("text=Make the copy…")
     page.click(".clone-labels .clone-opt:has-text('Family')")
     page.click("text=Make the copy…")
-    assert "Property stays here" in page.inner_text(".modal .clone-apart")
+    assert "Not on the copy: Property" in page.inner_text(".modal .clone-apart")
     page.click(".modal button.primary")
     page.wait_for_selector(".clone-done", timeout=30000)
     assert "Property" in page.inner_text(".clone-done .clone-apart")

@@ -64,11 +64,11 @@ def test_going_through_the_folders_one_at_a_time(page):  # noqa: F811
     page.wait_for_function("t => document.querySelector('.lab-check h2').innerText !== t", arg=first)
     page.click("text=‹ Back")
     page.wait_for_function("t => document.querySelector('.lab-check h2').innerText === t", arg=first)
-    assert page.locator(".lab-check .on").inner_text().startswith("No, leave it out")
+    assert page.locator(".lab-check .on").inner_text().startswith("No, leave them out")
     for i in range(n):
         page.wait_for_selector(f"text=folder {i + 1} of {n}")
         page.click(".lab-a-family" if i == 0 else ".lab-a-private")
-    page.wait_for_selector(f"text=1 family, 0 left out, {n - 1} private.")
+    page.wait_for_selector(f"text=1 added, 0 left out, {n - 1} private.")
     watch_for_scan(page)
     page.click("text=Add them to your library")
     page.wait_for_function("window.sawScan")
@@ -135,4 +135,50 @@ def test_back_goes_up_and_the_address_keeps_the_folder(page):  # noqa: F811
     page.wait_for_selector(".fo-crumbs b:has-text('Pictures')")
     page.click(".fo-up")
     row(page, "Pictures").wait_for()
+    assert not page.errors
+
+
+def test_a_folder_gets_two_labels_and_a_new_one_guesses_its_own(page, env):  # noqa: F811
+    open_folders(page, "Pictures")
+    label(page, "Pictures/Maine", "More than one")
+    page.locator(".fo-ticks label", has_text="Work").click()
+    page.click(".modal .primary")
+    page.wait_for_selector(".fo-row[data-path='Pictures/Maine'] .fo-tag:has-text('Family and Work')")
+    page.click(".fo-crumbs button.link >> nth=0")
+    row(page, "Pictures").locator(".fo-tag:has-text('+ Work')").wait_for()
+    label(page, "Pictures", "Property")
+    page.click(".modal button:has-text('Keep theirs')")
+    page.wait_for_selector(".fo-row[data-path=Pictures] .fo-tag:has-text('Property')")
+    page.click(".fo-head button:has-text('New folder')")
+    page.fill(".modal input[aria-label=Name]", "Property photos")
+    page.wait_for_function("document.querySelector('.modal select').value === 'Property'")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".fo-row[data-path='Property photos'] .fo-tag:has-text('Property')")
+    row(page, "Property photos").locator(".fo-name").click()
+    page.wait_for_selector("text=No photos in here yet.")  # and how to get some in
+    page.wait_for_selector(".fo-here .fo-tag:has-text('Property')")
+    assert not page.errors
+
+
+def test_keys_and_the_right_button(page):  # noqa: F811
+    open_folders(page, "Pictures/Maine")
+    page.wait_for_selector(".fo-shot")
+    page.keyboard.press("Control+a")
+    page.wait_for_selector(".fo-bar:not([hidden])")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".fo-bar", state="hidden")
+    page.click(".fo-up")
+    row(page, "Pictures/Maine").click(button="right")
+    page.wait_for_selector(".pop-menu button:has-text('Move to another folder')")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".pop-menu", state="detached")
+    assert not page.errors
+
+
+def test_photos_of_a_preview_go_to_another_folder(page, env):  # noqa: F811
+    open_tool(page, "organize")
+    page.click(".org-layout[data-layout=year]")
+    page.click(".org-go")
+    page.locator(".org-elsewhere").first.click()
+    page.wait_for_selector(".modal h2:has-text('to a folder'), .modal h3:has-text('to a folder')")
     assert not page.errors

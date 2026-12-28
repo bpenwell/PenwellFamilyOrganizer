@@ -1835,14 +1835,21 @@ function renderChips(chips, dym, people) {
     infoTip('This time of year shows photos from around today\'s date, in any year.'));
 }
 // "No people" and the like: photos nobody looked at yet are looked at now, and join the list when that's done
+const LOOK = { timer: 0, q: '', seen: 0 };  // `seen`: how many were looked at when the list was last filled
 async function lookForPeople(start) {
-  const q = photoQuery(), r = await apiRaw(`/api/people-look?${photoQuery(start ? { start: '1' } : {})}`).catch(() => null);
+  clearTimeout(LOOK.timer);
+  const q = photoQuery(), r = await (start ? apiRaw('/api/people-look', Object.fromEntries(new URLSearchParams(q))) : apiRaw(`/api/people-look?${q}`)).catch(() => null);
   if (!r || S.view !== 'photos' || !S.f.somebody || q !== photoQuery()) return;
+  if (LOOK.q !== q) { LOOK.q = q; LOOK.seen = r.done; }
   let el = $('#looknote');
   if (r.going) {
     if (!el) { el = h('div', { class: 'vidnote small', id: 'looknote', role: 'status' }); const g = $('#grid'); if (!g) return; g.before(el); }
-    el.textContent = `Looking for people in ${plural(r.left, 'more photo')}. The list fills in when that's done.`;
-    setTimeout(() => lookForPeople(false), 1500);
+    el.textContent = `Looking for people in ${plural(r.left, 'more photo')}. The list fills in as it goes.`;
+    const none = $('#grid .empty');
+    if (none && !S.items.length) none.textContent = 'Looking for people…';
+    const fill = r.done - LOOK.seen >= (S.items.length ? 500 : 20) && !S.selected.size && !$('.viewer') && scrollY < 400;  // not while somebody is picking or reading on
+    LOOK.timer = setTimeout(() => lookForPeople(false), 1500);
+    if (fill) { LOOK.seen = r.done; loadPhotos(true); }
   } else if (el) { el.remove(); if (!S.selected.size) refreshPhotos(); }
 }
 // The Photos tab's sort menu: [value, label, what it does]. The server knows the same values (search.PHOTO_SORTS).
@@ -1926,7 +1933,7 @@ function renderGrid(from = 0) {
   }
   box.classList.toggle('selecting', S.selected.size > 0);
   if (!S.items.length) {
-    add(box, h('div', { class: 'empty' }, S.f.place && !S.q && activeFilterCount() === 1 ? emptyPlace(S.f.place) : S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.',
+    add(box, h('div', { class: 'empty' }, S.f.place && !S.q && activeFilterCount() === 1 ? emptyPlace(S.f.place) : S.f.somebody && $('#looknote') ? 'Looking for people…' : S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.',
       window.stillArriving() ? h('p', {}, 'The app is still reading your drive, so the ones you want may not be here yet.') : null));
     renderActionBar();
     return;
@@ -3519,7 +3526,7 @@ const TOOLS = [
   ['run', 'phones', '📱', 'Import', 'New photos from a phone, another drive or a memory card.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel', 'ph-page'),
     () => typeof window.phonesPanel === 'function', null, true],
-  ['run', 'clone', '⎘', 'Copy drive', 'Everything on another drive, for family or as your second copy.',
+  ['run', 'clone', '⎘', 'Copy drive', 'Your photos on another drive, for family or as your second copy.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
   ['run', 'secondcheck', '✓', 'Check copy', 'Does your second copy have everything?',

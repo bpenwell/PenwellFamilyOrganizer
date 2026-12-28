@@ -45,6 +45,7 @@
   "/api/portable/copy"
  ],
  "Only looks, or only plans": [
+  "/api/people-look",
   "/api/reorganize/preview",
   "/api/same-folders/compare",
   "/api/second-copy/look",

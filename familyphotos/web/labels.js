@@ -3,9 +3,9 @@
    Work here means left out of the library, which is what the page calls it; the files are never touched. */
 
 const LABELS = [
-  ['family', 'Family', 'In your library'],
+  ['family', 'Add', 'In your library'],
   ['work', 'Leave out', 'Stays out, and can be added later'],
-  ['private', 'Private', 'Stays out, and is never offered again or copied'],
+  ['private', 'Private', 'Stays out, and is never offered again or copied. Not a lock.'],
 ];
 
 // Go through the folders inside one, one at a time: what's in it, and is it for the family? Each answer is saved at once, so it can be
@@ -48,7 +48,7 @@ async function goThrough(parent, done) {
   const keys = (e) => {
     if (!bg.isConnected || document.querySelector('.modal-bg')) return;
     const k = e.key.toLowerCase();
-    const act = { f: () => answer('family'), l: () => answer('work'), p: () => answer('private'), arrowright: () => answer(null), arrowleft: back, escape: finish }[k];
+    const act = { a: () => answer('family'), l: () => answer('work'), p: () => answer('private'), arrowright: () => answer(null), arrowleft: back, escape: finish }[k];
     if (!act || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault(); e.stopPropagation(); act();
   };
@@ -62,7 +62,7 @@ async function goThrough(parent, done) {
       const n = (k) => [...answers.values()].filter((a) => a === k).length;
       const left = list.length - answers.size;
       put(bg, h('div', { class: 'lab-check-in' }, head, bar, h('div', { class: 'lab-check-end' }, h('h2', {}, 'That was the last one'),
-        h('p', {}, `${n('family')} family, ${n('work')} left out, ${n('private')} private${left ? `, and ${left} without an answer` : ''}.`),
+        h('p', {}, `${n('family')} added, ${n('work')} left out, ${n('private')} private${left ? `, and ${left} without an answer` : ''}.`),
         h('div', { class: 'row' }, h('button', { onclick: back }, 'Back'), h('button', { class: 'primary', onclick: finish }, n('family') ? 'Add them to your library' : 'Done')))));
       bg.focus();
       return;
@@ -70,9 +70,9 @@ async function goThrough(parent, done) {
     const name = path.split('/').pop(), was = answers.get(path);
     const body = h('div', { class: 'lab-check-body' }, h('p', { class: 'muted' }, 'Looking inside…'));
     put(bg, h('div', { class: 'lab-check-in' }, head, bar, h('h2', {}, name), body,
-      h('div', { class: 'lab-check-ask' }, h('b', {}, 'Is this for the family?'),
+      h('div', { class: 'lab-check-ask' }, h('b', {}, 'Should these photos be in your library?'),
         h('div', { class: 'row' }, LABELS.map(([key, label, tip]) => h('button', { class: `lab-a-${key}${was === key ? ' on' : ''}`, title: tip, onclick: () => answer(key) },
-          key === 'family' ? 'Yes, family' : key === 'work' ? 'No, leave it out' : 'No, it\'s private', h('kbd', {}, label[0])))),
+          key === 'family' ? 'Yes, add them' : key === 'work' ? 'No, leave them out' : 'No, they\'re private', h('kbd', {}, label[0])))),
         h('div', { class: 'row lab-check-move' }, h('button', { class: 'link', disabled: !at, onclick: back }, '‹ Back'), h('button', { class: 'link', onclick: () => answer(null) }, 'Not sure, ask me later ›')))));
     bg.focus();
     const x = await look(path);
@@ -108,7 +108,8 @@ function labelSure(f, label) {
     const finish = (v) => { if (!said) { said = true; done(v); } };
     modal(`Take “${f.name}” out of your library?`, h('div', {},
       h('p', {}, 'Its photos leave your library, search and AI tags, and won\'t go into copies.'),
-      h('p', { class: 'muted' }, 'The files stay where they are. Names, tags and stories you added are kept, and come back if you add it again.')),
+      h('p', { class: 'muted' }, 'The files stay where they are. Names, tags and stories you added are kept, and come back if you add it again.'),
+      label === 'private' ? h('p', { class: 'muted' }, 'This isn\'t a lock. Anyone with this drive can still open the folder.') : null),
     (close) => [h('button', { onclick: () => { finish(false); close(); } }, 'Cancel'),
       h('button', { class: 'primary', onclick: () => { finish(true); close(); } }, label === 'private' ? 'Mark as private' : 'Leave it out')], 'click-only', () => finish(false));
   });
