@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.82.3 — 2026-12-28
+
+The top of the window now says which drive your photos are on, with its name and not only a letter.
+
+- Press it to see how much room is left, or to switch to another drive.
+
+Fixed: opening a library from an older version could, rarely, show an error the first time.
+
 ## 2.82.2 — 2026-12-28
 
 Importing from a phone is calmer and clearer to read.

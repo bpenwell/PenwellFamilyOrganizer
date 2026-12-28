@@ -24,14 +24,13 @@ from __future__ import annotations
 import io
 import json
 import math
-import sqlite3
 import threading
 import time
 
 from PIL import Image
 
 from . import blur, jobs, metadata, thumbcache  # noqa: F401  (metadata lets Pillow open HEIC photos)
-from .catalog import Library, now
+from .catalog import Library, add_column, now
 
 VERSION = 1
 SAVE_EVERY = 2.0   # seconds between saves: each one makes the page's kept answers old
@@ -53,11 +52,7 @@ def ensure_schema(c) -> None:
     have = {r[1] for r in c.execute("PRAGMA table_info(people_hint)")}
     for col in ("body REAL", "face REAL", "v INTEGER"):
         if col.split()[0] not in have:
-            try:
-                c.execute(f"ALTER TABLE people_hint ADD COLUMN {col}")
-            except sqlite3.OperationalError as e:
-                if "duplicate column" not in str(e):  # another thread added it since the look above
-                    raise
+            add_column(c, "people_hint", col)
     c.commit()
 
 

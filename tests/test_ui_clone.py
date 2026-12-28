@@ -206,7 +206,7 @@ def test_the_button_never_waits_and_the_copy_goes_into_a_folder(page, env, tmp_p
     real, said = drives._posix_drives, {str(gift): {"letter": "F:", "label": "Backup Plus"}}  # as Windows calls them
     monkeypatch.setattr(drives, "_posix_drives", lambda: [{**d, **said.get(d["root"], {})} for d in real()])
     page.evaluate("Object.assign(S.drive, {letter: 'G:', label: 'Family Drive'}); showLibrary()")
-    assert page.inner_text(".drive-chip") == "G:"
+    assert page.inner_text(".drive-chip").split() == ["Family", "Drive", "(G:)"]
     page.evaluate("openClone()")
     page.wait_for_selector(".clone-drive")
     assert "Family Drive (G:)" in page.inner_text(".clone-from")

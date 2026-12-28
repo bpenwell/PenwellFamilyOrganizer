@@ -1373,6 +1373,8 @@ const ICON = {
   turnRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4.5v5h-5"/><path d="M19.4 9.5a8 8 0 1 0 .4 4.5"/></svg>',
   crop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 2.5v13a2 2 0 0 0 2 2h13"/><path d="M2.5 6.5h13a2 2 0 0 1 2 2v13"/></svg>',
   download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11M7.5 10.500 12 15l4.500-4.500M4 16.500v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+  drive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13.5 6 6.200A2 2 0 0 1 7.800 5h8.400a2 2 0 0 1 1.800 1.200l3 7.300V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 13.500h18M7 16.300h.01M11 16.300h6"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9.500 6 6 6-6"/></svg>',
   phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
 };
 function svgIcon(name) { const s = h('span', { class: 'svg-icon', 'aria-hidden': 'true' }); s.innerHTML = ICON[name]; return s; }
@@ -1474,13 +1476,35 @@ function runSearch(text) {
   renderView();
   if (fromHero && top && S.q) { top.focus(); top.setSelectionRange(top.value.length, top.value.length); }
 }
-// which drive is open, beside the library's name: only the letter where there is one ("G:"), else its short name
+// Which drive is open, under the library's name: "Seagate (H:)", or "Drive H:" for a drive without a name of its own
+// or with the library's. Pressed, it says what that drive is, how much room is left and how to open another one.
+const isLetter = (d) => /^[A-Z]:$/i.test(d.letter || '');
+function driveName(d) {
+  const label = (d.label || '').trim();
+  if (!isLetter(d)) return [label || d.letter, ''];
+  return label && label.toLowerCase() !== ((S.lib && S.lib.name) || '').trim().toLowerCase() ? [label, `(${d.letter})`] : ['Drive', d.letter];
+}
 function driveChip() {
   const d = S.drive;
   if (!d || !(d.letter || d.label)) return null;
-  const letter = /^[A-Z]:$/i.test(d.letter || '');
-  return h('span', { class: 'drive-chip', title: `You're on ${letter && d.label ? `${d.label} (${d.letter})` : d.label || d.letter}` }, letter ? d.letter : d.label);
+  const [name, letter] = driveName(d);
+  const b = h('button', { class: 'drive-chip', title: `Your photos are on ${name} ${letter}`.trim(), 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => driveMenu(b) },
+    svgIcon('drive'), h('span', { class: 'drive-label' }, name), letter ? h('span', { class: 'drive-letter' }, `\u00a0${letter}`) : null, h('span', { class: 'drive-more', 'aria-hidden': 'true' }, svgIcon('down')));
+  return b;
 }
+function driveMenu(btn) {
+  const d = S.drive;
+  const room = h('div', { class: 'drive-room' });
+  const show = ({ total, free }) => put(room, total ? [h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round((total - free) / total * 100)}%` } })),
+    h('div', { class: 'small muted' }, `${fmtBytes(free)} free of ${fmtBytes(total)}`)] : null);
+  show(d);
+  api('/api/drive-room').then(show).catch(() => {});  // an import may have filled it since it was opened
+  popMenu(btn, [
+    h('div', { class: 'drive-card' }, h('div', { class: 'drive-card-name' }, svgIcon('drive'), h('b', {}, driveName(d).join(' ').trim())),
+      h('div', { class: 'small' }, d.label === 'Home folder' ? 'Your photos are in this folder on your computer.' : 'Your photos are on this drive. Keep it plugged in while you use the app.'), room),
+    ['Switch drive', switchDrive]]);
+}
+async function switchDrive() { await api('/api/close', {}); showPicker(); }
 function showLibrary() {
   const search = h('input', { type: 'search', placeholder: ' ', value: S.q, 'aria-label': 'Search photos' });
   search.addEventListener('input', debounce(() => runSearch(search.value), 350));
@@ -1490,8 +1514,9 @@ function showLibrary() {
     h('header', { class: 'top' },
       h('div', { class: 'top-left' }, h('button', { class: 'logo-btn', title: 'Search home', 'aria-label': 'Search home', onclick: goHome },
         h('img', { class: 'logo', src: '/favicon.svg', alt: '', width: 24, height: 24 })),
-      h('button', { class: 'title', title: 'Search home', onclick: goHome }, S.lib.name || 'Family Photos'),
-      driveChip()),
+      h('div', { class: 'lib-id' },
+        h('button', { class: 'title', title: 'Search home', onclick: goHome }, S.lib.name || 'Family Photos'),
+        driveChip())),
       h('div', { class: 'search' }, search, searchHint(SEARCH_HINTS.photos), searchTip()),
       h('nav', { class: 'tabs', id: 'tabs' }, shownTabs().map(([k, label]) =>
         h('button', { class: (tabOf(S.view) === k ? 'on' : '') + (k === 'manage' && updateReady() ? ' shine' : ''), 'data-tab': k, onclick: () => openTab(k) },

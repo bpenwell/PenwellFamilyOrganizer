@@ -28,7 +28,7 @@ import urllib.request
 from PIL import Image
 
 from . import diag, faces, jobs, paths
-from .catalog import Library, now
+from .catalog import Library, add_column, now
 
 np, cv2 = faces.np, faces.cv2
 
@@ -105,9 +105,9 @@ _changes = threading.RLock()  # naming, matching and grouping, one at a time
 def ensure_schema(c) -> None:
     c.executescript(SCHEMA)
     if "turns" not in {r[1] for r in c.execute("PRAGMA table_info(pets)")}:
-        c.execute("ALTER TABLE pets ADD COLUMN turns INTEGER NOT NULL DEFAULT 0")
+        add_column(c, "pets", "turns INTEGER NOT NULL DEFAULT 0")
     if "look" not in {r[1] for r in c.execute("PRAGMA table_info(pet_scans)")}:
-        c.execute("ALTER TABLE pet_scans ADD COLUMN look INTEGER NOT NULL DEFAULT 1")
+        add_column(c, "pet_scans", "look INTEGER NOT NULL DEFAULT 1")
     c.commit()
 
 
