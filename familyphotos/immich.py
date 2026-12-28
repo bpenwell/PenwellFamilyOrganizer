@@ -646,7 +646,7 @@ class Immich:
         except BaseException:
             end(counts=False)
             raise
-        created = fields.get("fileCreatedAt") or fields.get("fileModifiedAt")
+        created = phones.first_date(fields.get("fileCreatedAt"), fields.get("fileModifiedAt"))
         entry.update(name=name, size=got, key=rx._key(name, got, created), saving=True)
         sums = digest.digest(), base64.b64encode(sha1.digest()).decode()
         clip = fields.get("visibility") == "hidden" and metadata.kind_for(name) == "video"

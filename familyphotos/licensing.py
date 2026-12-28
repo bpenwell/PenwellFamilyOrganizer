@@ -61,6 +61,7 @@ FREE_POSTS = {
     "/api/faces/answer", "/api/faces/delete",  # nobody needs a key to say no to face data, or to have it deleted
     "/api/pets/scan", "/api/pets/cancel", "/api/view-turn",
     "/api/printed/scan", "/api/printed/cancel", "/api/printed/read",  # only reads the photos; saving a date is locked
+    "/api/file-dates/scan",  # the same: it only reads
     "/api/vault/unlock", "/api/vault/lock",
     "/api/clone/finish",
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer

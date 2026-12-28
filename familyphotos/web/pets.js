@@ -180,7 +180,7 @@ function petRow(p, v) {
   return h('tr', { 'data-pet': p.name },
     h('td', { class: 'avatar' }, h('img', { src: `/pet/${p.pet_id}`, alt: '' })),
     h('td', {}, name),
-    h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; S.sub = null; window.scrollTo(0, 0); showLibrary(); } }, plural(p.photos, 'photo'))),
+    h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = ''; S.f.person = p.name; S.view = 'photos'; S.sub = null; window.scrollTo(0, 0); showLibrary(); } }, plural(p.photos, 'photo'))),
     h('td', {}, h('button', { class: p.suggested ? '' : 'link', onclick: () => petSorter(v, `${p.name}'s pictures`, `The ones the app is least sure of come first. Pick the right ones and press "Yes, ${p.name}", or the wrong ones and press "Not ${p.name}".`, `name=${encodeURIComponent(p.name)}`, p.name) },
       p.suggested ? `Check ${plural(p.suggested, 'guess', 'guesses')}` : petWord(p.pictures))),
     h('td', { class: 'row-actions' }, org ? h('button', { class: 'link bad', onclick: () => {

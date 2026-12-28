@@ -145,3 +145,13 @@ def test_faces_wait_for_a_yes_and_speech_for_a_key(opened, speech_works, monkeyp
     assert row(url, "transcribe")["setup"]["page"] == "licence"
     r = call(url, "/api/jobs/start", {"keys": ["transcribe", "aitags"]})
     assert not r["started"] and len(r["problems"]) == 2 and srv.STATE.transcribe is None
+
+
+def test_reading_the_dates_in_files_is_on_the_list_too(opened):  # noqa: F811
+    url, _lib = opened
+    srv.STATE.lib.conn().execute("UPDATE photos SET date_source='folder'")
+    srv.STATE.lib.conn().commit()
+    before = row(url, "filedates")
+    assert before["state"] == "todo" and before["left"] > 0 and 0 <= before["from"] <= before["to"]
+    assert call(url, "/api/jobs/start", {"keys": ["filedates"]}) == {"started": ["filedates"], "problems": []}
+    _until(lambda: row(url, "filedates")["state"] == "done")

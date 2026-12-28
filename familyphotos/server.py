@@ -18,7 +18,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, ahead, ai_tags, always, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, longtasks, merge,
+from . import (__version__, ahead, ai_tags, always, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, labels, licensing, livephotos, longtasks, merge,
                metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress
 from .catalog import Library, now
@@ -53,6 +53,7 @@ class AppState:
         self.merge_look = None    # merge.Look
         self.merging = None       # merge.Merger
         self.comparing = None     # samefolders.Compare
+        self.file_dates = None    # filedates.Check
         self.checking_copy = None  # secondcheck.Check
         self.sharpen_setup = sharpen.Setup()
         self.transcribe: transcribe.TranscribeJob | None = None
@@ -391,7 +392,7 @@ def close_library() -> None:
             if scan:
                 scan.cancel()
         for job in (STATE.deleting, STATE.vault_job, STATE.reorganizing, STATE.phone_import, STATE.cloning, STATE.merging,
-                    STATE.comparing, STATE.checking_copy):
+                    STATE.comparing, STATE.file_dates, STATE.checking_copy):
             if job:
                 job.stop.set()
         if STATE.merge_look:
@@ -400,7 +401,7 @@ def close_library() -> None:
         STATE.warmer = STATE.posters = STATE.transcribe = STATE.wifi = STATE.keeper = None
         STATE.phone_listers = {}
         STATE.airdrop = None
-        STATE.comparing = STATE.checking_copy = None
+        STATE.comparing = STATE.file_dates = STATE.checking_copy = None
         if STATE.lib:
             STATE.lib.release()
         STATE.lib = STATE.drive = None
@@ -665,6 +666,8 @@ def _start_task(lib: Library, key: str) -> None:
             start_faces()
     elif key == "pets":
         start_pets()
+    elif key == "filedates":
+        file_dates_action("/api/file-dates/scan", {})
     elif key == "printed":
         start_printed()
     elif key == "transcribe":
@@ -1239,6 +1242,10 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
         out["printed"] = printed.waiting(lib)
     except Exception:
         out["printed"] = 0
+    try:
+        out["file_dates"] = filedates.waiting(lib)
+    except Exception:  # noqa: BLE001
+        out["file_dates"] = 0
     try:
         out["early"] = tooearly.waiting(lib)
     except Exception as e:  # noqa: BLE001
@@ -2675,6 +2682,33 @@ def printed_action(path: str, body: dict) -> dict:
     raise ApiError(404, "Unknown request.")
 
 
+def file_dates_page() -> dict:
+    lib = STATE.require_lib()
+    job = STATE.file_dates.status() if STATE.file_dates and STATE.file_dates.lib.lib_dir == lib.lib_dir else None
+    return {"job": job, "to_check": filedates.to_check(lib), **filedates.listing(lib)}
+
+
+def file_dates_action(path: str, body: dict) -> dict:
+    if path == "/api/file-dates/scan":  # only reads
+        lib = STATE.require_lib()
+        with STATE.lock:
+            if not (STATE.file_dates and STATE.file_dates.running()):
+                STATE.file_dates = filedates.Check(lib, busy=lambda: STATE.scanning() or bool(STATE.moving_files())).start()
+        return STATE.file_dates.status()
+    lib = STATE.require_organize()
+    ids = [int(i) for i in body.get("ids") or []]
+    if path == "/api/file-dates/no":
+        return {"changed": filedates.dismiss(lib, ids)}
+    if path == "/api/file-dates/use":
+        ids = filedates.use(lib, None if body.get("all_sure") else ids)
+    elif path == "/api/file-dates/undo":
+        ids = filedates.undo(lib, None if body.get("all") else ids)
+    else:
+        raise ApiError(404, "Unknown request.")
+    moving, waits = _dates_changed(lib, ids) if ids else (0, 0)
+    return {"ids": ids, "changed": len(ids), "moving": moving, "waits": waits}
+
+
 def early_action(path: str, body: dict) -> dict:
     lib = STATE.require_organize()
     if path == "/api/early/ok":
@@ -3523,6 +3557,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ids": faces.alike(STATE.require_lib(), int((params.get("id") or ["0"])[0]))})
         if path == "/api/early":
             return self._json(tooearly.listing(STATE.require_lib()))
+        if path == "/api/file-dates":
+            return self._json(file_dates_page())
         if path == "/api/printed":
             return self._json(printed_page())
         if path == "/api/pets":
@@ -4066,6 +4102,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(faces_action(path, body))
         if path.startswith("/api/early/"):
             return self._json(early_action(path, body))
+        if path.startswith("/api/file-dates/"):
+            return self._json(file_dates_action(path, body))
         if path.startswith("/api/printed/"):
             return self._json(printed_action(path, body))
         if path == "/api/pets/scan":
@@ -4805,6 +4843,7 @@ def must_finish() -> dict | None:
         (STATE.cloning, STATE.cloning and STATE.cloning.running()),
         (STATE.merging, STATE.merging and STATE.merging.running()),
         (STATE.comparing, STATE.comparing and STATE.comparing.running()),
+        (STATE.file_dates, STATE.file_dates and STATE.file_dates.running()),
         (STATE.checking_copy, STATE.checking_copy and STATE.checking_copy.running()),
     ):
         if going:
@@ -4855,6 +4894,8 @@ def restart_into(new_exe: str) -> None:
             STATE.merging.stop.set()
         if STATE.comparing:
             STATE.comparing.stop.set()
+        if STATE.file_dates:
+            STATE.file_dates.stop.set()
         if STATE.checking_copy:  # it goes on where it was the next time
             STATE.checking_copy.stop.set()
         if STATE.vault_job:  # a hide stops between photos: each one is sealed and checked before its original goes
@@ -4872,7 +4913,7 @@ def restart_into(new_exe: str) -> None:
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,
               STATE.sharpening and STATE.sharpening.thread, ai_tags.RUNNER and ai_tags.RUNNER.thread,
               STATE.cloning and STATE.cloning.thread, STATE.merging and STATE.merging.thread,
-              STATE.comparing and STATE.comparing.thread, STATE.checking_copy and STATE.checking_copy.thread, STATE.keeper and STATE.keeper.thread]:
+              STATE.comparing and STATE.comparing.thread, STATE.file_dates and STATE.file_dates.thread, STATE.checking_copy and STATE.checking_copy.thread, STATE.keeper and STATE.keeper.thread]:
         if t is not None and t.is_alive():
             t.join(10)
     with STATE.lock:

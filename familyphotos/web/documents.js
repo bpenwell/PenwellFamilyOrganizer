@@ -145,7 +145,7 @@ function documentChips(r) {
   put(box);
   if (DOC.takenOff) add(box, takenOffNote(DOC.takenOff, () => { Object.assign(DOC, DOC.takenOff.saved, { takenOff: null }); renderView(); }));
   for (const c of r.chips) {
-    const kind = c.type === 'tag' ? c.group : c.type === 'years' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'exact' ? 'exactly' : c.type === 'text' ? 'words' : 'type';
+    const kind = c.type === 'tag' ? 'words' : c.type === 'years' || c.type === 'date' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'exact' ? 'exactly' : c.type === 'text' ? 'words' : 'type';
     add(box, h('span', { class: 'chip word' }, h('b', {}, kind), c.label, chipX(c, (q) => { DOC.q = q; renderView(); })));
   }
   for (const [label, k] of documentFilters()) {

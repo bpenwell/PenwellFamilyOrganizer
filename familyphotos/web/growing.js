@@ -88,7 +88,7 @@
       h('div', { class: 'row' }, box, save));
   }
 
-  const seePhotos = (name) => { resetFilterOnly(); S.mode = 'search'; S.q = name; S.view = 'photos'; window.scrollTo(0, 0); showLibrary(); };
+  const seePhotos = (name) => { resetFilterOnly(); S.mode = 'search'; S.q = ''; S.f.person = name; S.view = 'photos'; window.scrollTo(0, 0); showLibrary(); };
 
   function notes(d) {
     const many = (n, one, more) => (n === 1 ? one : `${n.toLocaleString()} ${more}`);

@@ -932,7 +932,7 @@ async function viewPeopleMap(v, sub) {
       });
       g.addEventListener('pointerup', () => { drag = null; });
       g.addEventListener('click', () => { if (!moved) personDetailsDialog(nodes[i].name, () => keepScroll(renderView)); });
-      g.addEventListener('dblclick', () => { resetFilterOnly(); S.q = nodes[i].name; S.view = 'photos'; S.sub = null; showLibrary(); });
+      g.addEventListener('dblclick', () => { resetFilterOnly(); S.q = ''; S.f.person = nodes[i].name; S.view = 'photos'; S.sub = null; showLibrary(); });
       g.addEventListener('keydown', (e) => { if (e.key === 'Enter') personDetailsDialog(nodes[i].name, () => keepScroll(renderView)); });
     });
     put(holder, svg);
@@ -987,7 +987,7 @@ async function viewPeople(v) {
     const tr = h('tr', { 'data-person': p.name },
       h('td', { class: 'avatar' }, f && f.face_id ? h('img', { src: `/face/${f.face_id}`, alt: '' }) : h('span', { class: 'noface' }, p.name.slice(0, 1).toUpperCase())),
       h('td', {}, rn, p.relation ? h('div', { class: 'small muted' }, p.relation) : null),
-      h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = p.name; S.view = 'photos'; window.scrollTo(0, 0); showLibrary(); } }, plural(p.n, 'photo'))),
+      h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = ''; S.f.person = p.name; S.view = 'photos'; window.scrollTo(0, 0); showLibrary(); } }, plural(p.n, 'photo'))),
       h('td', {}, f ? h('button', { class: f.suggested ? '' : 'link', title: `See, check and move ${p.name}'s faces`, onclick: () => personDialog(p, v) },
         f.suggested ? `Check ${plural(f.suggested, 'guess', 'guesses')}` : plural(f.confirmed + f.auto, 'face')) : h('span', { class: 'muted small' }, '—')),
       h('td', {}, bd), h('td', {}, al),

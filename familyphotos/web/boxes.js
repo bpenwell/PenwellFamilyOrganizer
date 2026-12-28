@@ -23,7 +23,7 @@ const BOXES = [
     items: [{ tool: 'longtasks' }, { tool: 'screenshots' }, { tool: 'dupes' }, { tool: 'blurry' }, { tool: 'thumbs' }, { tool: 'samefolders' }, { tool: 'organize', line: 'Sort everything by year, event, person or place.', status: true },
       { tool: 'original', line: 'Open a folder by the name it had before it was sorted.' }, { tool: 'dates' }, { place: 'archive' }, { tool: 'deleted', when: (m) => m.deleted > 0 }],
     status: (m) => [m.paused ? `${plural(m.paused, 'task')} paused` : '', m.screenshots ? plural(m.screenshots, 'screenshot') : '', m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
-      m.early ? `${plural(m.early, 'date')} can't be right` : '', m.printed ? `${plural(m.printed, 'printed date')} to check` : '', m.dates ? `${plural(m.dates, 'date')} to save` : '',
+      m.file_dates ? `${plural(m.file_dates, 'date')} to fix` : '', m.early ? `${plural(m.early, 'date')} can't be right` : '', m.printed ? `${plural(m.printed, 'printed date')} to check` : '', m.dates ? `${plural(m.dates, 'date')} to save` : '',
       toMove(m) ? `${plural(toMove(m), 'photo')} to move` : ''].filter(Boolean).join(' · ') },
   { key: 'people', icon: '☺', title: 'People and tags', blurb: 'Name faces and events. Let AI suggest tags.',
     items: [{ place: 'people', line: 'Name faces and pets. Add birthdays.' }, { place: 'events' }, { tool: 'tagging' }, { place: 'review', when: () => S.lib.stats.review > 0 }, { tool: 'transcribe' }],

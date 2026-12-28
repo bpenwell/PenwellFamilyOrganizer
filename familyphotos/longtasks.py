@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 
-from . import ai_tags, diag, faces, jobs, paths, pets, printed, scanner, secondcheck, speechoffer, tones, transcribe, videos
+from . import ai_tags, diag, faces, filedates, jobs, paths, pets, printed, scanner, secondcheck, speechoffer, tones, transcribe, videos
 from .catalog import Library
 
 SPEEDS = "task-speeds.json"
@@ -23,7 +23,7 @@ REMEMBER = 3600.0 # older runs count for at most this many seconds, so another d
 GUESS = {
     ("tiles", "items"): 0.01, ("posters", "items"): 1.5, ("documents", "items"): 0.4, ("looks", "items"): 0.015, ("sharpness", "items"): 0.012,
     ("screenshots", "items"): 0.02, ("bestshot", "items"): 0.04, ("tones", "items"): 0.004, ("faces", "photos"): 0.2, ("pets", "photos"): 0.05,
-    ("printed", "photos"): 0.25, ("printed", "video seconds"): 150 / 3600, ("aitags", "events"): 12.0,
+    ("printed", "photos"): 0.25, ("printed", "video seconds"): 150 / 3600, ("aitags", "events"): 12.0, ("filedates", "photos"): 0.03,
     ("clone", "bytes"): 1 / 70e6, ("secondcheck", "bytes"): 1 / 100e6, ("reorganize", "files"): 0.1,
 }
 LOW, HIGH = 0.6, 2.0          # a guess is a range
@@ -75,7 +75,7 @@ def takes(key: str, unit: str, n: float) -> tuple[float, float] | None:
     one = GUESS.get((key, unit))
     if one is None:
         return None
-    if unit not in ("bytes", "events", "files"):  # the processor does these
+    if unit not in ("bytes", "events", "files") and key != "filedates":  # the processor does these
         one *= max(0.5, min(2.0, 4 / jobs.CPUS)) * 100 / jobs.cpu_limit()
     return n * one * LOW, n * one * HIGH
 
@@ -141,6 +141,7 @@ BY_ITSELF = (
 ASKED_FOR = {
     "faces": "Looking for faces",
     "pets": "Looking for pets",
+    "filedates": "Reading the dates in your files",
     "printed": "Reading printed dates",
     "transcribe": "Writing down what's said in videos",
     "tones": "Checking the colors of your photos",
@@ -197,6 +198,12 @@ def _pets(lib: Library, state) -> dict | None:
     job = state.pets if state.pets and state.pets.lib.lib_dir == lib.lib_dir else None
     n = _count(lib, "pets", job, lambda: pets.to_check(lib))
     return _row("pets", ASKED_FOR["pets"], _live(job), n, "photos", takes("pets", "photos", n), download_mb=0 if sup["models_ready"] else sup["download_mb"])
+
+
+def _file_dates(lib: Library, state) -> dict:
+    job = state.file_dates if state.file_dates and state.file_dates.lib.lib_dir == lib.lib_dir else None
+    n = _count(lib, "filedates", job, lambda: filedates.to_check(lib))
+    return _row("filedates", ASKED_FOR["filedates"], _live(job), n, "photos", takes("filedates", "photos", n))
 
 
 def _printed(lib: Library, state) -> dict | None:
@@ -288,7 +295,8 @@ def overview(lib: Library, state, unlocked: bool) -> dict:
     """Everything for the page. One task that can't be counted doesn't take the others with it."""
     rows: list[dict] = []
     for fn in (lambda: [_scan(lib, state)], lambda: _by_itself(lib, state), lambda: [_faces(lib, state)], lambda: [_pets(lib, state)],
-               lambda: [_printed(lib, state)], lambda: [_speech(lib, state, unlocked)], lambda: [_colors(lib, state)], lambda: [_ai(lib, unlocked)]):
+               lambda: [_file_dates(lib, state)], lambda: [_printed(lib, state)],
+               lambda: [_speech(lib, state, unlocked)], lambda: [_colors(lib, state)], lambda: [_ai(lib, unlocked)]):
         try:
             rows += [r for r in fn() if r]
         except Exception as e:  # noqa: BLE001

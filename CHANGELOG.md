@@ -2,6 +2,26 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.77.0 — 2026-12-28
+
+You can now have the app fix photos that are in the wrong year, from the date saved inside each photo and video.
+
+- Open Manage › Clean up › Dates and press "Check the dates".
+- You see the new dates first, and you can undo them. Your photos are only moved, never changed.
+- Fixed: photos from a phone could all get the day they were imported or put on that phone.
+
+Search now finds a word wherever it is, so typing "email" also finds your tags "Email to Alex" and "Email to Sam".
+
+- Just type. You no longer need to pick a tag from the list first.
+- It looks in tags, names, places, events, dates, stories, and folder and file names.
+- "Found in" under the search box shows where the word turned up. Press a tag there to see only its photos.
+
+## 2.76.1 — 2026-12-28
+
+Fixed: the "Is this them?" question after Find face could be partly hidden behind the progress bar at the bottom.
+
+- The words of "Look for faces in your photos?" are back inside its box, too.
+
 ## 2.76.0 — 2026-12-28
 
 You can now copy your drive into a folder on the other drive, and start right away instead of waiting for "Checking this drive first".

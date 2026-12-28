@@ -101,7 +101,7 @@ const STEPS = [
     idle: 'Nothing yet. Dates you fix wait here.',
     why: 'Save your fixed dates in the files, so other apps show them too.',
     tip: 'Hand-Down Drive shows the dates you fixed already. Only other apps need them in the file.',
-    left: (m) => (m.dates == null ? null : m.dates + (m.printed || 0) + (m.early || 0)) },
+    left: (m) => (m.dates == null ? null : m.dates + (m.file_dates || 0) + (m.printed || 0) + (m.early || 0)) },
   // only when there are some: most drives have none
   { key: 'thumbs', tool: true, optional: true, title: 'Thumbnails',
     why: 'Clear out small pictures that other programs made.',
