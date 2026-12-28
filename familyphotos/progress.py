@@ -23,7 +23,7 @@ import json
 import os
 
 from . import growing
-from .catalog import Library, now
+from .catalog import Library, add_column, now
 from .metadata import DOC_EXTS
 
 SCHEMA = """
@@ -46,7 +46,7 @@ PAUSE = _dt.timedelta(hours=24)  # a drive from before this page existed: its fi
 def ensure_schema(c) -> None:
     c.execute(SCHEMA)
     if "until" not in {r[1] for r in c.execute(f"PRAGMA table_info({TABLE})")}:
-        c.execute(f"ALTER TABLE {TABLE} ADD COLUMN until TEXT")
+        add_column(c, TABLE, "until TEXT")
 
 
 def _has(c, table: str) -> bool:
