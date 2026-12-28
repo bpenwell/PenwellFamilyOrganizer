@@ -2,6 +2,10 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.84.1 — 2026-12-28
+
+Fixed: the Activity window could show only one task, or none, while the app was busy with several.
+
 ## 2.84.0 — 2026-12-28
 
 Hand-Down Drive now tells you when Immich is open on your phone but has stopped sending, and what to do.
