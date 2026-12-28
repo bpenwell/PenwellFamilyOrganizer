@@ -63,6 +63,13 @@ Immich can send without the import page, and the 10 and 30 minute stops don't ap
 * It needs a key, as every import. Turning it off never does.
 * Starting with the computer isn't built (see the GitHub issues).
 
+## Which date a photo gets
+
+The date inside the file, always (`metadata.read_metadata`; for a video the day it was filmed, not the day it was exported). The app's form also has `fileCreatedAt` and
+`fileModifiedAt`, but after photos were put on a new phone those can be that day for every photo. They only count for a file without a date of its own, and then the earlier of
+the two. Until 2.75 the import folder went by `fileCreatedAt` alone, because a file was read under a made-up name without an ending, and photos whose own date was
+a little unsure kept the import's month. Manage › Clean up › Dates finds and fixes those (`filedates.py`).
+
 ## How fast
 
 * The app sends **three files at a time**. That number is fixed in the app: no setting changes it, and a server can't ask for more. (A slider was

@@ -389,6 +389,11 @@ class Library:
 
                     _early_schema(c)
                     c.commit()
+                if "file_dates" not in have:  # the dates inside the files, where they differ from the library's
+                    from .filedates import ensure_schema as _file_dates_schema
+
+                    _file_dates_schema(c)
+                    c.commit()
                 from .people import ensure_schema as _people_schema  # details and relationships (v2.3)
 
                 _people_schema(c)

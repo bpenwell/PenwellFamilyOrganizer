@@ -879,20 +879,22 @@ def _build_events(lib: Library) -> None:
 EVENT_LEVEL_GROUPS = ("Events", "Places", "Setting")
 
 
-def regroup_events(lib: Library, apply: bool = False) -> dict:
+def regroup_events(lib: Library, apply: bool = False, only: set[int] | None = None) -> dict:
     """Split existing events that mix years, or mix dated photos with undated ones.
 
     The biggest part keeps the event, its name and anything confirmed. Photos that move to a new
     event lose the tags Claude gave the *whole old event* (its name, place, setting), since
     those described the old grouping; the new events go back to Claude. Tags the family added, tags
     from the files, and Claude's per-photo tags (bonfire, boat...) all stay. Confirmed events are
-    never touched. With apply=False nothing changes; it only reports what would happen.
+    never touched. With apply=False nothing changes; it only reports what would happen. `only`: just these events.
     """
     c = lib.conn()
     report = {"events_checked": 0, "events_split": 0, "photos_moved": 0, "new_events": 0,
               "claude_tags_removed": 0, "examples": [], "applied": apply}
     events = c.execute("SELECT * FROM events WHERE status != 'confirmed' AND photo_count > 0").fetchall()
     for ev in events:
+        if only is not None and ev["id"] not in only:
+            continue
         rows = c.execute(
             "SELECT id, folder, taken_at, date_source FROM photos WHERE event_id=? AND status NOT IN ('missing','archived')", (ev["id"],)
         ).fetchall()
