@@ -118,7 +118,7 @@ def test_card_buttons_say_and_do_only_what_is_shown(lib, monkeypatch):
             card.locator(".rv-tile").first.wait_for()
             assert f"Showing 2 of {len(pids)} photos" in card.inner_text()
             keep = card.locator(".rv-head button.rv-yes")
-            assert keep.inner_text() == "✓ Keep on these 2"
+            assert keep.inner_text() == "Keep on these 2"
             assert f"Decide for all {len(pids)} photos" in card.inner_text()
             keep.click()
             # only the 2 shown changed; the card brings in the next ones

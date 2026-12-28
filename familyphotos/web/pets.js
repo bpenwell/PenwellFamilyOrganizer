@@ -21,7 +21,7 @@ const petNamed = (r) => `Named ${petWord(r.named)} ${r.name}, now in ${plural(r.
 function petTile(p, on, cls, list, tip) {
   const el = h('button', { class: 'face pet' + (on.has(p.id) ? ` ${cls}` : ''), 'aria-pressed': String(on.has(p.id)), title: `${faceDate(p)}\n${p.path}\n${tip} Double-click to open the photo.` },
     h('img', { src: petSrc(p), alt: `A ${p.species}`, loading: 'lazy' }),
-    cls === 'picked' && p.source ? h('span', { class: `src src-${p.source}` }, p.source === 'user' ? '✓' : p.source === 'auto' ? 'auto' : '?') : null);
+    cls === 'picked' && p.source ? h('span', { class: `src src-${p.source}` }, p.source === 'user' ? icon('check') : p.source === 'auto' ? 'auto' : '?') : null);
   el.addEventListener('click', () => {
     if (on.has(p.id)) on.delete(p.id); else on.add(p.id);
     el.classList.toggle(cls, on.has(p.id));

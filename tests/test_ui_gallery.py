@@ -96,7 +96,7 @@ def test_i_key_hides_the_details_until_the_photo_is_closed(page):
     pg = page
     pg.click("#grid .cell img")
     pg.wait_for_selector(".viewer .info h2")
-    assert pg.locator(".viewer .vmain button", has_text="ⓘ").count() == 0
+    assert pg.locator(".viewer .vmain button", has_text="details").count() == 0
     pg.keyboard.press("i")
     assert not pg.is_visible(".viewer .info")
     stage = pg.eval_on_selector(".viewer .stage", "s => s.getBoundingClientRect().width")

@@ -186,7 +186,7 @@ def test_ui_select_remove_then_keep_the_rest_and_rename(lib, monkeypatch):
             card.locator(".rv-selbar button", has_text="Remove picked").click()
             rest = card.locator(".rv-selbar button.rv-rest")
             rest.wait_for()
-            assert rest.inner_text() == f"✓ Keep on the other {n - 3} here"
+            assert rest.inner_text() == f"Keep on the other {n - 3} here"
             s = st(dog)
             assert sorted(s.values()).count("rejected") == 3 and sorted(s.values()).count("review") == n - 3
             removed = [pid for pid, v in s.items() if v == "rejected"]

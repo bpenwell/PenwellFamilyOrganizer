@@ -63,7 +63,7 @@
         onmousemove: () => { if (active !== i) setActive(i); },
         onclick: () => choose(i),
       },
-      h('span', { class: 'sg-icon', 'aria-hidden': 'true' }, it.kind === 'Recent' ? '↺' : it.clear ? '×' : '⌕'),
+      h('span', { class: 'sg-icon', 'aria-hidden': 'true' }, icon(it.kind === 'Recent' ? 'recent' : it.clear ? 'close' : 'search')),
       h('span', { class: 'sg-label' }, it.kind === 'Recent' ? marked(it.label, typed) : [it.query.slice(0, it.query.length - it.label.length), marked(it.label, it.typed)],
         it.detail ? h('span', { class: 'sg-detail' }, it.detail) : null),
       h('span', { class: 'sg-meta' }, it.kind === 'Recent' ? 'Recent' : it.kind,
