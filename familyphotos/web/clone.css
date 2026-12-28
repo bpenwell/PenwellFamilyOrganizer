@@ -56,3 +56,4 @@
 .clone-labels { border: 0; padding: 0; margin: 10px 0; display: grid; gap: 6px; min-width: 0; }
 .clone-labels legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
 .clone-labels-stay { margin: 2px 0 0; }
+.clone-keep-line { display: flex; align-items: center; gap: 4px; }

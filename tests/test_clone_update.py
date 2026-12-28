@@ -479,3 +479,48 @@ def test_an_update_doesnt_name_who_is_only_in_photos_that_stay(lib, env, tmp_pat
     assert not copy.conn().execute("SELECT 1 FROM stories WHERE body='Between us.'").fetchone()
     assert not copy.conn().execute("SELECT 1 FROM people WHERE name='Zoe Quill'").fetchone()
     copy.close()
+
+
+def test_what_they_did_there_stays_through_every_later_update(lib, env, tmp_path, monkeypatch):  # noqa: F811
+    """Not only through the next one: a tag they added went away with the second update."""
+    gift = _two_drives(env, tmp_path, monkeypatch)
+    c = lib.conn()
+    a, b = [r[0] for r in c.execute("SELECT path FROM photos WHERE kind='photo' AND status='ok' ORDER BY id LIMIT 2")]
+    lib.set_tag(_id(lib, a), "Keywords", "Porch", "user", 1.0, "ok")
+    c.execute("INSERT INTO stories(target, target_key, body, created_at) VALUES ('photo', ?, 'ours', ?)", (b, OLD))
+    c.commit()
+    copy = _made(lib, gift)
+    copy.set_tag(_id(copy, a), "Keywords", "Theirs", "user", 1.0, "ok")
+    copy.conn().execute("UPDATE stories SET body='as they tell it', updated_at='2021-01-01T00:00:00'")
+    copy.conn().execute("UPDATE photo_tags SET updated_at='2021-01-01T00:00:00' WHERE tag_id=?", (copy.tag_id("Keywords", "Theirs"),))
+    copy.conn().commit()
+    copy.close()
+
+    def update(month):  # as if it was made in the middle of that month
+        c.commit()
+        assert _update(lib, gift).result["finished"]
+        m = os.path.join(gift, drives.LIB_DIR, "library.json")
+        info = json.load(open(m))
+        json.dump({**info, "updated_at": f"2022-0{month}-15T00:00:00"}, open(m, "w"))
+
+    def tag(name, month):
+        lib.set_tag(_id(lib, a), "Keywords", name, "user", 1.0, "ok")
+        c.execute("UPDATE photo_tags SET updated_at=? WHERE tag_id=?", (f"2022-0{month}-01T00:00:00", lib.tag_id("Keywords", name)))
+
+    for month, new in enumerate(("One", "Two", "Three"), 1):  # something changes here each time, the story too
+        tag(new, month)
+        c.execute("UPDATE stories SET body=?, updated_at=?", (f"ours {new}", f"2022-0{month}-01T00:00:00"))
+        update(month)
+        copy = _open(gift)
+        assert {"Keywords/Theirs", "Keywords/Porch", f"Keywords/{new}"} <= set(_tags(copy, a)), new
+        assert copy.conn().execute("SELECT body FROM stories").fetchone()[0] == "as they tell it"
+        copy.close()
+    # a tag that came with an update and is renamed here since is renamed there, too
+    c.execute("DELETE FROM photo_tags WHERE tag_id=?", (lib.tag_id("Keywords", "One"),))
+    c.execute("DELETE FROM tags WHERE name='One'")
+    tag("First", 4)
+    update(4)
+    copy = _open(gift)
+    got = set(_tags(copy, a))
+    copy.close()
+    assert "Keywords/One" not in got and {"Keywords/First", "Keywords/Theirs"} <= got

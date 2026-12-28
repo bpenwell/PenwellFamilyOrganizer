@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 
-from . import ai_tags, diag, faces, filedates, jobs, knownsums, paths, pets, printed, scanner, secondcheck, speechoffer, tones, transcribe, videos
+from . import ai_tags, diag, faces, filedates, jobs, paths, pets, printed, scanner, secondcheck, speechoffer, tones, transcribe, videos
 from .catalog import Library
 
 SPEEDS = "task-speeds.json"
@@ -24,7 +24,7 @@ GUESS = {
     ("tiles", "items"): 0.01, ("posters", "items"): 1.5, ("documents", "items"): 0.4, ("looks", "items"): 0.015, ("sharpness", "items"): 0.012,
     ("screenshots", "items"): 0.02, ("bestshot", "items"): 0.04, ("tones", "items"): 0.004, ("faces", "photos"): 0.2, ("pets", "photos"): 0.05,
     ("printed", "photos"): 0.25, ("printed", "video seconds"): 150 / 3600, ("aitags", "events"): 12.0, ("filedates", "photos"): 0.03,
-    ("phonesums", "bytes"): 1 / 100e6, ("clone", "bytes"): 1 / 70e6, ("secondcheck", "bytes"): 1 / 100e6, ("reorganize", "files"): 0.1,
+    ("clone", "bytes"): 1 / 70e6, ("secondcheck", "bytes"): 1 / 100e6, ("reorganize", "files"): 0.1,
 }
 LOW, HIGH = 0.6, 2.0          # a guess is a range
 BYTES_A_SECOND = 1.5e6        # of a video whose length isn't known, where no other video says it better
@@ -145,7 +145,6 @@ ASKED_FOR = {
     "printed": "Finding Printed Dates",
     "transcribe": "Video Transcription",
     "tones": "Checking Photo Colors",
-    "phonesums": "Matching Phone Photos",
     "aitags": "AI Tags",
 }
 ORDER = ("scan", *(b[0] for b in BY_ITSELF), *ASKED_FOR)
@@ -234,15 +233,6 @@ def _speech(lib: Library, state, unlocked: bool) -> dict | None:
                 setup=setup if unlocked else {"text": "Needs a key", "page": "licence"})
 
 
-def _phone_sums(lib: Library, state) -> dict | None:
-    """Only where a phone sends with Immich."""
-    job = state.phone_sums if state.phone_sums and state.phone_sums.lib.lib_dir == lib.lib_dir else None
-    if not job and not lib.meta_get(knownsums.WANTED, ""):
-        return None
-    n, size = _count(lib, "phonesums", job, lambda: knownsums.left(lib))
-    return _row("phonesums", ASKED_FOR["phonesums"], _live(job), n, "photos", takes("phonesums", "bytes", size))
-
-
 def _colors(lib: Library, state) -> dict:
     job = state.tones if state.tones and state.tones.lib.lib_dir == lib.lib_dir else None
     st = _live(job)
@@ -308,7 +298,7 @@ def overview(lib: Library, state, unlocked: bool) -> dict:
     rows: list[dict] = []
     for fn in (lambda: [_scan(lib, state)], lambda: _by_itself(lib, state), lambda: [_faces(lib, state)], lambda: [_pets(lib, state)],
                lambda: [_file_dates(lib, state)], lambda: [_printed(lib, state)],
-               lambda: [_speech(lib, state, unlocked)], lambda: [_colors(lib, state)], lambda: [_phone_sums(lib, state)], lambda: [_ai(lib, unlocked)]):
+               lambda: [_speech(lib, state, unlocked)], lambda: [_colors(lib, state)], lambda: [_ai(lib, unlocked)]):
         try:
             rows += [r for r in fn() if r]
         except Exception as e:  # noqa: BLE001

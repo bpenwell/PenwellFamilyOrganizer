@@ -113,22 +113,12 @@ function phRemovePhone(p, redraw) {
     } }, 'Remove')], 'click-only');
 }
 
-// Photos that are on the drive don't have to be sent: how far the app is with finding them (knownsums.py). null: nothing to say
-function phKnown(im) {
-  const k = im.known || {};
-  if (['working', 'waiting', 'paused'].includes(k.state)) {
-    const how = k.state === 'paused' ? 'paused' : [k.percent ? `${k.percent}%` : '', k.state === 'working' && k.eta != null ? fmtEta(k.eta) : ''].filter(Boolean).join(', ');
-    return { text: `Finding photos your phone can skip${how ? `: ${how}` : ''}`, tip: 'These are on your drive already. Turn on Enable Backup when this is done, or Immich sends some of them again.' };
-  }
-  return k.untold ? { text: 'Close Immich on your phone and open it again. Then it skips the photos your drive already has.', now: true } : null;
-}
-
 // Redrawn only when something on it changed, so nothing moves under the pointer. `counts`: how many ever came from each phone, left out while
 // photos come in and on the finish screen, where the big line counts them
 function phPhoneList(host, w, redraw, counts = false) {
   const list = (w.immich || {}).phones || [];
-  const known = phKnown(w.immich || {});
-  const key = JSON.stringify([known, list.map((p) => [p.id, p.name, p.named, phState(p), counts && p.sent])]);
+  const skipping = !!(w.immich || {}).skipping;  // it sends photos that are here, and hears which ones it can leave out (knownsums.py)
+  const key = JSON.stringify([skipping, list.map((p) => [p.id, p.name, p.named, phState(p), counts && p.sent])]);
   if (host.dataset.key === key) return;
   host.dataset.key = key;
   put(host, h('b', { class: 'ph-type-head' }, list.length > 1 ? 'Your phones' : 'Your phone'),
@@ -137,6 +127,7 @@ function phPhoneList(host, w, redraw, counts = false) {
         counts && p.sent ? h('span', { class: 'small muted ph-phone-sent' }, `${plural(p.sent, 'photo')} saved`) : null),
       h('div', { class: 'ph-phone-do small' }, h('button', { class: 'link', onclick: () => phNamePhone(p, redraw) }, p.named ? 'Rename' : 'Name it'),
         h('button', { class: 'link', onclick: () => phAddPhone(p) }, 'Sign in again'), h('button', { class: 'link', onclick: () => phRemovePhone(p, redraw) }, 'Remove'))))),
-    known ? h('div', { class: 'ph-known small' + (known.now ? ' now' : ''), role: 'status' }, known.text, known.tip ? [' ', infoTip(known.tip)] : null) : null,
+    skipping ? h('div', { class: 'ph-known small', role: 'status' }, 'Some of these are on your drive already. Your phone is told to skip them.', ' ',
+      infoTip('You don\'t have to wait for this. A few may still be sent before your phone hears of it. They are never saved twice.')) : null,
     h('button', { class: 'ph-add-phone', onclick: () => phAddPhone() }, 'Add another phone'));
 }

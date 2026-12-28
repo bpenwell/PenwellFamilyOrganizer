@@ -7,7 +7,7 @@
    A copy made earlier can be brought up to date: only what's new goes onto it (clone_update.py). */
 
 const CLONE = { info: null, pick: null, archive: false, extras: new Set(), resumed: null, news: {}, into: {}, others: false,
-  labels: new Set(['Family']), upd: {} }; // labels that go along: for a new copy, and for each copy made earlier
+  labels: new Set(['Family']), upd: {}, keep: new Set(), updKeep: {} }; // labels that go along: for a new copy, and for each copy made earlier. `keep`: 'speech' and 'pets' that don't
 const CLONE_ACTIVE = ['working', 'paused', 'waiting', 'stopping'];
 
 window.cloneCardStatus = () => {
@@ -94,6 +94,7 @@ function cloneDraw(box, info, draw, reload) {
     CLONE.archive = on.resume_with.archive;
     CLONE.extras = new Set(on.resume_with.extras);
     CLONE.labels = new Set(on.resume_with.labels || usableLabels);
+    CLONE.keep = new Set(on.resume_with.kept_back);
     est = cloneEst(all);
   }
   if (!est.measuring && !est.failed) CLONE.extras = new Set(est.others.filter((o) => CLONE.extras.has(o.name)).map((o) => o.name));
@@ -129,7 +130,7 @@ function cloneDraw(box, info, draw, reload) {
   put(box, cloneIntro(est), lastJob,
     h('h3', {}, 'Copy from'),
     h('div', { class: 'panel clone-what' + (upd ? ' clone-news' : '') }, cloneFrom(),
-      upd ? cloneNewsLines(upd, tick) : [
+      upd ? cloneNewsLines(upd, tick, info.can_keep) : [
         cloneLabels(all.labels || [], CLONE.labels, tick),
         h('div', { class: 'clone-size' },
           h('b', {}, `About ${fmtBytes(sum.bytes)}`),
@@ -137,6 +138,7 @@ function cloneDraw(box, info, draw, reload) {
         est.gone ? h('p', { class: 'small warn' }, `${plural(est.gone, 'file')} in your library ${est.gone === 1 ? 'isn\'t' : 'aren\'t'} on this drive any more, so the copy won't have ${est.gone === 1 ? 'it' : 'them'}. If you moved ${est.gone === 1 ? 'it' : 'them'}, look for new photos first.`) : null,
         est.archived ? tick('clone-archive', CLONE.archive, (v) => { CLONE.archive = v; },
           'Include archive', h('span', { class: 'small muted' }, ` · ${plural(est.archived, 'photo')}, ${fmtBytes(est.archived_bytes)}`)) : null,
+        cloneKeep(info.can_keep, CLONE.keep, tick),
         est.failed ? h('p', { class: 'small warn' }, 'The rest of the drive couldn\'t be checked, so only your library goes. Look again to try once more.') : null,
         cloneOthers(est, tick),
         cloneCantGo(est)]),
@@ -168,6 +170,22 @@ function cloneLabels(list, on, tick, made) {  // `made`: for a copy that was mad
     h('p', { class: 'small muted clone-labels-stay' }, !on.size ? 'Pick at least one.' : stay.length ? `${cloneNames(stay)} ${stay.length === 1 ? 'stays' : 'stay'} on this drive.${made ? '' : ` The copy won't show that ${stay.length === 1 ? 'it exists' : 'they exist'}.`} ` : 'Everything goes along. ', folders),
     there.length ? h('p', { class: 'small warn clone-there' }, `${there.map((l) => `${plural(l.there, `${l.name} photo`)}`).join(' and ')} ${there.length === 1 && there[0].there === 1 ? 'is' : 'are'} on this copy already, and will stay there.`) : null);
 }
+
+// what somebody may not want to hand over although the photos go. Nothing to leave out, no line
+const cloneKeepable = (can) => [['speech', can && can.speech], ['pets', can && (can.pets || can.pets_found)]].filter(([, n]) => n).map(([k]) => k);
+const CLONE_KEEP = { speech: 'what was said in your videos', pets: 'your pets' };
+function cloneKeep(can, keep, tick, made) {  // `made`: for a copy that was made earlier
+  const line = { speech: ['What was said in your videos', can.speech ? ` · ${plural(can.speech, 'video')}` : '', 'The words the app wrote down, so they can search for them. The videos go along with their sound either way.'],
+    pets: ['Your pets', can.pets ? ` · ${plural(can.pets, 'name')}` : '', 'Their names, and which photos they\'re in. The photos go along either way.'] };
+  const list = cloneKeepable(can);
+  if (!list.length) return null;
+  const off = list.filter((k) => keep.has(k));
+  return h('fieldset', { class: 'clone-labels clone-keep' }, h('legend', {}, 'What goes with them'),
+    list.map((k) => h('div', { class: 'clone-keep-line' }, tick(`clone-k-${k}`, !keep.has(k), (v) => { if (v) keep.delete(k); else keep.add(k); }, line[k][0], h('span', { class: 'small muted' }, line[k][1])), infoTip(line[k][2]))),
+    made && off.length ? h('p', { class: 'small muted clone-labels-stay' }, 'If some of it is on the copy already, it stays there.') : null);
+}
+// "Not on the copy: your pets."
+const cloneKept = (list) => (list && list.length ? h('p', { class: 'small clone-kept' }, h('b', {}, 'Not on the copy: '), `${cloneNames(['pets', 'speech'].filter((k) => list.includes(k)).map((k) => CLONE_KEEP[k]))}.`) : null);
 
 // folders that aren't in the library: folded, with what they come to in the line that opens them
 function cloneOthers(est, tick) {
@@ -235,13 +253,14 @@ function cloneNews(t, draw) {
   if (CLONE.news[t.volume_id]) return;
   const mine = CLONE.news;
   const n = mine[t.volume_id] = {};
-  api(`/api/clone/news?volume_id=${encodeURIComponent(t.volume_id)}`).then((d) => { n.data = d; if (!CLONE.upd[t.volume_id]) CLONE.upd[t.volume_id] = new Set(d.going); }, (e) => { n.error = e.message; })
+  api(`/api/clone/news?volume_id=${encodeURIComponent(t.volume_id)}`).then((d) => { n.data = d; if (!CLONE.updKeep[t.volume_id]) CLONE.updKeep[t.volume_id] = new Set(d.kept_back); if (!CLONE.upd[t.volume_id]) CLONE.upd[t.volume_id] = new Set(d.going); }, (e) => { n.error = e.message; })
     .then(() => { if (CLONE.news === mine && CLONE.pick === t.volume_id && !document.querySelector('.modal')) draw(); });
 }
 
 const cloneNewsCount = (d) => [d.files || !d.documents ? plural(d.files, 'new photo') : null,
   d.documents ? plural(d.documents, 'new document') : null].filter(Boolean).join(' and ');
 
+const cloneUpdKeep = (t) => CLONE.updKeep[t.volume_id] || new Set();
 const cloneUpd = (t) => CLONE.upd[t.volume_id] || new Set();
 // what's new with only the ticked labels
 function cloneNewsPicked(t, d) {
@@ -250,7 +269,7 @@ function cloneNewsPicked(t, d) {
   return { ...d, ...Object.fromEntries(['files', 'documents', 'bytes', 'big'].map((k) => [k, on.reduce((n, l) => n + l[k], 0)])) };
 }
 
-function cloneNewsLines(t, tick) {
+function cloneNewsLines(t, tick, can) {
   const { data, error } = CLONE.news[t.volume_id] || {};
   if (error) return h('p', { class: 'small warn' }, error);
   const d = cloneNewsPicked(t, data);
@@ -260,6 +279,7 @@ function cloneNewsLines(t, tick) {
     cloneLabels(data.labels, cloneUpd(t), tick, true),
     h('div', { class: 'clone-size' }, h('b', {}, some ? cloneNewsCount(d) : 'No new photos'),
       h('span', { class: 'muted' }, some ? ` · ${fmtBytes(d.bytes)}, since the copy was ${cloneAge(t.update)}` : ` since the copy was ${cloneAge(t.update)}`)),
+    cloneKeep(can, cloneUpdKeep(t), tick, true),
     h('p', { class: 'small' }, 'Names, tags, dates and stories you added or changed here since then go along too.'),
     h('p', { class: 'small muted' }, 'What they changed on the copy stays. Photos you\'ve since hidden, deleted or cropped here are still on it as they were.'),
     d.older ? h('p', { class: 'small muted' }, `${plural(d.older, 'older photo')} here ${d.older === 1 ? 'isn\'t' : 'aren\'t'} on the copy, because ${d.older === 1 ? 'it was' : 'they were'} left out or taken off. ${d.older === 1 ? 'It stays' : 'They stay'} off.`) : null,
@@ -278,7 +298,7 @@ function cloneConfirmUpdate(t, reload) {
     h('p', { class: 'small muted' }, 'Nothing on this drive changes, and no file on the copy is changed or removed. If the copy is open in Hand-Down Drive, close it first.')),
   (close) => [h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async (e) => {
-      if (!await cloneStart(e.currentTarget, t.volume_id, false, [], { labels: all && all.labels.length ? [...cloneUpd(t)] : null })) return;
+      if (!await cloneStart(e.currentTarget, t.volume_id, false, [], { labels: all && all.labels.length ? [...cloneUpd(t)] : null, kept_back: all ? [...cloneUpdKeep(t)] : null })) return;
       close();
       reload();
     } }, 'Update the copy')]);
@@ -318,6 +338,7 @@ function cloneConfirm(info, reload) {
     h('p', {}, `Copy about ${fmtBytes(sum.bytes)} to ${cloneTo(t)}: ${apart.length ? `your ${cloneNames(labels.filter((l) => CLONE.labels.has(l)))} photos` : 'your library'}${with_.length ? ', and also:' : '.'}`),
     with_.length ? h('ul', { class: 'clone-with' }, with_.map((x) => h('li', {}, x))) : null,
     apart.length ? h('p', { class: 'small warn clone-apart' }, `Not on the copy: ${cloneNames(info.estimate.labels.filter((l) => apart.includes(l.name)).map((l) => `${l.name} (${plural(l.files, 'photo')})`))}.`) : null,
+    cloneKept(cloneKeepable(info.can_keep).filter((k) => CLONE.keep.has(k))),
     info.estimate.measuring ? h('p', { class: 'small muted clone-stay' }, 'Folders on this drive that aren\'t in your library stay here.') : null,
     stay.length ? h('p', { class: 'small warn clone-stay' }, `Staying here, not on the copy: ${cloneNames(stay.map(cloneFolder))}.`) : null,
     t.small_files && sum.big ? h('p', { class: 'small warn' }, cloneFat(sum.big)) : null,
@@ -329,7 +350,7 @@ function cloneConfirm(info, reload) {
     h('p', { class: 'small muted' }, `Time to copy and check: ${cloneHours(sum.bytes)}. Keep the app open and the computer plugged in.`)),
   (close) => [h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async (e) => {
-      if (!await cloneStart(e.currentTarget, t.volume_id, CLONE.archive, [...CLONE.extras], { name: name.value, note: note.value, folder, labels: labels.length ? labels.filter((l) => CLONE.labels.has(l)) : null })) return;
+      if (!await cloneStart(e.currentTarget, t.volume_id, CLONE.archive, [...CLONE.extras], { name: name.value, note: note.value, folder, labels: labels.length ? labels.filter((l) => CLONE.labels.has(l)) : null, kept_back: [...CLONE.keep] })) return;
       CLONE.labels = new Set(['Family']);  // the next copy starts with only Family again
       close();
       reload();
@@ -389,7 +410,7 @@ function cloneProgress(job, reload) {
 function cloneResult(j, info, reload) {
   const errs = [...(j.bad || []), ...(j.errors || []), ...(j.skipped || [])];
   const again = (label) => h('button', { class: 'primary clone-again', onclick: async (e) => {
-    if (await cloneStart(e.currentTarget, j.volume_id, j.include_archive, j.extras, { labels: j.labels })) reload();
+    if (await cloneStart(e.currentTarget, j.volume_id, j.include_archive, j.extras, { labels: j.labels, kept_back: j.kept_back })) reload();
   } }, label);
   const left = j.left || {};
   const apart = left.apart ? h('p', { class: 'small clone-apart' }, h('b', {}, 'Not on the copy: '), `${cloneNames(left.labels)} (${plural(left.apart, 'photo')}).`) : null;
@@ -424,7 +445,7 @@ function cloneResult(j, info, reload) {
       h('p', { class: 'small clone-checked' }, j.checked ? `${plural(j.checked, 'file')} copied and checked${j.recopied ? `, ${j.recopied.toLocaleString()} of them copied twice to get right` : ''}.` : `${plural(j.copied, 'file')} copied.`,
         j.app ? ' The app is on it too.' : ''),
       j.missing ? h('p', { class: 'small warn' }, `Finished without ${plural(j.missing, 'file')}: ${cloneNames(errs.map((e) => e.path))}.`) : null,
-      apart, stayed, cloneCantGo(left),
+      apart, cloneKept(j.kept_back), stayed, cloneCantGo(left),
       j.gone ? h('p', { class: 'small warn' }, `${plural(j.gone, 'file')} in your library ${j.gone === 1 ? 'wasn\'t' : 'weren\'t'} on this drive any more, so the copy doesn't have ${j.gone === 1 ? 'it' : 'them'}.`) : null,
       h('p', { class: 'small muted' }, `Eject the drive before unplugging it. ${j.app ? `Tell them to double-click ${j.app} ${place}, or to open START HERE there.` : `Tell them to open START HERE ${place}.`}`),
       h('div', { class: 'row' }, h('button', { class: 'primary clone-open', onclick: async (e) => {

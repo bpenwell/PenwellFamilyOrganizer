@@ -63,7 +63,7 @@ import time
 import uuid
 from collections import Counter
 
-from . import archive, claude_tags, copycheck, diag, drives, jobs, labels, licensing, livephotos, metadata, ownfolders, paths, portable, progress, safety, scanner, vault, platforms
+from . import archive, claude_tags, copycheck, diag, drives, jobs, labels, licensing, livephotos, metadata, ownfolders, paths, pets, portable, progress, safety, scanner, vault, platforms
 from .catalog import Library, now, story_rows
 from .reorganize import SIDECAR_EXTS
 from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS, SKIP_FILES
@@ -71,6 +71,7 @@ from .scanner import MIN_PHOTO_BYTES, SKIP_DIRS, SKIP_FILES
 ACTIVE = ("working", "paused", "waiting", "stopping")
 PART = ".hdd-part"
 IN_PROGRESS = "clone-in-progress.json"
+KEEPABLE = ("speech", "pets")  # what somebody can leave off a copy that is otherwise whole: what is said in the videos, and the pets
 WROTE = "clone-files.txt"
 CHUNK = 8 * 1024 * 1024
 HEADROOM = 256 * 1024 * 1024  # keep a little room free on the target
@@ -225,9 +226,25 @@ def targets(lib: Library) -> list[dict]:
                     "type": d.get("type") or "", "fs": d.get("fs") or "", "total": d.get("total"), "free": d.get("free"),
                     "small_files": _small_files(d), "only_on": platforms.only_on(d.get("fs")), "resume": resume, "cant": why, "empty_library": empty, "update": update,
                     "holds": [] if resume or why or update else _their_folders(d["root"]),
-                    "resume_with": {"archive": bool(mark.get("include_archive")), "extras": mark.get("extras") or [], "labels": mark.get("labels")}
+                    "resume_with": {"archive": bool(mark.get("include_archive")), "extras": mark.get("extras") or [], "labels": mark.get("labels"),
+                                    "kept_back": kept_back(mark.get("kept_back"))}
                     if resume else None})
     return out
+
+
+def kept_back(said) -> list[str]:
+    return [k for k in KEEPABLE if k in (said or ())]
+
+
+def can_keep(lib: Library) -> dict[str, int]:
+    """What there is to leave off a copy: videos with their speech written down, and pets with a name."""
+    c = lib.conn()
+    there = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    videos = c.execute("SELECT COUNT(*) FROM photos p WHERE p.kind='video' AND p.status!='missing'"
+                       " AND EXISTS (SELECT 1 FROM transcript_segments WHERE photo_id=p.id)").fetchone()[0] if "transcript_segments" in there else 0
+    named = c.execute("SELECT COUNT(*) FROM tags t WHERE t.grp='Pets' AND EXISTS (SELECT 1 FROM photo_tags WHERE tag_id=t.id AND status!='rejected')").fetchone()[0]
+    found = "pets" in there and c.execute("SELECT 1 FROM pets WHERE status='ok' LIMIT 1").fetchone() is not None
+    return {"speech": videos, "pets": named, "pets_found": int(found)}
 
 
 def _small_files(d: dict) -> bool:
@@ -324,10 +341,10 @@ def _is_dir(e: os.DirEntry) -> bool:
 
 
 def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | tuple = (), look: bool = False,
-              check=lambda: None, only: set[str] | None = None, going: set[str] | None = None) -> Plan:
+              check=lambda: None, only: set[str] | None = None, going: set[str] | None = None, keep: list[str] | tuple = ()) -> Plan:
     """What the copy will hold. look=True also measures everything else on the drive, for the page to offer.
     only: just these photos and the files that belong to them (an update, clone_update.py).
-    going: only the folders with these labels (ownfolders.py); None is all of them."""
+    going: only the folders with these labels (ownfolders.py); None is all of them. keep: what else stays here (KEEPABLE)."""
     p = Plan()
     root = lib.drive_root
     norm = os.path.normcase
@@ -472,6 +489,8 @@ def make_plan(lib: Library, include_archive: bool = False, extras: list[str] | t
                 continue
             if inside.split("/")[0].lower() == "claude-tags" or top and low == "known-places.json":
                 continue  # they name photos and places that stay here or were deleted (_catalog writes what goes)
+            if "speech" in keep and inside.split("/")[0].lower() == "transcripts":
+                continue
             rel = f"{drives.LIB_DIR}/{f}" if top else f"{drives.LIB_DIR}/{inside}/{f}"
             if norm(rel) in seen or norm(rel) in stays or low == "stories.json" and top:  # the copy gets its own (Cloner._catalog)
                 continue
@@ -504,6 +523,11 @@ def _beside(filename: str) -> set[str]:
 def _names_left(rejected: str, known: set[str]) -> str | None:
     """The people a face isn't (faces.rejected), without the ones nobody on the copy knows."""
     return "\n".join(n for n in rejected.split("\n") if n.lower() in known) or None
+
+
+def _names_a_pet(tag) -> bool:
+    """In a tag file (docs/claude-tags-format.md)."""
+    return isinstance(tag, dict) and str(tag.get("group") or "").strip().lower() == "pets"
 
 
 def _still_here(lib: Library) -> None:
@@ -753,8 +777,11 @@ THEIRS = "Another file with this name is on that drive already, and it was left 
 
 class Cloner:
     def __init__(self, lib: Library, target: dict, include_archive: bool = False, extras: list[str] | tuple = (),
-                 name: str = "", note: str = "", going: list[str] | None = None):
+                 name: str = "", note: str = "", going: list[str] | None = None, keep: list[str] | None = None):
         self.going = None if going is None else sorted({str(x) for x in going})  # the labels that go along (ownfolders.py); None: all
+        if keep is None:  # nobody said: as the copy was begun
+            keep = (target.get("resume_with") or {}).get("kept_back")
+        self.keep = kept_back(keep)  # what stays here although its photos go
         self.name, self.note = name.strip()[:80], note.strip()[:600]  # for whoever gets it: the library's name, a few words
         self.lib = lib
         self.target = target
@@ -771,7 +798,7 @@ class Cloner:
         self.begun: set[str] = set()       # files it started on, which a power cut may have left half
         self.digests: dict[str, str] = {}  # ...and what was read here when each was copied (_digest)
         self.result = {"target": target.get("letter") or self.root, "label": target.get("label") or "",
-                       "volume_id": target.get("volume_id"), "in_folder": target.get("in_folder"), "include_archive": self.include_archive, "extras": self.extras, "labels": self.going,
+                       "volume_id": target.get("volume_id"), "in_folder": target.get("in_folder"), "include_archive": self.include_archive, "extras": self.extras, "labels": self.going, "kept_back": self.keep,
                        "copied": 0, "already": 0, "skipped": [], "errors": [], "app_copied": False, "finished": False,
                        "phase": "copy", "checked": 0, "recopied": 0, "bad": [], "bad_count": 0,
                        "missing": 0, "gone": 0, "app": None, "left": None, "photos": 0, "people": 0}
@@ -831,7 +858,7 @@ class Cloner:
     def _clone(self) -> None:
         job = self.ctl
         job.progress(0, 0, "Measuring what to copy…")
-        plan = make_plan(self.lib, self.include_archive, self.extras, look=True, check=job.check, going=self._going())
+        plan = make_plan(self.lib, self.include_archive, self.extras, look=True, check=job.check, going=self._going(), keep=self.keep)
         self.result["left"] = {**_left(plan, self.extras), "apart": len(plan.apart),
                                "labels": [x for x in ownfolders.used(self.lib) if self.going is not None and x not in self.going]}
         items = plan.items
@@ -850,7 +877,7 @@ class Cloner:
         os.makedirs(self.dest_lib, exist_ok=True)
         paths.write_json(os.path.join(self.dest_lib, IN_PROGRESS),
                          {"source": self.lib.info.get("id"), "started": now(), "include_archive": self.include_archive,
-                          "extras": self.extras, "labels": self.going, "in_folder": bool(self.target.get("in_folder"))})
+                          "extras": self.extras, "labels": self.going, "kept_back": self.keep, "in_folder": bool(self.target.get("in_folder"))})
         for rel, msg in plan.errors:
             self._miss("errors", rel, msg)
         self.result["gone"] = len(plan.gone)
@@ -1274,6 +1301,9 @@ class Cloner:
             for k, fits in (("photos", lambda x: x.get("path") in have), ("events", lambda x: x.get("event_id") in events)):
                 if isinstance(data.get(k), list):
                     data[k] = [x for x in data[k] if isinstance(x, dict) and fits(x)]
+                for x in data[k] if "pets" in self.keep and isinstance(data.get(k), list) else ():
+                    if isinstance(x.get("tags"), list):
+                        x["tags"] = [t for t in x["tags"] if not _names_a_pet(t)]
             os.makedirs(os.path.join(self.dest_lib, "claude-tags"), exist_ok=True)
             paths.write_json(os.path.join(self.dest_lib, "claude-tags", name), data)
         if not os.path.isfile(claude_tags.known_places_path(self.lib)):
@@ -1288,6 +1318,26 @@ class Cloner:
                 keep.append(x)
         known["places"] = keep
         paths.write_json(os.path.join(self.dest_lib, "known-places.json"), known)
+
+    def _keep_back(self, out: sqlite3.Connection) -> None:
+        """What was left unticked (KEEPABLE) leaves no word on the copy. The app there can look for it by itself, as in any new library."""
+        there = {r[0] for r in out.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "speech" in self.keep:
+            for t in ("transcript_segments", "transcript_progress"):
+                if t in there:
+                    out.execute(f"DELETE FROM {t}")
+            out.execute("DELETE FROM meta WHERE key='transcribe_state'")
+            if os.path.isdir(os.path.join(self.dest_lib, "transcripts")):  # from a run that had it ticked
+                shutil.rmtree(os.path.join(self.dest_lib, "transcripts"))
+        if "pets" in self.keep:
+            for t in ("pets", "pet_scans"):
+                if t in there:
+                    out.execute(f"DELETE FROM {t}")
+            for t, col in (("photo_tags", "tag_id"), ("tag_undo", "tag_id"), ("tag_rename_undo", "old_tag_id"), ("tag_rename_undo", "new_tag_id")):
+                if t in there:
+                    out.execute(f"DELETE FROM {t} WHERE {col} IN (SELECT id FROM tags WHERE grp='Pets')")
+            out.execute("DELETE FROM tags WHERE grp='Pets'")
+            out.execute("DELETE FROM meta WHERE key=?", (pets.STATE_KEY,))
 
     def _forget_labels(self, out: sqlite3.Connection) -> None:
         """A copy with only some labels: nothing else in its catalog says what was in the other folders. The photos themselves are gone from
@@ -1407,7 +1457,7 @@ class Cloner:
                 src.backup(out)
                 out.execute("PRAGMA foreign_keys = ON")
                 for t in ("merge_undo", "merge_runs", "merge_differs", "copy_covers", "copy_checks", "copy_apart",
-                          "vault_wipe", "vault_scrub", "vault_todo", "phone_logins"):  # what was merged into this drive is undone here, not on the copy, and a copy has no copy of its own yet
+                          "vault_wipe", "vault_scrub", "vault_todo", "phone_logins", "update_wrote"):  # what was merged into this drive is undone here, not on the copy, and a copy has no copy of its own yet
                     out.execute(f"DROP TABLE IF EXISTS {t}")
                 progress.forget(out)  # what was done here is this drive's: the copy begins its own
                 out.execute("DELETE FROM meta WHERE key='library_info'")  # (rescue.py) the copy is a library of its own
@@ -1422,6 +1472,7 @@ class Cloner:
                     self._forget_labels(out)
                 else:
                     self._tag_files(out)
+                self._keep_back(out)
                 out.executemany("UPDATE events SET photo_count=(SELECT COUNT(*) FROM photos WHERE event_id=?"
                                 " AND status!='archived') WHERE id=?", [(e, e) for e in {x[3] for x in left if x[3]}])
                 out.commit()
@@ -1455,6 +1506,9 @@ class Cloner:
         info.pop("labels", None)
         if self.going is not None:  # what an update may bring (clone_update.py), and what a check may miss (secondcheck.py)
             info["labels"] = self.going
+        info.pop("kept_back", None)
+        if self.keep:  # so that an update doesn't bring it after all
+            info["kept_back"] = self.keep
         info.pop("note", None)  # one that came with this library was for its owner
         if self.name:
             info["name"] = self.name

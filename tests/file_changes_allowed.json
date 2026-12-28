@@ -3,7 +3,7 @@
   "os.remove": 5,
   "os.replace": 3,
   "os.rmdir": 1,
-  "shutil.rmtree": 1
+  "shutil.rmtree": 2
  },
  "crashwatch.py": {
   "os.remove": 1

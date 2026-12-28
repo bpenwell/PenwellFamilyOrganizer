@@ -323,6 +323,7 @@ def _open_library(d: dict, probe=None) -> dict:
         _resume_printed(STATE.lib)
         if STATE.phone_sums:
             STATE.phone_sums.ctl.halt()
+            STATE.phone_sums = None
         _list_known(STATE.lib)
         ai_tags.halt()  # AI tags worked on the drive that was open
         _stop_comparing()
@@ -679,8 +680,6 @@ def _start_task(lib: Library, key: str) -> None:
         file_dates_action("/api/file-dates/scan", {})
     elif key == "printed":
         start_printed()
-    elif key == "phonesums":
-        _list_known(lib, asked=True)
     elif key == "transcribe":
         start_transcribe()
     elif key == "aitags":
@@ -1619,7 +1618,7 @@ def clone_info(again: bool = False) -> dict:
 
     lib = STATE.require_lib()
     copying = bool(STATE.cloning and STATE.cloning.running())
-    return {"targets": clone.targets(lib), "estimate": None if copying else clone.estimate(lib, again),
+    return {"targets": clone.targets(lib), "can_keep": clone.can_keep(lib), "estimate": None if copying else clone.estimate(lib, again),
             "shop_url": licensing.shop_link("drives"),
             "busy": None if copying else STATE.moving_files(scan=False),
             "job": STATE.cloning.status() if STATE.cloning else None}
@@ -1662,6 +1661,7 @@ def clone_post(path: str, body: dict) -> dict:
         if offered and not going:
             raise ApiError(400, "Pick at least one label to copy.")
         going = [str(x) for x in going] if offered else None
+        keep = body.get("kept_back") if isinstance(body.get("kept_back"), list) else None  # None: as the copy was begun or made
         with STATE.lock:
             busy = STATE.moving_files(scan=False)
             if busy:
@@ -1669,11 +1669,11 @@ def clone_post(path: str, body: dict) -> dict:
             if t["update"]:
                 from .clone_update import Updater
 
-                STATE.cloning = Updater(lib, t, going).start()
+                STATE.cloning = Updater(lib, t, going, keep).start()
             else:
                 STATE.cloning = clone.Cloner(lib, t, include_archive=bool(body.get("include_archive")),
                                              extras=[str(x) for x in body.get("extras") or []],
-                                             name=str(body.get("name") or ""), note=str(body.get("note") or ""), going=going).start()
+                                             name=str(body.get("name") or ""), note=str(body.get("note") or ""), going=going, keep=keep).start()
         return STATE.cloning.status()
     if path == "/api/clone/finish":  # the files that are missing can't be read any more: take the copy as it is
         if not STATE.cloning:
@@ -1826,7 +1826,8 @@ def merge_post(path: str, body: dict) -> dict:
                 if look is None or look.state != "ready":
                     raise ApiError(409, "Look at the other drive first.")
                 answers = body.get("answers")
-                job = merge.Merger(lib, look, answers if isinstance(answers, dict) else {})
+                job = merge.Merger(lib, look, answers if isinstance(answers, dict) else {},
+                                   keep=body.get("kept_back") if isinstance(body.get("kept_back"), list) else None)
                 STATE.merge_look = None
         except merge.CantMerge as e:
             raise ApiError(409, str(e))
@@ -2790,21 +2791,20 @@ def start_pets(redo_all: bool = False, **extra) -> dict:
 
 
 def _list_known(lib: Library, asked: bool = False):
-    """Which photos here a phone needn't send (knownsums.py). `asked`: a phone just signed in; else it only goes on where that happened before.
-    Returns the job, also one that is at work already."""
+    """Which photos here a phone needn't send (knownsums.py). `asked`: a phone just came to this import; else the list is only kept up to date where that
+    happened before. After Stop nothing more is read until then."""
     try:
         with STATE.lock:
             job = STATE.phone_sums
             if STATE.closing or STATE.lib is None or STATE.lib.lib_dir != lib.lib_dir:
                 return None
-            if job and job.lib.lib_dir == lib.lib_dir and job.running():
-                return job
             if asked and not knownsums.wanted(lib):
                 lib.meta_set(knownsums.WANTED, "1")
             if not knownsums.wanted(lib) or not licensing.unlocked_for(lib):
                 return None
-            STATE.phone_sums = knownsums.Listing(lib, busy=lambda: _after()() or bool(STATE.moving_files())).start()
-            return STATE.phone_sums
+            if job is None or job.lib.lib_dir != lib.lib_dir or (asked and job.stop.is_set()):
+                job = STATE.phone_sums = knownsums.Listing(lib, busy=lambda: bool(STATE.moving_files(scan=False)))
+            return job.look()
     except (OSError, sqlite3.Error) as e:
         diag.record("Finding photos a phone can skip", e)
         return None
@@ -5166,7 +5166,7 @@ def restart_into(new_exe: str) -> None:
             STATE.wifi.stop("closed", wait=False)
         AUTO_IMPORT_STOP.set()
         _stop_comparing()
-    for t in [STATE.faces and STATE.faces._thread, STATE.pets and STATE.pets.thread, STATE.printed and STATE.printed.thread, STATE.phone_sums and STATE.phone_sums.thread, STATE.scan and getattr(STATE.scan, "_thread", None),
+    for t in [STATE.faces and STATE.faces._thread, STATE.pets and STATE.pets.thread, STATE.printed and STATE.printed.thread, STATE.phone_sums and STATE.phone_sums.thread, STATE.phone_sums and STATE.phone_sums.reader, STATE.scan and getattr(STATE.scan, "_thread", None),
               STATE.phone_scan and STATE.phone_scan._thread,
               STATE.deleting and STATE.deleting.thread, STATE.reorganizing and STATE.reorganizing.thread,
               STATE.phone_import and STATE.phone_import.thread, STATE.vault_job and STATE.vault_job.thread,

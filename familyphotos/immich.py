@@ -499,7 +499,6 @@ class Immich:
             password, name = self.password, self.name
         out = []
         mine = {f"{host}:{p}" for p in self.ports() | {self.home} for host in (self.rx.ip, self.name_host)}
-        untold = False
         for p in self.seen.logins.all():
             ago = self.links.ago(p["id"])
             at = p.pop("address")
@@ -507,13 +506,9 @@ class Immich:
             state = ("out" if not p["signed"] else "moved" if at and at not in mine else "sending" if run and self._moving(p["name"]) else
                      "away" if self.links.away(p["id"]) else self._between(*run) if run else "here" if ago < self.HERE else "quiet")
             seen = p.pop("seen")
-            untold = untold or (ago < 600 and not self.live.any(p["id"]) and self.seen.untold(self.lib_id, p["id"]))  # (an open Immich hears of it by itself)
             out.append({**p, "state": state, "why": self.why(p["name"]), "ago": None if seen is None else round(min(ago, max(0.0, time.time() - seen))),
                         **({"email": phonelogins.email(p["name"]), "password": again[p["id"]]} if p["id"] in again else {})})
-        job = self.rx.listing
-        st = job.ctl.status() if job else {}
-        known = {"state": st.get("state", ""), "percent": round(100 * st["done"] / st["total"]) if st.get("total") else 0, "eta": st.get("eta_seconds"), "untold": untold}
-        return {"url": f"http://{self.rx.ip}:{self.port}", "home_url": f"http://{self.name_host}:{self.port}" if self.naming else "", "known": known, "email": phonelogins.email(name), "password": password, "name": name,
+        return {"url": f"http://{self.rx.ip}:{self.port}", "home_url": f"http://{self.name_host}:{self.port}" if self.naming else "", "skipping": bool(self.rx.listing and self.rx.listing.skipping()), "email": phonelogins.email(name), "password": password, "name": name,
                 "met": time.time() - self.met < 30, "reached": time.time() - self.reached < 600, "deaf": self.deaf(), "phones": out}
 
     # -- signing in
@@ -812,6 +807,8 @@ class Immich:
                 self.seen.logins.saw(phone["login"], int(r["outcome"] == "added"))
                 if r["outcome"] != "added" and r.get("path"):
                     knownsums.sent(rx.lib, r["path"], sha1.digest())
+                    if rx.listing:
+                        rx.listing.ahead(phone["login"], r["path"], got)
                 aid = self.seen.add(self.lib_id, sums[1], metadata.kind_for(name), _moment(created))
                 return (201 if r["outcome"] == "added" else 200), {"id": aid, "status": "created" if r["outcome"] == "added" else "duplicate"}
             finally:

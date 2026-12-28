@@ -3,7 +3,7 @@
    Pick the drive, answer about the people who may not be the same, bring it in, undo it if it isn't right. The other
    drive is only read, and nothing anybody set by hand here is replaced. */
 
-const MERGE = { pick: null, photos: false, answers: {}, timer: null };
+const MERGE = { pick: null, photos: false, answers: {}, keep: new Set(), timer: null }; // keep: 'speech' and 'pets' that aren't wanted
 const MERGE_FLOW = ['Pick the drive', 'Check the people', 'Add the names', 'Done'];
 const MERGE_ACTIVE = ['working', 'paused', 'waiting', 'stopping'];
 
@@ -65,6 +65,7 @@ function mergeIntro(step, shared) {
 
 async function mergeLook(volume_id) {
   MERGE.answers = {};
+  MERGE.keep = new Set();
   return guard(() => api('/api/merge/look', { volume_id }));
 }
 
@@ -145,18 +146,26 @@ function mergePeople(box, look, info, reload) {
   const open = () => ask.filter((e) => !(MERGE.answers[e.name] || e.answer)).length;
   const left = h('span', { class: 'small muted', role: 'status' });
   const go = h('button', { class: 'primary big merge-go', onclick: async (ev) => {
-    const ok = await busy(ev.currentTarget, 'Starting…', () => guard(() => api('/api/merge/start', { answers: MERGE.answers })));
+    const ok = await busy(ev.currentTarget, 'Starting…', () => guard(() => api('/api/merge/start', { answers: MERGE.answers, kept_back: [...MERGE.keep] })));
     if (ok) { watchJobs(); reload(); }
   } }, look.shared ? 'Add the names' : 'Add names and tags');
   const changed = () => { const n = open(); go.disabled = !!n || useless || !!info.busy; left.textContent = n ? `${plural(n, 'question')} left to answer` : info.busy || ''; };
   changed();
   const chips = (list, tip) => h('div', { class: 'merge-chips' }, list.map((e) => h('span', { class: 'pill' }, e.name, e.here && e.here !== e.name ? ` (${e.here} here)` : '', e.photos ? h('span', { class: 'muted' }, ` · ${plural(e.photos, 'photo')}`) : null)), tip || null);
+  const gets = h('div', { class: 'merge-toadd merge-both' });
+  const count = () => {
+    const speech = !MERGE.keep.has('speech'), pets = !MERGE.keep.has('pets');
+    const n = speech && pets ? look.to_add : speech ? look.to_add_speech : pets ? look.to_add_pets : look.to_add_rest;
+    put(gets, h('b', {}, n.toLocaleString()), h('span', {}, `of the ${plural(look.both + look.resized, 'photo')} ${look.shared ? 'you both have' : 'on both drives'} ${n === 1 ? 'gets' : 'get'} ${look.shared ? 'a new name' : 'something new'}`),
+      look.resized ? infoTip(`${plural(look.resized, 'of them is a smaller or re-saved copy', 'of them are smaller or re-saved copies')}, such as a photo someone texted. When the app isn't sure it's the same photo, it leaves the names off.`) : null);
+  };
+  count();
   put(box, mergeIntro(1, look.shared && look.label),
     look.pictures_wait ? sharedWait(look, reload, none) : null,
     useless && look.shared ? null : h('div', { class: 'panel merge-counts' },
       look.shared && none ? h('div', { class: 'small' }, `None of the photos ${look.label} named are in your library. The app will look for these people in your photos.`) : null,
-      none ? null : h('div', { class: 'merge-toadd merge-both' }, h('b', {}, look.to_add.toLocaleString()), h('span', {}, `of the ${plural(look.both + look.resized, 'photo')} ${look.shared ? 'you both have' : 'on both drives'} ${look.to_add === 1 ? 'gets' : 'get'} ${look.shared ? 'a new name' : 'something new'}`),
-        look.resized ? infoTip(`${plural(look.resized, 'of them is a smaller or re-saved copy', 'of them are smaller or re-saved copies')}, such as a photo someone texted. When the app isn't sure it's the same photo, it leaves the names off.`) : null),
+      none ? null : gets,
+      none ? null : mergeKeep(look, count),
       look.only_there && !look.shared ? h('div', { class: 'small muted merge-only' }, h('span', {}, `${plural(look.only_there, 'photo')} ${look.only_there === 1 ? 'is' : 'are'} only on ${look.label}.`),
         h('button', { class: 'link merge-import', onclick: () => mergeImport(look.volume_id) }, 'Copy some of them too')) : null),
     useless && !look.pictures_wait ? h('p', { class: 'warn' }, look.shared ? `None of the photos ${look.label} named are in this library, so the names have nowhere to go. ${look.pictures ? 'Import the photos first, then open the file again.' : `Ask ${look.label} for a file with face pictures: with those, the app can look for the people in your own photos.`}` : `None of the photos on ${look.label} are in this library yet. Import them first, so the names have photos to go on.`) : null,
@@ -167,6 +176,15 @@ function mergePeople(box, look, info, reload) {
     h('div', { class: 'row merge-actions' }, useless ? null : go, look.shared ? h('button', { onclick: () => window.openShared() }, 'Open another file') : h('button', { onclick: async () => { await mergeLook(look.volume_id); reload(); } }, 'Look again'), left),
     useless ? null : mergeKeyLine(),
     useless ? null : h('p', { class: 'small muted' }, look.shared ? 'Names you gave yourself stay. You can undo all of it afterwards.' : 'No photos are copied. Names and tags you set yourself stay. You can undo all of it afterwards.'));
+}
+
+// what somebody may not want from that drive. Nothing new of it there, no line
+function mergeKeep(look, changed) {
+  const list = [['speech', look.speech, 'What was said in their videos', 'video'], ['pets', look.pets, 'Pets\' names', 'photo']].filter(([, n]) => n);
+  if (!list.length || look.shared) return null;
+  return h('div', { class: 'merge-keep' }, list.map(([k, n, what, one]) => h('label', { class: 'clone-opt', 'data-keep': k },
+    h('input', { type: 'checkbox', checked: !MERGE.keep.has(k), onchange: (e) => { if (e.currentTarget.checked) MERGE.keep.delete(k); else MERGE.keep.add(k); changed(); } }),
+    h('span', {}, what, h('span', { class: 'small muted' }, ` · ${plural(n, one)}`)))));
 }
 
 // without a key, looking is free and adding isn't: said before they answer a page of questions, not after
@@ -227,7 +245,7 @@ function mergeResult(box, job, info, reload) {
   const tally = [[r.people_named, 'person', 'people'], [r.faces, 'face', 'faces'], [r.tags, 'tag', 'tags'], [r.event_names, 'event name', 'event names'], [r.dates, 'fixed date', 'fixed dates'],
     [r.stories, 'story', 'stories'], [r.favorites, 'favorite', 'favorites'], [r.transcripts, 'video with its text', 'videos with their text']].filter(([n]) => n);
   put(box, mergeIntro(whole ? 4 : 2, job.shared && job.from), h('div', { class: 'panel clone-done merge-done' },
-    h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, whole ? icon('check') : '!'), h('b', {}, !whole ? 'Stopped. What was added so far is kept.' : none ? (info.differs ? `There's nothing new to add from ${job.from}` : `You already have everything from ${job.from}`) : !job.shared ? `The names from ${job.from} are on your photos. No photos were copied`
+    h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, whole ? icon('check') : '!'), h('b', {}, !whole ? 'Stopped. What was added so far is kept.' : none ? (info.differs ? `There's nothing new to add from ${job.from}` : (job.kept_back || []).length ? `There's nothing else new from ${job.from}` : `You already have everything from ${job.from}`) : !job.shared ? `The names from ${job.from} are on your photos. No photos were copied`
       : r.photos ? `The names from ${job.from} are on your photos` : `The app now knows the people ${job.from} shared`)),
     none ? null : h('div', { class: 'clone-tally' }, tally.map(([n, one, many]) => h('div', {}, h('b', {}, n.toLocaleString()), h('span', {}, n === 1 ? one : many)))),
     r.kept && !info.differs ? h('p', { class: 'small' }, `In ${plural(r.kept, 'place')} you had set something else yourself. Yours stayed.`) : null,

@@ -53,3 +53,4 @@
 .modal .share-line { display: flex; margin: 0; }
 .modal .share-who label { margin: 0; }
 .share-who label[hidden], .share-why:empty { display: none; }
+.merge-counts > .merge-keep { display: grid; gap: 6px; }

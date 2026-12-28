@@ -334,7 +334,7 @@ def test_missing_files_are_said_and_try_again_finishes_the_same_drive(lib, env, 
     assert os.path.exists(os.path.join(gift, drives.LIB_DIR, clone.IN_PROGRESS))
     assert not os.path.exists(os.path.join(gift, clone.START_HERE))
     t = next(x for x in clone.targets(lib) if x["root"] == os.path.abspath(gift))
-    assert t["resume"] and not t["cant"] and t["resume_with"] == {"archive": False, "extras": [], "labels": None}
+    assert t["resume"] and not t["cant"] and t["resume_with"] == {"archive": False, "extras": [], "labels": None, "kept_back": []}
     again = []
     real = clone.Cloner._copy
     monkeypatch.setattr(clone.Cloner, "_copy", lambda self, src, dst, done, r, **k: (again.append(r.replace(os.sep, "/")), real(self, src, dst, done, r, **k))[1])

@@ -183,22 +183,21 @@ def test_the_page_says_when_no_phone_can_reach_this_computer(page, monkeypatch):
     assert rx.on and not page.errors, page.errors
 
 
-def test_the_page_says_how_far_the_list_is_and_when_to_open_immich_again(page, monkeypatch):  # noqa: F811
+def test_the_page_says_that_the_phone_skips_what_is_here(page, monkeypatch):  # noqa: F811
     from familyphotos import homename, immich
 
     rx = _open(page)
     phone = Phone(rx)
     assert phone.sign_in()[0] == 201
-    known = {"state": "working", "percent": 42, "eta": 720, "untold": False}
+    page.wait_for_selector(".ph-phones li")
+    assert page.locator(".ph-known").count() == 0, "nothing to wait for"
+    skipping = [True]
     status = immich.Immich.status
-    monkeypatch.setattr(immich.Immich, "status", lambda self: {**status(self), "known": known, "home_url": f"http://{self.name_host}:53319"})
-    page.wait_for_selector(".ph-known:has-text('Finding photos your phone can skip: 42%, about 12 min left')")
-    assert "Enable Backup" in page.get_attribute(".ph-known .info-tip", "data-tip")
+    monkeypatch.setattr(immich.Immich, "status", lambda self: {**status(self), "skipping": skipping[0], "home_url": f"http://{self.name_host}:53319"})
+    page.wait_for_selector(".ph-known:has-text('Your phone is told to skip them')")
+    assert "don't have to wait" in page.get_attribute(".ph-known .info-tip", "data-tip")
     _shot(page, "pc-immich-known")
-    known.update(state="done", percent=100, eta=None, untold=True)
-    page.wait_for_selector(".ph-known.now:has-text('Close Immich on your phone and open it again')")
-    _shot(page, "pc-immich-known-again")
-    known.update(untold=False)
+    skipping[0] = False
     page.wait_for_selector(".ph-known", state="detached")
     page.click(".ph-add-phone")
     page.wait_for_selector(f".modal .ph-home-url:has-text('{homename.name_for(rx.immich.lib_id)}')")
@@ -209,7 +208,7 @@ def test_the_page_says_how_far_the_list_is_and_when_to_open_immich_again(page, m
 
 
 def test_photos_on_the_drive_are_on_the_phones_list(page, env):  # noqa: F811
-    """The whole app: signing in is enough, and Long tasks has it too."""
+    """The whole app: signing in is enough."""
     from familyphotos import server as srv_mod
 
     from .test_immich import _sum
@@ -219,7 +218,5 @@ def test_photos_on_the_drive_are_on_the_phones_list(page, env):  # noqa: F811
     assert phone.sign_in()[0] == 201
     phone.sync()
     assert _sum(os.path.join(env, "Pictures", "2005 Lake Trip", "DSC0001.jpg")) in phone.here
-    rx.listing.thread.join(20)
-    assert rx.listing.ctl.state == "done" and srv_mod.STATE.phone_sums is rx.listing
-    row = next(t for t in srv_mod.tasks_overview()["tasks"] if t["key"] == "phonesums")
-    assert (row["state"], row["left"]) == ("done", 0)
+    assert srv_mod.STATE.phone_sums is rx.listing
+    assert "phonesums" not in {t["key"] for t in srv_mod.tasks_overview()["tasks"]}, "nothing anybody has to start or wait for"
