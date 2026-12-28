@@ -355,7 +355,7 @@ class HandDownDriveSiteStack(cdk.Stack):
     def _ai(self, fn, model):
         """The AI behind POST /api/tag: a Bedrock project that keeps nothing (ai_setup/setup.py makes it), and permission for the site to ask
         this one model through it. No key. SETUP goes up to have a deploy try again when the first one couldn't finish."""
-        SETUP = "2"
+        SETUP = "3"
         us = model.startswith("us.")
         bedrock = lambda kind, name, **kw: self.format_arn(service="bedrock", resource=kind, resource_name=name, **kw)  # noqa: E731
         # the US profile sends a request to whichever of these three has room
@@ -370,8 +370,14 @@ class HandDownDriveSiteStack(cdk.Stack):
                 self, "AiSetupLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY))
         setup.add_to_role_policy(iam.PolicyStatement(
             actions=["bedrock:ListProjects", "bedrock:CreateProject", "bedrock:GetProject", "bedrock:UpdateProject",
-                     "bedrock:GetFoundationModelAvailability"], resources=["*"]))
+                     "bedrock:GetFoundationModelAvailability", "servicequotas:ListServiceQuotas"], resources=["*"]))
         setup.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[*may_ask, bedrock("project", "*")]))
+        # says hello to a few others when this one doesn't answer (OTHERS in setup.py)
+        setup.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[
+            f"arn:{self.partition}:bedrock:*:{who}/{name}" for who, name in (
+                (":foundation-model", "anthropic.claude-haiku-*"), (":foundation-model", "amazon.nova-2-lite-*"),
+                (f"{self.account}:inference-profile", "*.anthropic.claude-haiku-*"),
+                (f"{self.account}:inference-profile", "us.amazon.nova-2-lite-*"))]))
         # the first call to a model signs the account up for it. Only this function may, and nobody outside can reach it
         setup.add_to_role_policy(iam.PolicyStatement(
             actions=["aws-marketplace:Subscribe", "aws-marketplace:Unsubscribe", "aws-marketplace:ViewSubscriptions"], resources=["*"]))
@@ -383,6 +389,7 @@ class HandDownDriveSiteStack(cdk.Stack):
         events.Rule(self, "AiTryAgain", schedule=events.Schedule.rate(cdk.Duration.hours(1)), targets=[
             targets.LambdaFunction(setup, event=events.RuleTargetInput.from_object({"TryAgain": model}), retry_attempts=0)])
         fn.add_environment("KINSHELF_AI_PROJECT", project.get_att_string("ProjectId"))
+        cdk.CfnOutput(self, "AiOthers", value=project.get_att_string("Others"))
         cdk.CfnOutput(self, "AiSetupSays", value=project.get_att_string("Says"))   # why not, when the AI doesn't answer
         fn.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[*may_ask, bedrock("project", "*")]))
 
