@@ -1286,7 +1286,7 @@ class Cloner:
                 src.backup(out)
                 out.execute("PRAGMA foreign_keys = ON")
                 for t in ("merge_undo", "merge_runs", "merge_differs", "copy_covers", "copy_checks", "copy_apart",
-                          "vault_wipe", "vault_scrub", "vault_todo"):  # what was merged into this drive is undone here, not on the copy, and a copy has no copy of its own yet
+                          "vault_wipe", "vault_scrub", "vault_todo", "phone_logins"):  # what was merged into this drive is undone here, not on the copy, and a copy has no copy of its own yet
                     out.execute(f"DROP TABLE IF EXISTS {t}")
                 progress.forget(out)  # what was done here is this drive's: the copy begins its own
                 out.execute("DELETE FROM meta WHERE key='library_info'")  # (rescue.py) the copy is a library of its own

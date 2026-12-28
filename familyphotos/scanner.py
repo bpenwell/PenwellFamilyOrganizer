@@ -15,7 +15,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import ahead, diag, drives, jobs, lineage, livephotos, metadata, ownfolders, reading, safety
+from . import ahead, diag, drives, jobs, knownsums, lineage, livephotos, metadata, ownfolders, reading, safety
 from .catalog import Library, now
 
 SKIP_DIRS = {
@@ -92,6 +92,11 @@ def read_file(lib: Library, rel: str, abs_path: str, size: int, ffmpeg: str | No
         except OSError:
             pass
     info["quick_hash"] = quick_hash(abs_path, size)
+    if info["kind"] == "photo" and size <= reading.WHOLE:  # it was just read whole, so it's still in memory: a phone needn't send this one
+        try:
+            info["sha1"] = knownsums.of_file(abs_path)
+        except OSError:
+            pass
     if info["kind"] == "photo":
         from .dupes import content_key, dhash
 
@@ -784,7 +789,7 @@ class ScanJob:
             camera_model=info["camera_model"], lat=info["lat"], lon=info["lon"],
             orientation=info["orientation"], thumb=info["thumb"], status=status, error=info["error"],
             dhash=info.get("dhash"), content_key=info.get("content_key"), sharpness=info.get("sharpness"),
-            view_turns=0,  # a new or changed file: its fresh preview isn't turned
+            view_turns=0, sha1=info.get("sha1"),  # a new or changed file: its fresh preview isn't turned
             sharp_v=info.get("sharp_v"), look=info.get("look"), shot_note=info.get("shot_note"),
         )
         # an import that was read beside this scan may have added it since

@@ -474,7 +474,7 @@ def undo(lib: Library, run: str) -> dict:
 
         st = os.stat(old)
         folder, filename = (f["old_path"].rsplit("/", 1) if "/" in f["old_path"] else ("", f["old_path"]))
-        c.execute("UPDATE photos SET path=?, folder=?, filename=?, size=?, mtime=?, quick_hash=? WHERE id=?",
+        c.execute("UPDATE photos SET path=?, folder=?, filename=?, size=?, mtime=?, quick_hash=?, sha1=NULL WHERE id=?",
                   (f["old_path"], folder, filename, st.st_size, st.st_mtime, quick_hash(old, st.st_size), f["id"]))
         c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (f["old_path"], f["new_path"]))
         lineage.after(lib, f["id"], commit=False)
