@@ -48,15 +48,14 @@ def base(env, monkeypatch):  # noqa: F811
     _stop(srv_mod, srv)
 
 
-def manage(base, follow=True, settled=False):
-    """Manage's answer once the photos are compared: on a slow computer it answers without the duplicates first, and the page asks again.
-    `settled`: once every check of the photos is done, the last of them the one for screenshots."""
+def manage(base, follow=True):
+    """Manage's answer once the photos are compared: on a slow computer it answers without the duplicates first, and the page asks again."""
     until = time.monotonic() + 60
     while True:
         st, body, _ = call(base, "/api/manage")
         assert st == 200
         m = json.loads(body)
-        if not follow or not any(settled or s["what"] == "compare" for s in m["still"]):
+        if not follow or not any(s["what"] == "compare" for s in m["still"]):
             return m
         assert time.monotonic() < until, "still comparing after a minute"
         time.sleep(0.05)
@@ -75,7 +74,12 @@ def test_manage_needs_an_open_library(env):  # noqa: F811
 
 
 def test_manage_counts(base):
-    m = manage(base, settled=True)
+    from familyphotos import server as srv_mod
+
+    for job in (srv_mod.STATE.looks, srv_mod.STATE.sharp, srv_mod.STATE.shots):  # one that ends between two answers makes them differ
+        job.thread.join(60)
+        assert not job.thread.is_alive()
+    m = manage(base)
     assert set(m) >= {"dupes", "blurry", "deleted", "dates"}
     assert m["dupes"] >= 1
     blurry = json.loads(call(base, "/api/blurry")[1])["total"]
