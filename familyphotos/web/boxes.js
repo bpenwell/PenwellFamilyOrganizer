@@ -74,7 +74,7 @@ function boxRow(i, m) {
   if (!place && (!t || (t.available && !t.available())) || (i.when && !i.when(m))) return null;
   const [icon, title, line] = place ? [place[1], place[2], place[3]] : [t.icon, t.title, t.blurb];
   const status = i.line && !i.status ? '' : place ? place[4]() : t.status(m) || '';
-  const open = i.open || (place ? () => openTab(i.place) : i.tool === 'drives' ? async () => { await api('/api/close', {}); showPicker(); } : () => openTool(i.tool));
+  const open = i.open || (place ? () => openTab(i.place) : i.tool === 'drives' ? switchDrive : () => openTool(i.tool));
   const todo = t && toolWaiting(t, m);
   const attrs = { class: (place ? 'place-card' : 'tool-card') + ' box-row' + (i.tool === 'updates' && updateReady() ? ' shine' : ''), onclick: open };
   attrs[place ? 'data-place' : 'data-tool'] = i.id || i.place || i.tool;

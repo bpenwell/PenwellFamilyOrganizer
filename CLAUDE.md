@@ -294,6 +294,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     An import from another drive brings them only when "Include documents" is ticked (`phones.new_documents`, body `documents: true`), into `phones.DOC_DEST`, never beside photos: a folder with documents keeps its photos from being sorted
   * `web/manage.js` the Manage hub: the checklist `STEPS` (screenshots, duplicates and blurry first, asked for by the family; fixed order and numbers, every step counted), the first box on Manage and a page of its own (`checklistPage`; the family wanted it to look like the other boxes). `server.manage_summary` answers at once: comparing photos
     runs on its own thread (`_Compare`, a job with time left), what isn't final is in `still`, what broke in `failed`; never call a step done while it is in either
+  * the drive is named under the library's name in the top bar (`driveChip`, `driveName`), never a bare letter; pressed, it says what it is, the room left (`/api/drive-room`) and offers Switch drive (`driveMenu`)
   * the bar at the bottom (`renderWorkbar` in app.js, `WORK.jobs`) is one bar shared between the tasks under way, each with its own piece and name; how many fit goes by the window.
     One bar at a time (the family asked for this): while the import page shows an import, the bottom bar leaves it and every other task out. A bar that doesn't know how far it is
     glows where it stands (`breathe` in style.css, in steps); nothing slides along it. The way back at the top of a page is `backButton`
