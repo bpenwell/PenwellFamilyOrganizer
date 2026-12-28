@@ -1742,7 +1742,7 @@ def share_post(path: str, body: dict) -> dict:
         if path == "/api/share/make":
             if body.get("agreed") is not True:
                 raise ApiError(400, "Tick the box first: the people in it should be fine with being shared.")
-            return sharefile.make(lib, body.get("people") if isinstance(body.get("people"), list) else [], body.get("pictures") is not False, str(body.get("from") or ""))
+            return sharefile.make(lib, body.get("people") if isinstance(body.get("people"), list) else [], body.get("pictures") is not False, str(body.get("from") or ""), body.get("details") is True)
         if path == "/api/share/show":
             sharefile.show(body.get("file"))
             return {"ok": True}
@@ -3589,7 +3589,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(reorganize_info())
         if path == "/api/share":
             lib = STATE.require_lib()
-            return self._json({"people": sharefile.choices(lib), "from": (lib.info or {}).get("name") or ""})
+            return self._json({**sharefile.choices(lib), "from": (lib.info or {}).get("name") or ""})
         if path == "/api/share/waiting":
             return self._json({"shares": sharefile.waiting()})
         if path == "/api/share/found":

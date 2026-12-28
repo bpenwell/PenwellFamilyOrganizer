@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image, ImageDraw
 
-from familyphotos import archive, datefix, dupes, faces, licensing, lineage, merge, people
+from familyphotos import archive, claude_tags, datefix, dupes, faces, licensing, lineage, merge, people
 from familyphotos.catalog import Library, now
 
 from . import sample_drive
@@ -645,3 +645,21 @@ def test_a_stranger_there_is_still_a_question_here(two):
     assert row("DSC0002.jpg", 0) == ("ok", "Alex")
     assert row("IMG_20090704_153012.jpg", 0)[0] == "stranger"
     assert "A stranger" in {i["mine"] for i in merge.differences(dad)["items"]}
+
+
+def test_only_places_of_photos_both_have_come_along(two):  # noqa: F811
+    mia, dad = two
+    here, only_mia = pid(mia, "DSC0002.jpg"), pid(mia, "IMG_20090704_153012.jpg")
+    claude_tags.this_is(mia, [here], "The lake", "Maine")
+    claude_tags.this_is(mia, [only_mia], "Our house", "12 Elm Street")
+    for place in ("The lake", "Our house"):
+        mia.conn().execute("INSERT INTO stories(target, target_key, body, created_at) VALUES ('place', ?, ?, ?)", (place, f"About {place}", now()))
+    mia.conn().commit()
+    dad.conn().execute("DELETE FROM photos WHERE filename='IMG_20090704_153012.jpg'")
+    dad.conn().commit()
+    before = state(dad)
+    _, job = through_a_copy(mia, dad)
+    assert [p["name"] for p in claude_tags.load_known_places(dad)["places"]] == ["The lake"]
+    assert [r[0] for r in dad.conn().execute("SELECT body FROM stories WHERE target='place'")] == ["About The lake"]
+    merge.undo(dad, job.run)
+    assert state(dad) == before and not claude_tags.load_known_places(dad)["places"]
