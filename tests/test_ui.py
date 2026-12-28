@@ -410,23 +410,71 @@ def test_activity_fills_in_after_an_answer_that_failed(page):
     page.evaluate("openJobs()")
     page.wait_for_selector(".modal .jobs-late")
     assert "Still trying" in page.inner_text(".modal .jobs-late")
-    page.wait_for_selector(".modal .presets")
-    assert page.locator(".modal .jobs-late, .modal .jobs-loading").count() == 0
+    page.wait_for_selector(".modal .jobs-late", state="detached")
+    assert page.locator(".modal .presets").count() == 1 and page.locator(".modal .jobs-loading").count() == 0
     page.unroute("**/api/jobs")
 
 
 def test_activity_says_what_it_waits_for(page):
+    """Before the first answer there is nothing to show yet."""
     held = []
-    page.evaluate("clearTimeout(jobsTimer); WORK.job = {key: 'compare', label: 'Looking for duplicates', done: 12, total: 100, eta_seconds: null, state: 'working', count: 1}")
+    page.evaluate("clearTimeout(jobsTimer); WORK.last = null")
     page.route("**/api/jobs", lambda route: held.append(route))
     page.evaluate("openJobs()")
     page.wait_for_selector(".modal .jobs-loading")
-    said = page.inner_text(".modal .jobs")
-    assert "Checking what's running" in said and "Looking for duplicates · 12%" in said
     page.wait_for_selector(".modal .jobs-late")
     page.unroute("**/api/jobs")  # lets the held one go
     page.wait_for_selector(".modal .presets")
     assert page.locator(".modal .jobs-late, .modal .jobs-loading").count() == 0
+
+
+@pytest.fixture()
+def five_tasks():
+    from familyphotos import jobs
+
+    keys = ("t_one", "t_two", "t_three", "t_four", "t_five")
+    for n, key in enumerate(keys, 1):
+        ctl = jobs.register(jobs.Job(key, f"Task number {n}", stop=threading.Event()))
+        ctl.total, ctl.done = 100, n * 10
+    yield keys
+    for key in keys:
+        jobs.forget(key)
+
+
+def test_activity_opens_with_every_task_while_the_answer_is_late(page, five_tasks):
+    """It named only the first task until the answer came, with five under way."""
+    page.wait_for_function("WORK.last && WORK.last.jobs.length >= 5")
+    held = []
+    page.route("**/api/jobs", lambda route: held.append(route))
+    page.evaluate("openJobs()")
+    assert page.locator(".modal .job", has_text="Task number").count() == 5
+    page.wait_for_selector(".modal .jobs-late")
+    assert "a moment ago" in page.inner_text(".modal .jobs-late")
+    assert page.locator(".modal .job", has_text="Task number").count() == 5
+    page.unroute("**/api/jobs")
+    page.wait_for_selector(".modal .jobs-late", state="detached")
+    assert not page.errors
+
+
+def test_pages_waiting_for_a_slow_drive_leave_room_for_activity(page, five_tasks, monkeypatch):
+    """The browser has six connections to the app: eight slow pages took them all, and Activity and Pause got no answer."""
+    from familyphotos import jobs, server
+
+    go, asked = threading.Event(), []
+    monkeypatch.setattr(server, "clone_info", lambda again=False: (asked.append(1), go.wait(60), {})[2])
+    try:
+        page.evaluate("""() => { window.slow = 0;
+            for (let i = 0; i < 8; i++) api('/api/clone?n=' + i).then(() => { window.slow++; }); }""")
+        page.wait_for_function("LANE.on === LANES && LANE.queue.length >= 4")
+        page.evaluate("WORK.last = null; openJobs()")
+        page.wait_for_selector(".modal .job:has-text('Task number 5')", timeout=3500)
+        page.locator(".modal .job", has_text="Task number 2").get_by_role("button", name="Pause").click()
+        page.wait_for_selector(".modal .job.paused:has-text('Task number 2')", timeout=3500)
+        assert jobs.get("t_two").paused
+    finally:
+        go.set()
+    page.wait_for_function("window.slow === 8 && LANE.on === 0")  # the ones that waited get their turn
+    assert len(asked) == 8 and not page.errors
 
 
 def test_activity_explains_the_tasks_it_starts_by_itself(page):

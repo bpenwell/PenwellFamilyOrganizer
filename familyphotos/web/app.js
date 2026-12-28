@@ -40,7 +40,7 @@ const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Lo
   [/^\/api\/transcript/, 'Loading what was said'], [/^\/api\/(licence|ai)/, 'Checking your settings'], [/^\/api\/(diagnostics|notices|changelog|plans)/, 'Opening the list'], [/^\/api\/second-copy/, 'Looking at your second copy']];
 const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job|phones|phones\/preview|phones\/job|phones\/shown|phones\/wifi|second-copy)(\?|$)/; // polling: never flashes the strip
 // `jobs`: the tasks under way, the most important one first (`job`)
-const WORK = { pending: new Map(), seq: 0, jobs: [], timer: null, get job() { return this.jobs[0] || null; }, set job(j) { this.jobs = j ? [j] : []; } };
+const WORK = { pending: new Map(), seq: 0, jobs: [], last: null, lastAt: 0, timer: null, get job() { return this.jobs[0] || null; }, set job(j) { this.jobs = j ? [j] : []; } };
 function loadWords(path, body) {
   if (path === '/api/open') return 'Opening your photos';
   if (body !== undefined) return 'Saving';
@@ -293,8 +293,32 @@ async function api(path, body, wait, signal) {
   if (!said) throw Object.assign(e, { quiet: true });
   return api(path, { ...body, ...said, without_copy: true }, wait, signal);
 }
+// The browser has six connections to the app. Pages waiting for a slow drive could take them all, and then nothing else got
+// through: Activity stayed empty and Pause did nothing. So at most LANES questions for pages are on their way at once.
+// What is running, a photo being opened and every change (a POST) don't wait here.
+const LANES = 4, FIRST = /^\/api\/(jobs|scan|photos|photo\/\d+|phones\/(job|wifi|shown|preview))(\?|$)/;
+const LANE = { on: 0, queue: [] };
+function laneTaken(signal) {
+  if (LANE.on < LANES) { LANE.on++; return Promise.resolve(); }
+  return new Promise((go, no) => {
+    const next = () => { if (signal) signal.removeEventListener('abort', gone); go(); };
+    const gone = () => { LANE.queue.splice(LANE.queue.indexOf(next), 1); no(signal.reason); };
+    if (signal && signal.aborted) { no(signal.reason); return; }
+    if (signal) signal.addEventListener('abort', gone, { once: true });
+    LANE.queue.push(next);
+  });
+}
+function laneFree() {
+  const next = LANE.queue.shift();
+  if (next) next(); else LANE.on--;  // the next one takes over this place
+}
 // `wait`: give up after this many milliseconds (e.timedOut), for a change that holds up others behind it
 async function apiRaw(path, body, wait, signal) {
+  if (body !== undefined || FIRST.test(path)) return apiSend(path, body, wait, signal);
+  await laneTaken(signal);
+  try { return await apiSend(path, body, wait, signal); } finally { laneFree(); }
+}
+async function apiSend(path, body, wait, signal) {
   const opts = body === undefined ? {} : {
     method: 'POST', body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', 'X-Family-Photos': '1' },
@@ -1163,20 +1187,20 @@ function buildActivity(box) {
   box._ui = ui;
   return ui;
 }
-// Asks what is running and draws it, again and again while it's on the page. An answer that is late or doesn't come leaves
-// what is there and is asked for again, so a busy app never leaves an empty window.
+// Asks what is running and draws it, again and again while it's on the page. It opens with the last answer the bottom bar got,
+// so every task is there at once. An answer that is late or doesn't come leaves what is there and is asked for again.
 const JOBS_LATE = 4000, JOBS_GIVE_UP = 15000;
 async function jobsPanel(box) {
   box = box || h('div', { class: 'panel jobs' });
   if (box._asking) { box._again = true; return box; }  // one request at a time; what changed meanwhile is asked for right after
   clearTimeout(box._t);
   box._asking = true;
-  const j = WORK.job;
   if (!box._ui) {
-    put(box, h('p', { class: 'jobs-loading' }, 'Checking what\'s running…'),
-      j ? h('p', { class: 'small muted' }, [j.label, j.total ? `${Math.min(100, Math.round((100 * j.done) / j.total))}%` : '', j.eta_seconds ? fmtEta(j.eta_seconds) : ''].filter(Boolean).join(' · ')) : null);
+    if (WORK.last) drawJobs(box, jobsBefore());
+    else put(box, h('p', { class: 'jobs-loading' }, 'Checking what\'s running…'));
   }
   box._late = box._late || h('p', { class: 'small muted jobs-late', role: 'status' }, 'Hand-Down Drive is busy. Still trying…');
+  box._late.textContent = box._ui ? 'Hand-Down Drive is busy. This is how it was a moment ago. Still trying…' : 'Hand-Down Drive is busy. Still trying…';
   const late = setTimeout(() => box.prepend(box._late), JOBS_LATE);
   const st = await api('/api/jobs', undefined, JOBS_GIVE_UP).catch(() => null);
   clearTimeout(late);
@@ -1184,8 +1208,14 @@ async function jobsPanel(box) {
   if (st) box._late.remove(); else box.prepend(box._late);
   box._t = setTimeout(() => { if (box.isConnected) jobsPanel(box); }, box._again ? 0 : 2000);
   box._again = false;
-  if (st) drawJobs(box, st);
+  if (st) { jobsKeep(st); drawJobs(box, st); }
   return box;
+}
+function jobsKeep(st) { WORK.last = st; WORK.lastAt = Date.now(); }
+// the last answer, with its graph moved back by how old it is by now
+function jobsBefore() {
+  const old = (Date.now() - WORK.lastAt) / 1000, st = WORK.last;
+  return st.history ? { ...st, history: { ...st.history, ago: st.history.ago.map((s) => s + old) } } : st;
 }
 function drawJobs(box, st) {
   const ui = box._ui || buildActivity(box);
@@ -1241,6 +1271,7 @@ async function watchJobs() {
   if (!$('header.top')) return;  // no library open
   const st = await api('/api/jobs').catch(() => null);
   if (!st) { jobsTimer = setTimeout(watchJobs, 5000); return; }  // no answer: keep what's shown, ask again
+  jobsKeep(st);
   const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && (j.total || j.note || j.state === 'paused'));  // one that was paused before a restart hasn't counted yet
   if (live.length) {
     // an import from a phone comes first: someone is holding that phone. Then a check of a second copy, which somebody started by hand
