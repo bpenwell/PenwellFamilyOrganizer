@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.90.0 — 2026-12-28
+
+Fixed: speech to text couldn't be set up on Windows. The app now brings the speech program with it.
+
+- Tools the app downloads once are now saved on your photo drive, so every computer you plug it into can use them.
+- Ones you downloaded before are copied to the drive the next time you use them.
+
 ## 2.89.1 — 2026-12-28
 
 Fixed: Progress could take half a minute to open on a big drive.
