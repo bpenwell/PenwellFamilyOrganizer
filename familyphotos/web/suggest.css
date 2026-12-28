@@ -11,7 +11,8 @@
 .sg-hit { font-weight: 700; color: var(--accent); }
 .sg-detail { margin-left: 8px; font-size: 12px; color: var(--muted); }
 .sg-meta { flex: none; font-size: 12px; color: var(--muted); }
-.sg-item.recent .sg-label { color: var(--muted); }
+.sg-item.recent .sg-label, .sg-item.clear .sg-label { color: var(--muted); }
+.sg-item.clear { border-top: 1px solid var(--line); margin-top: 4px; font-size: 13px; }
 .hero-box .sg-box { top: calc(100% + 6px); border-radius: 18px; font-size: 16px; }
 .hero-box .sg-item { padding: 9px 20px 9px 22px; }
 
@@ -20,3 +21,10 @@
 .sg-host > input[type=search], header.top .search input[type=search] { padding-right: 38px; text-overflow: ellipsis; }
 header.top .search > .info-tip:not(:hover, :focus-visible, .show) { color: var(--wood-muted); border-color: var(--wood-muted); }
 header.top .search:focus-within > .info-tip:not(:hover, :focus-visible, .show) { color: #6b5644; border-color: #6b5644; }
+
+/* what an empty box says (searchHint in app.js): it lies on the box, and one line at a time rolls through */
+.try-hint { position: absolute; left: 13px; right: 38px; top: 0; bottom: 0; overflow: hidden; pointer-events: none; text-align: left; font-size: 15px; color: var(--wood-muted); }
+.try-hint > span { position: absolute; inset: 0; display: flex; align-items: center; white-space: nowrap; }
+input:not(:placeholder-shown) ~ .try-hint { display: none; }
+header.top .search:focus-within .try-hint { color: #6b5644; }
+.hero-box .try-hint { left: 50px; right: 44px; top: 3px; bottom: 3px; font-size: 19px; color: var(--muted); }

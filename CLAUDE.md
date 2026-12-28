@@ -298,6 +298,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * the bar at the bottom (`renderWorkbar` in app.js, `WORK.jobs`) is one bar shared between the tasks under way, each with its own piece and name; how many fit goes by the window.
     One bar at a time (the family asked for this): while the import page shows an import, the bottom bar leaves it and every other task out. A bar that doesn't know how far it is
     glows where it stands (`breathe` in style.css, in steps); nothing slides along it. The way back at the top of a page is `backButton`
+  * an empty search box shows one thing to try at a time, rolling (`searchHint` in app.js; ideas from the library itself on the search page), never a line or rows of buttons, and recent searches only
+    in the list under the box (`suggest.js`). The tabs are in the middle on the search page and slide over for the search box elsewhere (`placeTabs`; the family asked for all of this)
   * `web/arriving.js` "Start looking around" on the scan page once 200 photos are in, and `followScan` for everything read in a library that has photos (a folder that joins, Refresh, going on after a restart):
     in the background, with only the bar at the bottom, never the page that waits or a line at the top (the family asked for this). New photos show only when asked for ("Show 12 new ones" in that bar).
     The scan reads the folders with the latest dates in their names first (`scanner.newest_first`)
