@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.87.0 — 2026-12-28
+
+You can now have your own AI agent tag your photos by copying one prompt and pasting it in.
+
+- Open Manage, People and tags, AI tags, and pick "Your own AI agent".
+- The tags come in by themselves, and the page shows how far your agent is.
+- Your agent sends small previews, with details such as names and birth dates, to the company that makes it.
+
 ## 2.86.0 — 2026-12-28
 
 You can now include birthdays, nicknames and family links when you share people, and sharing keeps more of what's private to you.
