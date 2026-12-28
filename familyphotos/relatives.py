@@ -77,7 +77,9 @@ def _look(lib: Library, drive: str) -> list[dict]:
 
     out, sample = [], None
     mine, info = drives.disk_number(lib.drive_root), lib.info or {}
-    for d in drives.list_drives():
+    there = drives.list_drives()
+    copies = {clone._norm(d["root"]) for d in there if d.get("in_folder")}
+    for d in there:
         if clone._inside(d["root"], lib.drive_root) or clone._inside(lib.drive_root, d["root"]) or (mine is not None and drives.disk_number(d["root"]) == mine):
             continue
         theirs = d.get("library_info") or {} if d.get("library_on") == "drive" else {}
@@ -89,6 +91,8 @@ def _look(lib: Library, drive: str) -> list[dict]:
         else:
             sample = secondcheck._sample(lib) if sample is None else sample
             at = secondcheck._guess(d["root"], sample)
+            if at and clone._norm(os.path.join(d["root"], at)) in copies:
+                continue  # listed by itself
             if at is not None:
                 how, folder = "same places", at
             elif theirs and _same_photos(lib, os.path.join(d["library"], "catalog.sqlite")):

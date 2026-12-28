@@ -1307,6 +1307,11 @@ def clone_post(path: str, body: dict) -> dict:
             raise ApiError(404, "That drive isn't connected any more. Plug it in and try again.")
         if t["cant"]:
             raise ApiError(409, t["cant"])
+        if body.get("folder"):  # into a folder on that drive
+            try:
+                t = clone.into(t, str(body["folder"]))
+            except clone.CantClone as e:
+                raise ApiError(409, str(e))
         with STATE.lock:
             busy = STATE.moving_files(scan=False)
             if busy:

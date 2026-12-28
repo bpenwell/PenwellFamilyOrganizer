@@ -98,6 +98,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     sidecars and the app; other folders are measured (`Survey`) and go only when ticked, system folders never (this drive only read,
     nothing overwritten, hidden photos never go, resumable: `clone-files.txt` lists what the copy wrote and each file's fingerprint), then `_check_copy` reads every file
     back whole and compares; `left` names what stays behind (unticked, closed and never-scanned folders); `finish_without` accepts files that can't be read;
+    The copy goes to the top of the drive or into a folder there (`into`; `in_folder` in library.json): `drives.folder_libraries` lists such a folder like a drive of its own, and a scan of the drive around it leaves it out.
+    The page never waits for the `Survey`: what it finds comes in when it's ready (the family asked for this)
     `library.json` `name`/`note` greet whoever opens it (`homeNotes` in home.js); `web/clone.js`
   * `clone_update.py` the same page, for a copy made earlier: what's new since goes onto it (`whats_new`, `Updater`, a `clone.Cloner`), and what they did there
     stays (`carry` compares here, there and the day of the copy). Only adds files; folders private here or left out there stay out; a folder that joined here since
