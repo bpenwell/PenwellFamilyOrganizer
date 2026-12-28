@@ -435,7 +435,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 // ---------------------------------------------------------------- state
 const S = {
   lib: null, drive: null, view: 'photos', q: '', mode: 'search', tool: null,
-  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, person: null },
+  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, person: null, label: null, somebody: null },
   order: 'desc', seed: 1, items: [], shifted: 0, total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
@@ -444,7 +444,7 @@ function queryString(extra = {}) {
   const p = new URLSearchParams();
   if (S.q) p.set('q', S.q);
   for (const t of S.f.tag) p.append('tag', t);
-  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person']) if (S.f[k] != null) p.set(k, S.f[k]);
+  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'label', 'somebody']) if (S.f[k] != null) p.set(k, S.f[k]);
   for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots']) if (S.f[k]) p.set(k, '1');
   p.set('order', S.order);
   if (S.order === 'shuffle') p.set('seed', S.seed);
@@ -899,7 +899,7 @@ async function scanDialog(d, rescan = false) {
     tree.el,
     h('p', { class: 'small muted' }, inside ? 'Tick a folder to add it. The app also looks for new photos in the folders you already have.'
       : 'Untick a folder to leave it out, or open it to pick the ones inside.'),
-    inside ? h('p', { class: 'small muted' }, 'To take a folder out, go to ', h('button', { class: 'link', onclick: () => { shut(); openTool('labels'); } }, 'Family folders')) : null,
+    inside ? h('p', { class: 'small muted' }, 'To take a folder out, go to ', h('button', { class: 'link', onclick: () => { shut(); openTool('labels'); } }, 'Your folders')) : null,
     h('label', { style: { fontWeight: 400 } }, docs, ' Include documents, such as PDF and Word files', rescan ? infoTip('Documents that are already in your library stay in it.') : null),
     rescan ? null : h('p', { class: 'small muted' }, 'A big drive can take a while the first time.'));
   const shut = modal(rescan ? `Refresh ${d.label || d.letter}` : `Look for photos on ${d.label || d.letter}`, body, (close) => [
@@ -1534,6 +1534,7 @@ function setSide(open) {
   const b = $('#filters-btn');
   if (b) b.classList.toggle('on', open);
 }
+const SOMEBODY = { no: 'No people', yes: 'With people', maybe: 'Maybe people' };
 // every filter that is on, as [label, take it off]
 function activeFilters() {
   const list = [];
@@ -1551,10 +1552,12 @@ function activeFilters() {
   one('folder', `Folder: ${S.f.folder}`);
   one('place', `Place: ${S.f.place}`);
   one('person', `Photos of ${S.f.person}`);
+  one('label', `Label: ${S.f.label}`);
+  one('somebody', SOMEBODY[S.f.somebody] || 'People in it');
   return list;
 }
 function activeFilterCount() {
-  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots'].filter((k) => S.f[k]).length;
+  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'label', 'somebody', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots'].filter((k) => S.f[k]).length;
 }
 
 function rememberSearch(q) {
@@ -1687,6 +1690,8 @@ async function loadFacets(attempt = 0) {
     }));
     section(g, rows, g);
   }
+  section('People in it', Object.entries(SOMEBODY).map(([k, label]) => facet(label, null, () => S.f.somebody === k, () => toggle('somebody', k))), 'somebody');
+  section('Folder label', (f.labels || []).map((x) => facet(x, null, () => S.f.label === x, () => toggle('label', x))), 'label');
   const pr = f.priority || {};
   section('Priority', [
     pr.favorite || S.f.priority === 'favorite' ? facet('★ Favorites', pr.favorite || 0, () => S.f.priority === 'favorite', () => toggle('priority', 'favorite'),
@@ -1849,6 +1854,24 @@ function renderChips(chips, dym, people, found) {
   const where = foundNote(found);
   if (where) add(box, where);
 }
+// "No people" and the like: photos nobody looked at yet are looked at now, and join the list when that's done
+const LOOK = { timer: 0, q: '', seen: 0 };  // `seen`: how many were looked at when the list was last filled
+async function lookForPeople(start) {
+  clearTimeout(LOOK.timer);
+  const q = photoQuery(), r = await (start ? apiRaw('/api/people-look', Object.fromEntries(new URLSearchParams(q))) : apiRaw(`/api/people-look?${q}`)).catch(() => null);
+  if (!r || S.view !== 'photos' || !S.f.somebody || q !== photoQuery()) return;
+  if (LOOK.q !== q) { LOOK.q = q; LOOK.seen = r.done; }
+  let el = $('#looknote');
+  if (r.going) {
+    if (!el) { el = h('div', { class: 'vidnote small', id: 'looknote', role: 'status' }); const g = $('#grid'); if (!g) return; g.before(el); }
+    el.textContent = `Looking for people in ${plural(r.left, 'more photo')}. The list fills in as it goes.`;
+    const none = $('#grid .empty');
+    if (none && !S.items.length) none.textContent = 'Looking for people…';
+    const fill = r.done - LOOK.seen >= (S.items.length ? 500 : 20) && !S.selected.size && !$('.viewer') && scrollY < 400;  // not while somebody is picking or reading on
+    LOOK.timer = setTimeout(() => lookForPeople(false), 1500);
+    if (fill) { LOOK.seen = r.done; loadPhotos(true); }
+  } else if (el) { el.remove(); if (!S.selected.size) refreshPhotos(); }
+}
 // The Photos tab's sort menu: [value, label, what it does]. The server knows the same values (search.PHOTO_SORTS).
 const PHOTO_SORTS = [
   ['desc', 'Newest first', 'By the date taken, newest first'],
@@ -1861,7 +1884,7 @@ const PHOTO_SORTS = [
 ];
 const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first', small: 'Smallest first' };
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
-function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, person: null }; }
+function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, person: null, label: null, somebody: null }; }
 
 let loading = 0;      // the request number of the page load in flight, 0 when idle
 let observer;
@@ -1902,7 +1925,9 @@ async function fetchPhotos(reset, attempt) {
   }
   S.items.push(...r.items);
   S.total = r.total;
+  S.someOf = !!(r.people && r.people.mode === 'some');  // a search for several people that shows photos with some of them
   if (reset) {
+    if (S.f.somebody) lookForPeople(true);
     renderChips(r.chips, r.did_you_mean, r.people, r.found);
     const q = S.q;
     if (q && r.total) setTimeout(() => { if (S.q === q) rememberSearch(q); }, 2500);
@@ -1928,7 +1953,7 @@ function renderGrid(from = 0) {
   }
   box.classList.toggle('selecting', S.selected.size > 0);
   if (!S.items.length) {
-    add(box, h('div', { class: 'empty' }, S.f.place && !S.q && activeFilterCount() === 1 ? emptyPlace(S.f.place) : S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.',
+    add(box, h('div', { class: 'empty' }, S.f.place && !S.q && activeFilterCount() === 1 ? emptyPlace(S.f.place) : S.f.somebody && $('#looknote') ? 'Looking for people…' : S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.',
       window.stillArriving() ? h('p', {}, 'The app is still reading your drive, so the ones you want may not be here yet.') : null));
     renderActionBar();
     return;
@@ -1991,7 +2016,7 @@ function gridDrop(ids) {
   const gone = new Set(ids), box = $('#grid');
   const n = S.items.filter((x) => gone.has(x.id)).length;
   S.selected.clear(); S.lastClicked = null;
-  if (!box || onSearchHome() || n === S.items.length || loading) { refreshPhotos(); return; }
+  if (!box || onSearchHome() || n === S.items.length || n < gone.size || loading) { refreshPhotos(); return; }
   const cells = [...box.querySelectorAll('.cell')], touched = new Set();
   cells.forEach((c) => { if (gone.has(S.items[Number(c.dataset.idx)].id)) { touched.add(c.parentElement); c.remove(); } });
   const kept = S.items.filter((x) => !gone.has(x.id));
@@ -2061,6 +2086,19 @@ function priorityDialog(ids, after) {
     } }, label))], 'click-only');
 }
 
+// Everything this search found, also the photos further down that aren't loaded yet
+async function pickAllShown(btn) {
+  if (!S.someOf && S.items.length < S.total) {
+    const was = photoSeq, r = await busy(btn, 'Picking…', () => guard(() => api('/api/photos?' + photoQuery({ ids: '1' }))));
+    if (!r || was !== photoSeq) return;
+    r.ids.forEach((i) => S.selected.add(i));
+  }
+  S.items.forEach((i) => S.selected.add(i.id));
+  refreshSelection();
+}
+// photos went to another folder: a list that goes by folder changed
+const movedPhotos = () => { if (S.view === 'photos' && !S.selected.size && !$('.viewer') && (S.f.folder || S.f.label)) refreshPhotos(); };
+
 function renderActionBar() {
   const old = $('.actionbar');
   if (old) { bottomSizes.unobserve(old); old.remove(); }
@@ -2072,12 +2110,13 @@ function renderActionBar() {
     h('button', { onclick: needOrg(() => thisIsDialog(ids)) }, 'This is…'),
     h('button', { onclick: needOrg(() => addTagDialog(ids)) }, 'Add tag'),
     h('button', { onclick: needOrg(() => fixDateDialog(ids, () => refreshPhotos())) }, 'Fix date'),
+    h('button', { title: 'Put the files into another folder on your drive', onclick: needOrg(() => window.moveToFolder({ ids }, { sent: () => { S.selected.clear(); refreshSelection(); }, after: movedPhotos })) }, 'Move to folder…'),
     h('button', { title: 'Favorite, normal or low priority: where they come in search results', onclick: () => priorityDialog(ids, () => {
       S.selected.clear(); refreshSelection(); refreshPhotos();
     }) }, '★ Priority…'),
     typeof window.hideFlow === 'function' ? h('button', { title: 'Lock these photos so only you can open them', onclick: () => window.hideFlow(ids, gridDrop, { done: gridBack() }) }, '🔒 Hide…') : null,
     h('button', { class: 'danger', title: 'Set the picked photos aside, or delete them for good', onclick: () => deleteFlow([{ ids, keep_id: null }], () => gridDrop(ids), { done: gridBack() }) }, 'Archive or delete…'),
-    h('button', { onclick: () => { S.items.forEach((i) => S.selected.add(i.id)); refreshSelection(); } }, 'Pick all shown'),
+    h('button', { onclick: (e) => pickAllShown(e.currentTarget) }, S.someOf || S.items.length >= S.total ? 'Pick all shown' : `Pick all ${S.total.toLocaleString()}`),
     h('button', { class: 'link', onclick: () => { S.selected.clear(); refreshSelection(); } }, 'Clear')));
   bottomSizes.observe($('.actionbar'));
   stackBottom();
@@ -2569,6 +2608,7 @@ async function renderViewer(quick) {
     org ? h('div', { class: 'row', style: { marginTop: '12px' } },
       h('button', { onclick: () => addTagDialog([it.id], renderViewer) }, 'Add tag'),
       it.kind === 'document' ? null : h('button', { onclick: () => thisIsDialog([it.id], renderViewer) }, 'This is…'),
+      it.kind === 'document' || d.archived ? null : h('button', { onclick: () => window.moveToFolder({ ids: [it.id] }, { after: () => { if (vItems()[viewerIdx] === it && $('.viewer')) renderViewer(); } }) }, 'Move to folder…'),
       d.can_crop && d.status !== 'damaged' ? h('button', { onclick: () => {
         if (d.view_turns) { toast('You turned this photo. Press Save the turn on the photo first, then crop it.'); return; }
         cropDialog(it, d);
@@ -2638,12 +2678,24 @@ async function similarPanel(it, info) {
   if (!r || !r.items.length) { put(box, h('div', { class: 'small muted' }, 'Similar photos'), h('div', { class: 'small muted' }, 'None that look close.')); return; }
   const list = r.items;
   put(box, h('div', { class: 'small muted' }, 'Similar photos'),
+    organizeOn() && list.some((x) => !x.archived) ? h('button', { class: 'similar-move', onclick: () => pickSimilar(it, list) }, 'Move these to a folder…') : null,
     h('div', { class: 'similar-grid' }, list.map((x, k) => h('button', {
       class: 'similar-tile', title: `${x.filename} · ${fmtDate(x.taken_at)} · ${x.closeness}% alike`,
       onclick: () => openSimilar(it, list, k),
     }, x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy' }) : h('span', {}, x.filename),
     x.archived ? h('span', { class: 'similar-archived', title: 'In the Archive' }, 'Archived') : null,
     h('span', { class: 'similar-pct' }, `${x.closeness}%`)))));
+}
+
+// Look-alikes that go into one folder together: tick the ones that belong
+function pickSimilar(it, list) {
+  const all = [it, ...list.filter((x) => !x.archived && x.kind !== 'document')], on = new Set(all.map((x) => x.id));
+  let go;
+  const say = () => { go.textContent = `Pick a folder for ${on.size}…`; go.disabled = !on.size; };
+  modal('Which of these belong together?', h('div', { class: 'similar-pick' }, all.map((x) => h('label', {}, h('input', { type: 'checkbox', checked: true, 'aria-label': x.filename, onchange: (e) => { if (e.target.checked) on.add(x.id); else on.delete(x.id); say(); } }),
+    x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '' }) : h('span', {}, x.filename)))),
+  (close) => [h('button', { onclick: close }, 'Cancel'), go = h('button', { class: 'primary', onclick: () => { close(); window.moveToFolder({ ids: [...on] }); } })], 'wide');
+  say();
 }
 
 // Rotate: a turn is remembered straight away for viewing (2.3, the family asked for it): the catalog keeps it
@@ -3486,7 +3538,7 @@ const TOOLS = [
     (m) => m.thumbs == null ? '' : m.thumbs ? `${plural(m.thumbs, 'thumbnail')} to check` : 'None found', (el) => window.viewThumbs(el), null, 'warn', true],
   ['act', 'dates', '◷', 'Dates', 'Fix wrong dates, and read the ones printed on photos.',
     (m) => m.file_dates ? `${plural(m.file_dates, 'photo')} with another date in the file` : m.early ? `${plural(m.early, 'date')} can't be right` : m.printed ? `${plural(m.printed, 'printed date')} to check` : m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
-  ['act', 'organize', '▦', 'Folders', 'Sort by year, event, person or place. You see every move first.',
+  ['act', 'organize', '▦', 'Sort photos', 'Into folders by year, event, person or place. You see every move first.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
     () => typeof window.organizePanel === 'function', 'warn'],
   ['act', 'deleted', '⌫', 'Deleted folder', 'Photos that older versions of the app set aside.',
@@ -3494,7 +3546,7 @@ const TOOLS = [
   ['run', 'phones', '📱', 'Import', 'New photos from a phone, another drive or a memory card.',
     () => (typeof window.phonesCardStatus === 'function' ? window.phonesCardStatus() : ''), panelOf('phonesPanel', 'ph-page'),
     () => typeof window.phonesPanel === 'function', null, true],
-  ['run', 'clone', '⎘', 'Copy drive', 'Everything on another drive, for family or as your second copy.',
+  ['run', 'clone', '⎘', 'Copy drive', 'Your photos on another drive, for family or as your second copy.',
     () => (typeof window.cloneCardStatus === 'function' ? window.cloneCardStatus() : ''), panelOf('clonePanel'),
     () => typeof window.clonePanel === 'function', null, true],
   ['run', 'secondcheck', '✓', 'Check copy', 'Does your second copy have everything?',
@@ -3509,7 +3561,7 @@ const TOOLS = [
      () => '', panelOf('originalPanel'), () => typeof window.originalPanel === 'function'],
   ['run', 'samefolders', '⧉', 'Duplicate folders', 'Folders with the same photos in them.',
      () => '', panelOf('sameFoldersPanel'), () => typeof window.sameFoldersPanel === 'function'],
-  ['run', 'labels', '⌂', 'Family folders', 'Choose which folders belong in your library.',
+  ['run', 'labels', '▤', 'Your folders', 'Open your drive\'s folders, move photos and say what each folder is for.',
     () => '', panelOf('labelsPanel'), () => typeof window.labelsPanel === 'function'],
   ['run', 'tagging', '✦', 'AI tags', 'AI suggests places, events and things to search for.',
     () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} without tags` : 'Every event has tags', panelOf('aiTagsPanel'),
@@ -3639,7 +3691,7 @@ async function fixDateDialog(ids, after) {
     if (after) after();
     if (r.moving && ids.length === 1) showMoved(ids[0]);
     toastAction((ids.length > 1 ? `Date fixed for ${plural(ids.length, 'photo')}.` : 'Date fixed.') + (r.moving ? ` ${ids.length > 1 ? 'They\'re' : 'It\'s'} moving to the right folder.` : '')
-      + (r.waits ? ` ${ids.length > 1 ? 'The files stay' : 'The file stays'} where ${ids.length > 1 ? 'they are' : 'it is'} until you move ${ids.length > 1 ? 'them' : 'it'} in Manage › Clean up › Folders.` : ''), 'Undo', async () => {
+      + (r.waits ? ` ${ids.length > 1 ? 'The files stay' : 'The file stays'} where ${ids.length > 1 ? 'they are' : 'it is'} until you move ${ids.length > 1 ? 'them' : 'it'} in Manage › Folders › Sort photos.` : ''), 'Undo', async () => {
       const u = await guard(() => api('/api/datefix/forget', { ids }));
       if (u) { toast('Put the old date back.'); if (after) after(); }
     });
@@ -4167,6 +4219,7 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
         g.kind === 'exact' || g.items.some((x) => x.part_of) ? null : h('button', { title: 'Not duplicates, but they belong together? Give them all the same tags, date, event or story.', onclick: () => tagTogether(g, {
           hide: hideForGood, stay: fresh, back: () => { DUP.skipped.delete(g.key); return fresh(); },
         }) }, `Tag ${g.items.length === 2 ? 'both' : `all ${g.items.length}`}`),
+        g.kind === 'exact' || g.items.some((x) => x.part_of) ? null : h('button', { title: 'Put them all into one folder on your drive', onclick: () => window.moveToFolder({ ids: g.items.map((x) => x.id) }, { after: fresh }) }, 'Move to folder…'),
         h('button', { class: 'link', title: 'Hide it for now. It comes back the next time you open Duplicates.', onclick: () => {
           const v = card.closest('.tool-body') || view; if (v && v._skip) v._skip(g.key); else card.remove();
         } }, 'Later'),
@@ -4777,6 +4830,7 @@ function routeOf() {
   if (p.get('order') === 'desc') p.delete('order');
   if (S.view === 'photos' && S.mode === 'gallery') p.set('mode', 'gallery');
   if (S.view === 'manage' && S.tool) p.set('tool', S.tool);
+  if (S.view === 'manage' && S.tool === 'labels' && S.folderAt) p.set('path', S.folderAt);
   if (S.view === 'people' && S.sub) p.set('sub', S.sub);
   if (S.view === 'growing' && S.who) p.set('who', S.who);
   if (S.view === 'review' && reviewFilter) p.set('grp', reviewFilter);
@@ -4830,6 +4884,7 @@ async function applyRoute() {
       } else {
         S.view = shownTabs().some(([k]) => k === view) || UNDER_MANAGE[view] || view === 'growing' ? view : 'photos';
         if (S.view === 'manage') S.tool = p.get('tool') || null;
+        if (S.tool === 'labels') S.folderAt = p.get('path') || (S.folderAt == null ? null : '');
         if (S.tool === 'faces' && S.view === 'manage') { S.view = 'people'; S.tool = null; moved = true; }  // a tool of its own once: it's on the People page now
         if (S.view === 'people') S.sub = p.get('sub') || null;
         if (S.view === 'growing') S.who = p.get('who') || '';
@@ -4839,7 +4894,7 @@ async function applyRoute() {
         resetFilterOnly();
         S.q = p.get('q') || '';
         S.f.tag = p.getAll('tag');
-        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person']) if (p.has(k)) S.f[k] = p.get(k);
+        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'label', 'somebody']) if (p.has(k)) S.f[k] = p.get(k);
         for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots']) S.f[k] = p.get(k) === '1';
         S.order = PHOTO_SORTS.some(([v]) => v === p.get('order')) ? p.get('order') : 'desc';
         S.seed = Number(p.get('seed')) || newSeed();

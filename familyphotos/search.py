@@ -800,10 +800,27 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
     if params.get("camera"):
         where.append("COALESCE(p.camera_model, '') = ?")
         args.append(params["camera"][0])
+    if params.get("infolder"):  # one folder of the drive, without the ones inside it (Manage › Folders)
+        where.append("p.folder IN (SELECT DISTINCT folder FROM photos WHERE folder = ? COLLATE NOCASE)")
+        args.append(params["infolder"][0].strip("/"))
+    if params.get("label"):  # what the folder it's in is for
+        from . import ownfolders
+
+        sql, largs = ownfolders.where(lib, params["label"][0])
+        where.append(sql)
+        args.extend(largs)
+    if params.get("somebody"):  # is there somebody in it? Photos nobody looked at yet are in neither (the page says how many)
+        from . import bestshot
+
+        c = lib.conn()
+        bestshot.ensure_schema(c)
+        want = {"no": bestshot.NO, "yes": bestshot.YES, "maybe": bestshot.MAYBE}.get(params["somebody"][0], bestshot.NOT_YET)
+        seen = " AND p.id IN (SELECT photo_id FROM people_hint)" if want == bestshot.NO else ""  # never a guess of an app that can't look
+        where.append(f"p.kind='photo' AND {bestshot.level_sql(c)} = {want}{seen}")
     if params.get("folder"):
         f = params["folder"][0]
-        where.append("(p.folder = ? OR p.folder LIKE ?)")
-        args.extend([f, f + "/%"])
+        where.append("(p.folder = ? OR substr(p.folder, 1, ?) = ?)")
+        args.extend([f, len(f) + 1, f + "/"])
     if params.get("since"):  # what the last import added (its finish screen)
         where.append("p.added_at >= ?")
         args.append(params["since"][0])
@@ -897,6 +914,8 @@ def find_photos(lib: Library, params: dict) -> dict:
     c = lib.conn()
     where, args = _narrow(c, where, args)
     where += without(hide_kinds(params, chips))
+    if params.get("ids"):  # "Pick all": every photo of this list, also the ones the page hasn't loaded
+        return {"ids": [r[0] for r in c.execute(f"SELECT p.id FROM photos p WHERE {where}", args)]}
     total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
     rows = c.execute(
         f"SELECT p.id, p.path, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.thumb,"

@@ -376,6 +376,31 @@ class Rater:
             save()
 
 
+class Look(Rater):
+    """Look for people in these photos: somebody asked for the ones without anybody in them, and these weren't looked at yet."""
+
+    def __init__(self, lib: Library, ids: list[int]):
+        super().__init__(lib)
+        self.ids, self.people = ids, {"done": 0, "total": len(ids), "waiting": False}
+        self.ctl = jobs.Job("peoplelook", "Looking for people in photos", stop=self.stop)
+
+    def _run(self) -> None:
+        self.state = "working"
+        try:
+            c = self.lib.conn()
+            ensure_schema(c)
+            self._look_all(c, self.ids)
+            self.state = "stopped" if self.stop.is_set() else "done"
+        except Exception as e:  # noqa: BLE001
+            from . import diag
+
+            diag.record("Looking for people in photos", e)
+            self.state = "failed"
+        finally:
+            self.ctl.finish(self.state)
+            self.lib.close()
+
+
 # ------------------------------------------------------------------ choosing the keeper
 def photo_scores(c, ids: list[int]) -> dict[int, dict]:
     """Per photo: the faces' ratings (quality list, eyes list), for photos that have any."""

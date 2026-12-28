@@ -29,7 +29,7 @@ import shutil
 import sqlite3
 from collections import Counter
 
-from . import clone, copycheck, datefix, diag, drives, jobs, labels, lineage, paths, transcribe
+from . import clone, copycheck, datefix, diag, drives, jobs, labels, lineage, ownfolders, paths, transcribe
 from .catalog import Library, now
 from .people import DETAIL_FIELDS
 from .scanner import ScanJob
@@ -54,12 +54,21 @@ class News:
         self.add: list[sqlite3.Row] = []    # to copy
         self.there: list[str] = []          # new, but on the copy already: an update that didn't finish put them there
         self.older = 0                      # older than the copy and not on it: left out or taken off on purpose
+        self.labels: dict[int, str] = {}    # photo -> its label (ownfolders.py)
+        self.there_already: Counter = Counter()  # label -> how many of its photos the copy has: those stay on it
+        self.offer: list[str] = []          # the labels there are, when there's more than Family
+        self.going: list[str] = []          # ...and the ones this copy has: what the page starts with
 
     def summary(self) -> dict:
-        n = Counter(r["kind"] for r in self.add)
-        return {"files": n["photo"] + n["video"], "documents": n["document"],
-                "bytes": sum(r["size"] or 0 for r in self.add), "older": self.older,
-                "big": sum((r["size"] or 0) > clone.FAT_MAX for r in self.add)}
+        return {**self._sum(self.add), "older": self.older, "going": self.going,
+                "labels": [{"name": x, "there": self.there_already[x], **self._sum([r for r in self.add if x in ownfolders.parts(self.labels[r["id"]])])} for x in self.offer],
+                "groups": [{"labels": ownfolders.parts(k), **self._sum([r for r in self.add if self.labels[r["id"]] == k])} for k in {self.labels[r["id"]] for r in self.add}]}
+
+    @staticmethod
+    def _sum(rows: list) -> dict:
+        n = Counter(r["kind"] for r in rows)
+        return {"files": n["photo"] + n["video"], "documents": n["document"], "bytes": sum(r["size"] or 0 for r in rows),
+                "big": sum((r["size"] or 0) > clone.FAT_MAX for r in rows)}
 
 
 def _left_out_there(t: sqlite3.Connection):
@@ -75,14 +84,18 @@ def _left_out_there(t: sqlite3.Connection):
     return lambda rel: next((p in no for p in labels._ups(rel.rpartition("/")[0]) if p in no or p in yes), False)
 
 
-def whats_new(lib: Library, target_root: str) -> News:
-    """Compares the two catalogs. Only reads, on both drives."""
+def whats_new(lib: Library, target_root: str, going: set[str] | None = None) -> News:
+    """Compares the two catalogs. Only reads, on both drives. going: only photos with these labels; None lists every label's."""
     dest = os.path.join(target_root, drives.LIB_DIR)
-    when = since(paths.read_json(os.path.join(dest, drives.MARKER), {}) or {})
+    info = paths.read_json(os.path.join(dest, drives.MARKER), {}) or {}
+    when = since(info)
     out = News()
     c = lib.conn()
+    places, stayed = ownfolders.Places(lib), ownfolders.stayed_from(lib, info.get("id"))
+    out.offer = ownfolders.used(lib)
+    out.going = [x for x in out.offer if x in (info.get("labels") or [ownfolders.FAMILY])]
     is_private = labels.private_check(lib)
-    rows = c.execute(f"SELECT path, kind, size, quick_hash, content_key, added_at FROM photos WHERE {LIVE} ORDER BY path").fetchall()
+    rows = c.execute(f"SELECT id, path, folder, kind, size, quick_hash, content_key, added_at FROM photos WHERE {LIVE} ORDER BY path").fetchall()
     if not when or (rows and not any(r["added_at"] and r["added_at"] <= when for r in rows)):
         # this library was scanned again from the start: every photo looks new, also ones they took off their copy
         raise clone.CantClone("The app can't tell what's new since this copy was made, because this library was "
@@ -111,8 +124,15 @@ def whats_new(lib: Library, target_root: str) -> News:
     for r in rows:
         if is_private(r["path"]):
             continue
+        label = out.labels[r["id"]] = places.of_photo(r["id"], r["folder"])
         keys = {x for x in (r["quick_hash"], r["content_key"]) if x}
-        new = _after(r["added_at"], when)
+        if keys & have:
+            for x in ownfolders.parts(label):
+                out.there_already[x] += 1
+        if not places.goes(r["id"], r["folder"], None, going):
+            continue
+        # one that stayed here for its label is new to the copy, however old it is, once its label goes
+        new = _after(r["added_at"], when) or r["id"] in stayed
         if keys & have:
             if new and keys & {x for x in at.get(r["path"], ()) if x}:
                 out.there.append(r["path"])
@@ -142,8 +162,8 @@ class _Step:
 
 
 class Updater(clone.Cloner):
-    def __init__(self, lib: Library, target: dict):
-        super().__init__(lib, target)
+    def __init__(self, lib: Library, target: dict, going: list[str] | None = None):
+        super().__init__(lib, target, going=going)
         self.ctl.label = f"Updating the copy on {target.get('label') or target.get('letter') or 'the other drive'}"
         self.result.update({"update": True, "names": 0, "older": 0})
 
@@ -161,9 +181,9 @@ class Updater(clone.Cloner):
         self.started = now()  # what changes here from now on waits for the next update
         job.progress(0, 0, "Looking for what's new…")
         when = since(self._info())
-        news = whats_new(lib, self.root)
+        news = whats_new(lib, self.root, self._going())
         self.result["older"] = news.older
-        plan = clone.make_plan(lib, check=job.check, only={r["path"] for r in news.add} | set(news.there))
+        plan = clone.make_plan(lib, check=job.check, only={r["path"] for r in news.add} | set(news.there), going=self._going())
         for rel, msg in plan.errors:
             self._miss("errors", rel, msg)
         self.result["gone"] = len(plan.gone)
@@ -179,9 +199,10 @@ class Updater(clone.Cloner):
         copy = Library(self.root, self.dest_lib)
         try:
             fresh = self._read_in(copy, sorted(plan.known & good))
+            ownfolders.join(lib, copy, {rel.rpartition("/")[0] for rel in plan.known & good}, self._going())
             job.check()
             job.progress(job.done, detail="Bringing names, tags and stories up to date…")
-            self.result["names"] = carry(lib, copy, when, fresh, job.check)
+            self.result["names"] = carry(lib, copy, when, fresh, job.check, self._going())
         finally:
             from .thumbcache import drive_store
 
@@ -199,7 +220,13 @@ class Updater(clone.Cloner):
             copycheck.add_to_copy(self.lib, self.target, self.good)
         except sqlite3.Error as e:  # the copy itself is fine: the app only goes on asking
             diag.record("Noting the updated copy", e)
-        paths.write_json(os.path.join(self.dest_lib, drives.MARKER), {**self._info(), "updated_at": self.started})
+        info = {**self._info(), "updated_at": self.started}
+        if self.going is not None:  # with a label the copy had already, also when nothing of it is new
+            info["labels"] = self.going
+            pl = ownfolders.Places(self.lib)
+            ownfolders.stayed(self.lib, info.get("id"), [r["id"] for r in self.lib.conn().execute(f"SELECT id, folder FROM photos WHERE {LIVE}")
+                                                         if not pl.goes(r["id"], r["folder"], None, self.going)])
+        paths.write_json(os.path.join(self.dest_lib, drives.MARKER), info)
 
     def finish_without(self) -> dict:
         """The missing files can't be had: the family takes the copy as it is, and they aren't looked for again."""
@@ -241,7 +268,7 @@ class Updater(clone.Cloner):
 
 
 # ------------------------------------------------------------------ names, tags, dates and stories
-def carry(src: Library, dst: Library, when: str, fresh: set[int], check=lambda: None) -> int:
+def carry(src: Library, dst: Library, when: str, fresh: set[int], check=lambda: None, going: set[str] | None = None) -> int:
     """Bring what the family did here since `when` over to the copy; `fresh` are the photos just added to it (they
     get everything). Returns how many names, tags, dates and stories changed there. All of it or nothing."""
     s, d = src.conn(), dst.conn()
@@ -249,7 +276,7 @@ def carry(src: Library, dst: Library, when: str, fresh: set[int], check=lambda: 
         datefix.ensure_schema(c)
         lineage.ensure_schema(c)
     try:
-        n = _Carry(src, dst, when, fresh, check).run()
+        n = _Carry(src, dst, when, fresh, check, going).run()
         d.commit()
     except BaseException:
         d.rollback()
@@ -260,7 +287,8 @@ def carry(src: Library, dst: Library, when: str, fresh: set[int], check=lambda: 
 
 
 class _Carry:
-    def __init__(self, src, dst, when, fresh, check):
+    def __init__(self, src, dst, when, fresh, check, going=None):
+        self.going = going  # labels: nothing is said there about photos that have another one here
         self.src, self.dst, self.when, self.fresh, self.check = src, dst, when, fresh, check
         self.s, self.d = src.conn(), dst.conn()
         self.changed = 0
@@ -269,9 +297,9 @@ class _Carry:
     def _pair(self) -> dict[int, int]:
         """The same photo on both drives: the same picture at the same place first, then wherever it was moved."""
         by_path, by_key = {}, {}
-        is_private = labels.private_check(self.src)
-        for r in self.s.execute(f"SELECT id, path, quick_hash, content_key FROM photos WHERE {LIVE} ORDER BY id"):
-            if is_private(r["path"]):
+        is_private, places = labels.private_check(self.src), ownfolders.Places(self.src)
+        for r in self.s.execute(f"SELECT id, path, folder, quick_hash, content_key FROM photos WHERE {LIVE} ORDER BY id"):
+            if is_private(r["path"]) or not places.goes(r["id"], r["folder"], None, self.going):
                 continue
             keys = [x for x in (r["quick_hash"], r["content_key"]) if x]
             by_path[r["path"]] = (r["id"], keys)
@@ -355,6 +383,7 @@ class _Carry:
 
     def _faces(self) -> None:
         """Faces found before the copy was made have the same number on both: their names follow, too."""
+        self.names_there = {r[0].lower() for r in self.d.execute("SELECT name FROM tags WHERE grp='People'")}
         here = {r["id"]: r for r in self.s.execute(
             "SELECT id, photo_id, x, y, person, person_source, match, status, unknown, familiar FROM faces")}
         for f in self.d.execute("SELECT id, photo_id, x, y, person, person_source, status, unknown, familiar, updated_at"
@@ -363,6 +392,8 @@ class _Carry:
             if not r or self.pairs.get(f["photo_id"]) != r["photo_id"] or (f["x"], f["y"]) != (r["x"], r["y"]) \
                     or self.theirs(f["updated_at"]):
                 continue
+            if self.going is not None and r["person"] and r["person"].lower() not in self.names_there:
+                continue  # somebody who is only in what stays here
             if (f["person"], f["person_source"], f["status"], f["unknown"], f["familiar"]) != (
                     r["person"], r["person_source"], r["status"], r["unknown"], r["familiar"]):
                 self.d.execute("UPDATE faces SET person=?, person_source=?, match=?, status=?, unknown=?, familiar=?,"
@@ -415,6 +446,7 @@ class _Carry:
 
     def _photos(self) -> None:
         """What else the new photos have here: the heart, where they came from, and what's said in the videos."""
+        places = ownfolders.Places(self.src)
         for pid in self.fresh:
             sid = self.pairs.get(pid)
             if sid is None:
@@ -427,6 +459,9 @@ class _Carry:
                     continue
                 for row in self.s.execute(f"SELECT * FROM {table} WHERE photo_id=?", (sid,)):
                     vals = {**dict(row), "photo_id": pid}
+                    if table == "origins" and self.going is not None and not ownfolders.goes(places.label(row["orig_folder"] or ""), self.going):
+                        at = self.d.execute("SELECT path, filename, folder FROM photos WHERE id=?", (pid,)).fetchone()
+                        vals.update(orig_path=at["path"], orig_filename=at["filename"], orig_folder=at["folder"])  # it was in a folder that stays here
                     self.d.execute(f"INSERT INTO {table} ({', '.join(vals)}) VALUES ({', '.join('?' * len(vals))})",
                                    list(vals.values()))
 
@@ -476,6 +511,7 @@ class _Carry:
             if here[sid] not in path_there or there[pid] == here[sid]:
                 path_there[here[sid]] = (pid, there[pid])
         people = {r[0].lower() for r in self.d.execute("SELECT name FROM people")}
+        places = [r[0].lower() for r in self.d.execute("SELECT name FROM tags WHERE grp='Places'")]
         for r in self.s.execute("SELECT * FROM stories ORDER BY id"):
             key, new = r["target_key"], False
             if r["target"] == "photo":
@@ -490,6 +526,10 @@ class _Carry:
                 key, new = str(eid), eid in self.new_events
             elif r["target"] == "person":
                 new = key.lower() in people - self.old_people
+                if self.going is not None and key.lower() not in people:  # somebody who is only in what stays here
+                    continue
+            elif self.going is not None and not any(key.lower() in x for x in places):
+                continue
             if not new and not self.theirs(r["updated_at"] or r["created_at"]):
                 continue
             old = self.d.execute("SELECT id, body, title, updated_at FROM stories WHERE target=? AND target_key=? COLLATE NOCASE"

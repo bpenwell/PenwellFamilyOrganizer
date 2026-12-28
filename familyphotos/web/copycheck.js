@@ -83,7 +83,7 @@ window.copyLine = (ids) => {
   return p;
 };
 
-// On Manage › Folders: photos that wait to be moved because nobody answered the question yet. Null when there are none.
+// On Sort photos: photos that wait to be moved because nobody answered the question yet. Null when there are none.
 window.waitingMoves = (n, redraw) => (n ? h('p', { class: 'org-waiting copy-waiting' },
   `${plural(n, 'photo')} ${n === 1 ? 'waits' : 'wait'} to move to the folder of ${n === 1 ? 'its' : 'their'} new date. `,
   h('button', { onclick: async (e) => {

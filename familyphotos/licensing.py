@@ -59,6 +59,7 @@ FREE_POSTS = {
     "/api/other-copies/close", "/api/focus", "/api/quit", "/api/update/install", "/api/desktop-icon",
     "/api/scan", "/api/scan/cancel", "/api/scan/carry-on", "/api/faces/scan", "/api/faces/cancel",
     "/api/faces/answer", "/api/faces/delete",  # nobody needs a key to say no to face data, or to have it deleted
+    "/api/people-look",  # only looks which photos have somebody in them, for the filter
     "/api/pets/scan", "/api/pets/cancel", "/api/view-turn",
     "/api/printed/scan", "/api/printed/cancel", "/api/printed/read",  # only reads the photos; saving a date is locked
     "/api/file-dates/scan",  # the same: it only reads

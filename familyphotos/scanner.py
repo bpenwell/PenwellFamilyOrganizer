@@ -15,7 +15,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import ahead, diag, drives, jobs, livephotos, metadata, reading, safety
+from . import ahead, diag, drives, jobs, livephotos, metadata, ownfolders, reading, safety
 from .catalog import Library, now
 
 SKIP_DIRS = {
@@ -730,6 +730,7 @@ class ScanJob:
             moved_id = c.execute("SELECT id FROM photos WHERE path=?", (old,)).fetchone()
             if moved_id:  # moved or renamed outside the app: remember where it was
                 lineage.record(self.lib, moved_id[0], "moved (found by scan)", rel, commit=False)
+                ownfolders.moved_outside(self.lib, old, rel)
             c.execute(
                 "UPDATE photos SET path=?, folder=?, filename=?, mtime=?, status=CASE WHEN status='missing'"
                 " THEN 'ok' ELSE status END WHERE path=?",

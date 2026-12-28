@@ -293,8 +293,8 @@ def this_is(lib: Library, photo_ids: list[int], name: str, location: str = "", c
     tag_name = f"{location}/{name}" if location and kind == "place" else name
     grp = {"place": "Places", "event": "Events", "person": "People"}.get(kind, "Places")
     rows = c.execute(
-        "SELECT id, path, taken_at, event_id FROM photos WHERE id IN (%s)" % ",".join("?" * len(photo_ids)),
-        photo_ids,
+        "SELECT id, path, taken_at, event_id FROM photos WHERE id IN (SELECT value FROM json_each(?))",
+        (json.dumps([int(i) for i in photo_ids]),),
     ).fetchall()
     for r in rows:
         lib.set_tag(r["id"], grp, tag_name, "user", 1.0, "ok", note=f"This is... {by}".strip())
