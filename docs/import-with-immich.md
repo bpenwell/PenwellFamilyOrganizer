@@ -67,7 +67,7 @@ Immich can send without the import page, and the 10 and 30 minute stops don't ap
   thousands of photos need Immich open. "What your phone needs" under the tick says this, open right after ticking (`phAlwaysNeeds`).
 * The computer has to be awake. For 10 minutes after a photo came in it doesn't fall asleep by itself (`WifiReceiver.AWAKE`, every kind of phone import). While it only waits it may
   sleep, and then no phone reaches it.
-* Starting with the computer isn't built (see the GitHub issues).
+* Hand-Down Drive doesn't start with the computer, on purpose (the family asked for this).
 
 ## Which date a photo gets
 
