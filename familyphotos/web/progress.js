@@ -113,27 +113,43 @@
       })));
   }
 
-  window.progressPanel = async function (box) {
+  // Every part comes in by itself, as soon as it's counted: nothing waits for the slowest one, and each has its place from the start.
+  window.progressPanel = function (box) {
     box.classList.remove('panel');
     box.classList.add('prog');
-    put(box, h('p', { class: 'prog-soft' }, 'Counting…'));
     const here = () => box.isConnected;
-    const [d] = await Promise.all([guard(() => api('/api/progress')), loadManageSummary().catch(() => null)]);
-    if (!here()) return;
-    if (!d) {
-      put(box, h('p', {}, 'Your progress didn\'t load. Your photos are fine.'),
-        h('div', {}, h('button', { onclick: () => window.progressPanel(box) }, 'Try again')));
-      return;
-    }
-    const left = h('section', { class: 'prog-left' });
-    // empty prints keep the place of the photos, which can take a few seconds with many names
-    const people = d.named ? h('section', { class: 'prog-people' }, h('h3', {}, 'Loading People…'),
-      h('div', { class: 'prog-prints waiting', 'aria-hidden': 'true' }, Array.from({ length: 8 }, () => h('span')))) : null;
-    put(box, story(d.story), people, h('div', { class: 'prog-two' }, done(d.done), left), byYear(d.years));
-    drawLeft(left, manageSummary);
-    followCounts(here, (m) => { if (!left.querySelector('.info-tip:hover, .info-tip.show, :focus-visible, button:active')) drawLeft(left, m); });
-    if (!people) return;
-    const p = await guard(() => api('/api/progress/people'));
-    if (here()) drawPeople(people, (p && p.people) || []);
+    const waits = (cls, title, more) => h('section', { class: cls, 'aria-busy': 'true' }, h('h3', {}, title), more);
+    const counting = () => h('p', { class: 'prog-soft' }, 'Counting…');
+    const top = h('section', { class: 'prog-story one', 'aria-busy': 'true' },
+      h('div', { class: 'prog-end prog-now' }, h('span', {}, 'Photos Now'), h('b', {}, '…'), h('span', {}, 'Counting…')));
+    const people = waits('prog-people', 'Loading People…', h('div', { class: 'prog-prints waiting', 'aria-hidden': 'true' }, Array.from({ length: 8 }, () => h('span'))));
+    const did = waits('prog-done', 'Done', counting()), left = waits('prog-left', 'To Do', counting());
+    const bars = waits('prog-years', 'Photos by Year', h('div', { class: 'prog-bars' }));
+    put(box, top, people, h('div', { class: 'prog-two' }, did, left), bars);
+
+    const swap = (old, el) => (el ? old.replaceWith(el) : old.remove());
+    guard(() => api('/api/progress')).then((d) => {
+      if (!here()) return;
+      if (d) { swap(top, story(d.story)); swap(did, done(d.done)); swap(bars, byYear(d.years)); return; }
+      did.remove(); bars.remove();
+      top.removeAttribute('aria-busy');
+      put(top, h('p', {}, 'Your progress didn\'t load. Your photos are fine. ', h('button', { class: 'link', onclick: () => window.progressPanel(box) }, 'Try again')));
+    });
+    guard(() => api('/api/progress/people')).then((p) => {
+      people.removeAttribute('aria-busy');
+      if (here()) drawPeople(people, (p && p.people) || []);
+    });
+    const draw = (m) => {
+      if (left.querySelector('.info-tip:hover, .info-tip.show, :focus-visible, button:active')) return;  // somebody is using it
+      left.removeAttribute('aria-busy');
+      drawLeft(left, m);
+    };
+    sameLibrary();
+    if (Object.keys(manageSummary).length) draw(manageSummary);  // counted a moment ago, on Manage: it shows at once
+    loadManageSummary().catch(() => null).then(() => {
+      if (!here()) return;
+      draw(manageSummary);
+      followCounts(here, draw);
+    });
   };
 }());
