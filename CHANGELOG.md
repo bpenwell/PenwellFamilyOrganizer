@@ -2,6 +2,10 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.90.1 — 2026-12-28
+
+Fixed: on a Mac, the app could say "You're up to date" while a newer version for Macs was out.
+
 ## 2.90.0 — 2026-12-28
 
 Fixed: speech to text couldn't be set up on Windows. The app now brings the speech program with it.
