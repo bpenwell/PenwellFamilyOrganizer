@@ -284,3 +284,8 @@ class WebServer(http.server.ThreadingHTTPServer):
     def server_bind(self) -> None:
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
+
+    def handle_error(self, request, client_address) -> None:
+        """A phone or a page that hung up isn't worth a page of the log, which hid what was."""
+        if not isinstance(sys.exc_info()[1], OSError):
+            super().handle_error(request, client_address)

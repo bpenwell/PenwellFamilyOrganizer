@@ -2,7 +2,7 @@
 /* Import › From phone: the phones that are signed in with Immich, each with a sign-in of its own (phonelogins.py). The list is on the page before
    anything is sent and at its foot during an import, so a second phone can be added while the first one sends. */
 
-const phState = (p) => p.why === 'icloud' && p.state !== 'out' ? 'Waiting for photos kept in iCloud'
+const phState = (p) => p.why === 'icloud' && p.state !== 'out' ? 'Waiting for photos kept in iCloud' : p.why === 'idle' && p.state === 'here' ? 'Immich is open, but isn\'t sending'
   : { sending: 'Sending photos', here: 'Here now', away: 'Seems to be on mobile data', out: 'Signed out', moved: 'Sign in again: this computer has a new address' }[p.state] || (p.ago == null ? 'Not here now' : `Last here ${phAgo(p.ago)}`);
 const phAgo = (s) => s < 90 ? 'a moment ago' : s < 5400 ? `${Math.round(s / 60)} minutes ago` : s < 129600 ? `${plural(Math.round(s / 3600), 'hour')} ago` : `${plural(Math.round(s / 86400), 'day')} ago`;
 const phOf = (w, device) => ((w.immich || {}).phones || []).find((p) => p.name === device);
@@ -18,6 +18,10 @@ function phWhy(device, w) {
   if (p && p.why === 'icloud') {
     return { title: `${who} seems to be waiting for photos kept in iCloud`, text: 'Free up space on the phone and keep Immich open.',
       tip: 'Older photos can be only in iCloud. The phone downloads each one before it sends it.' };
+  }
+  if (p && p.why === 'idle') {
+    return { title: `Immich on ${device || 'your phone'} has stopped sending`, text: 'More photos to send? Go to the phone\'s home screen, then open Immich again.',
+      tip: 'Immich is open, but nothing is coming in. It only sends the photos it had ready when it started. Opening it again sends the rest. In Immich, Remainder shows how many are left.' };
   }
   return null;
 }
@@ -77,7 +81,7 @@ function phAddPhone(again) {
       const come = again ? (one && !one.password ? one : null) : known && list.find((p) => !known.includes(p.id));
       if (come && form.el.isConnected) {
         put(form.el);
-        put(status, h('div', { class: 'ph-connected' }, h('span', {}, h('b', {}, `✓ ${come.name} is signed in.`), ' Choose albums in Immich and turn on Enable Backup.')));
+        put(status, h('div', { class: 'ph-connected' }, h('span', {}, h('b', {}, `✓ ${come.name} is signed in.`), ' Choose albums in Immich and turn on Enable Backup. Then go to the home screen and open Immich again.')));
         return;
       }
       known = known || list.map((p) => p.id);

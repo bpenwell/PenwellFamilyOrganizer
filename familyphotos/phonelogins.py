@@ -118,13 +118,15 @@ class Logins:
             self.db.execute("INSERT OR REPLACE INTO phones VALUES (?,?,'{}',?)", (r["key"], r["name"], str(r["at"] or "")))
             self.db.execute("INSERT INTO signed(key, login) VALUES (?,?)", (r["key"], r["login"]))
 
-    def rename(self, login: str, name: str) -> str | None:
-        """The name it had, or None when there is no such phone."""
+    def rename(self, login: str, name: str) -> tuple[str, str] | None:
+        """The name it had and the one it has now, or None when there is no such phone."""
         with self.lock, self.db:
             r = self.db.execute("SELECT name FROM logins WHERE id=?", (login,)).fetchone()
-            if r:
-                self.db.execute("UPDATE logins SET name=?, named=1 WHERE id=?", (self._free(name, login), login))
-        return r[0] if r else None
+            if not r:
+                return None
+            new = self._free(name, login)
+            self.db.execute("UPDATE logins SET name=?, named=1 WHERE id=?", (new, login))
+        return r[0], new
 
     def remove(self, login: str) -> list[str]:
         """Returns the keys that don't let anybody in any more."""

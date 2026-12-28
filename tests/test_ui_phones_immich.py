@@ -31,7 +31,7 @@ def test_immich_comes_first_and_the_page_counts_up(page, tmp_path, monkeypatch):
     assert said == [f"http://{rx.ip}:{rx.immich.port}", "me@home", rx.immich.password]
     assert not page.is_visible(".ph-qr") and "Enable Backup" in page.inner_text(".ph-how") and "Free Up Space" in page.inner_text(".ph-do")
     assert page.is_visible(".ph-do .ph-restart") and "close Hand-Down Drive and Immich" in page.inner_text(".ph-do .ph-restart").replace("Close", "close")
-    assert "Keep Immich open while it sends" in page.inner_text(".ph-how") and page.is_visible(".ph-always")
+    assert "open Immich again. Keep it open while it sends" in page.inner_text(".ph-how") and page.is_visible(".ph-always")
     _shot(page, "pc-immich")
     for w in (900, 700, 400):
         page.set_viewport_size({"width": w, "height": 800})

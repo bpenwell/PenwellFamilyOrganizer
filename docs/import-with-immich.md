@@ -29,7 +29,8 @@ The app makes a fingerprint (SHA-1) of each whole file on the phone, gets our li
   came by cable, LocalSend or an old backup, meant sending everything again. Now it is made from the drive. New photos get their fingerprint in the scan. For a library from
   before, the app reads the photos and videos that may be from a phone once ("Finding photos your phone can skip", about 100 MB a second), and keeps the answer on the drive.
 * A photo is on the list only while its file is on the drive. One that was changed here (a date saved in it, a crop) counts under the file it was before, which is what the phone has.
-* **What Immich decides**: we can't make it look at the list. If the list grew after the phone got it, the import page says to close Immich and open it again. It makes the fingerprints
+* **What Immich decides**: while Immich is open on the phone, the app has it ask for the list again when the list grew (`Immich._tell_apps`), also in the middle of sending.
+  When it is closed, the import page says to close Immich and open it again. It makes the fingerprints
   on the phone, and for a photo that is only in iCloud it has to download it for that. A photo whose file differs (edited on the phone, turned into a JPG by a cable) is sent once and known from then on.
 * A photo that was deleted from the drive is never on the list, and is refused when it is sent.
 
@@ -53,8 +54,31 @@ Several phones on one Wi-Fi can send at the same time (`familyphotos/phonelogins
 * New photos of a phone with a name get that name as a tag. Photos that came before it had a name don't.
 * Phones that signed in with an earlier version stay signed in.
 
+## Why Immich stops by itself
+
+Read in the source of the phone app 4.0.1 (only read; none of it is here), and it fits what a real import looked like: nearly 2,000 photos in 11 minutes, then 67, then 27, and after a new
+sign-in 3 and nothing more, with Immich open on the screen and no error anywhere.
+
+* Immich reads each photo completely before it can send it ("Preparing" on its cloud page). A photo that is only in iCloud is downloaded for that, and there is no time limit on it.
+* It then sends the photos that were ready **when it began**, three at a time, and stops without a word. After signing in, after Enable Backup is turned on and after choosing albums, nothing starts
+  it again once more photos are ready. Opening Immich does: from the home screen, not by keeping it on the screen.
+* **Nothing a server can say starts it again.** So the steps on the import page end with going to the home screen and opening Immich again.
+* **How we notice** (`familyphotos/immichlive.py`): the app keeps a line open to its server while it is on the screen (Socket.IO). We answer it now. A line that is open while no photo has come for
+  30 seconds, after at least one did, is `why` "idle": the page and the bottom bar say what to do. An import doesn't end by itself while a phone has Immich open.
+* Report problem lists when a phone signed in, opened and closed Immich and stopped sending, with counts, never names.
+
+## The space Immich shows
+
+"0 bytes" and "∞" were the numbers of an account without a limit. Immich shows how full the server is only to its owner, so every phone hears that it is the owner (`isAdmin`). The app uses that for
+nothing else we would answer.
+
+## Another name for a phone
+
+A phone can be renamed at any time, also while it sends: the sign-in, the count and the photos on their way stay together (`Immich.rename`). Where only capitals changed, its folder stays the same one.
+
 ## Why a phone is quiet
 
+* **Immich is open but has stopped** (`idle`): above.
 * **Not on this Wi-Fi** (`Links`): while a phone is quiet, the app tries to reach it at its last address. Only a phone that answered before and then missed three times in a row
   is called away; it may be on mobile data, asleep or out of the house, so the page says "seems".
 * **Waiting for iCloud** (`icloud`): seen in a real import, three photos every 5 minutes for more than an hour, mostly older ones, while recent ones took a second or two each. The likely reason is

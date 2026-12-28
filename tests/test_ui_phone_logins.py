@@ -3,6 +3,7 @@ from familyphotos import immich, phonelogins
 
 from .test_app import env  # noqa: F401
 from .test_immich import Phone
+from .test_immich_live import Line
 from .test_localsend import _photos
 from .test_ui_phones import page  # noqa: F401
 from .test_ui_phones_immich import _open
@@ -91,6 +92,36 @@ def test_the_page_says_why_a_phone_went_quiet(page, tmp_path, monkeypatch):  # n
     page.wait_for_selector(".ph-phone.stale .ph-line:has-text('waiting for photos kept in iCloud')", timeout=15000)
     assert "Free up space on the phone" in page.inner_text(".ph-why") and page.locator(".bar:visible").count() == 1
     _shot(page, "6-icloud")
+    assert not page.errors, page.errors
+
+
+def test_the_page_says_when_immich_is_open_but_stopped(page, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(immich.Immich, "QUIET", 4)
+    rx = _open(page)
+    monkeypatch.setattr(type(rx), "PHONE_STALE", 2)
+    im, phone = rx.immich, Phone(rx)
+    im.rename("", "Mom")
+    phone.sign_in()
+    line = Line(phone).hello()
+    files = _photos(tmp_path, 3)
+    for f in files[:2]:
+        phone.send(f)
+    page.wait_for_selector(".ph-finale .ph-next:has-text(\"Immich on Mom's phone has stopped sending\")", timeout=20000)
+    assert "home screen, then open Immich again" in page.inner_text(".ph-next") and "2" in page.inner_text(".ph-done-title")
+    assert "isn't sending" in page.inner_text(".ph-phones-foot") and page.locator(".ph-next-line").count() == 0  # said once
+    page.wait_for_selector(".ph-finale .ph-see:not([disabled])")
+    _fits(page)
+    _shot(page, "9-open-but-stopped")
+    row = page.locator(".ph-phones-foot li", has_text="Mom's phone")
+    row.locator("text=Rename").click()
+    page.fill(".modal .ph-whose", "MOM")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".ph-phones-foot li:has-text(\"MOM's phone\")")
+    assert phone.send(files[2])[0] == 201  # it goes on under the new name
+    page.wait_for_selector(".ph-phones-foot li:has-text('3 photos saved')")
+    page.wait_for_selector(".ph-line:has-text(\"from MOM's phone so far\")")
+    _shot(page, "10-renamed-and-sending")
+    line.close()
     assert not page.errors, page.errors
 
 
