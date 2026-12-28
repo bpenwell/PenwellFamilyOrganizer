@@ -109,5 +109,11 @@ prompt for your own AI agent.
 On AWS (`infra/`): the deploy makes the project and looks if the model answers (`ai_setup/setup.py`); limits, costs and the off switch
 are in `infra/README.md`, "AI tags". On your own computer `website/dev_server.py` answers with made-up tags (`ai_prompt.fake_answer`).
 
+### Which AI
+
+`open_models.py` asks other AIs on Bedrock the same thing (Gemma 4, Kimi, Qwen3 VL, Nova 2 Lite and more). To compare them, name them in `aiCompare` in
+`infra/cdk.json`: the next deploy shows each one the same 12 public photos with our real instructions (`ai_compare.py`) and puts its tags, time and
+cost in the deploy's outputs (`Says…`). It costs a few cents. Take the names out again afterwards; the customers' photos never go through it.
+
 The app finds the cloud at `licensing.SITE_URL` when it is set, else `ai_tags.CLOUD_URL`; from source
 `KINSHELF_AI_CLOUD_URL` overrides it (tests, a local `dev_server.py`).

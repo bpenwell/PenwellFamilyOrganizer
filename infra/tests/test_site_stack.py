@@ -301,3 +301,12 @@ def test_page_addresses_go_without_html_and_old_links_still_work():
 def test_the_ai_is_tried_again_every_hour():
     make().has_resource_properties("AWS::Events::Rule", {"ScheduleExpression": "rate(1 hour)", "Targets": [
         Match.object_like({"Input": '{"TryAgain":"us.anthropic.claude-haiku-5-5"}'})]})
+
+
+def test_other_ais_are_compared_only_when_named():
+    make().resource_count_is("Custom::AiCompare", 0)
+    t = make(aiCompare="google.gemma-4-31b us.amazon.nova-2-lite-v1:0")
+    t.resource_count_is("Custom::AiCompare", 2)
+    t.has_output("SaysGoogleGemma431b", {})
+    words = str(next(p for k, p in t.find_resources("AWS::IAM::Policy").items() if k.startswith("AiCompareServiceRole")))
+    assert "foundation-model/amazon.nova-2-lite-v1:0" in words and "foundation-model/*" not in words and "marketplace" not in words
