@@ -115,11 +115,11 @@ function noteSeen(m) {
 }
 const STILL_WORDS = {
   scan: ['Reading your photos', 'The steps fill in when all of them are read.'],
-  compare: ['Comparing your photos to find copies', ''],
+  compare: ['Finding duplicates', ''],
   looks: ['Getting your photos ready to compare', ''],
-  shots: ['Looking for screenshots', 'They show up here as they\'re found.'],
-  sharp: ['Looking for blurry photos', 'They show up here as they\'re found.'],
-  faces: ['Looking for faces', 'They show up here as they\'re found.'],
+  shots: ['Finding screenshots', 'They show up here as they\'re found.'],
+  sharp: ['Finding blurry photos', 'They show up here as they\'re found.'],
+  faces: ['Finding faces', 'They show up here as they\'re found.'],
 };
 const stillWhat = (x) => (STILL_WORDS[x.what] || ['Counting'])[0];
 // "45,000 of 140,000 · 32% · about 2 min left"

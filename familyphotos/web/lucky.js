@@ -1,6 +1,6 @@
-/* lucky.js: "Surprise me" (first called "I'm feeling lucky"). One photo from anywhere in the library, full screen, with a few words about
-   it (when, how long ago, who and how old they were, where). Space for another one, ← to go back, P for a
-   slideshow (the buttons go away until the mouse moves), F to make it a favorite, D to see the whole day. A theme
+/* lucky.js: the Slideshow, opened from the random photos on the search page (carousel.js; it was "Surprise me", and "I'm feeling lucky" before
+   that). Photos from anywhere in the library, full screen, one every few seconds, with a few words about each (when, how long ago,
+   who and how old they were, where). Space for another one, ← to go back, P to pause (while it plays the buttons go away until the mouse moves), F to make it a favorite, D to see the whole day. A theme
    (on this day, favorites, one event after the other), a person and a decade narrow it; a click on a name or an
    event under the photo does too. Also "A day from the past" on the search home page.
    Loaded after app.js and uses its helpers ($, h, put, add, api, apiRaw, toast, thumbSrc, mediaSrc,
@@ -42,7 +42,7 @@
     });
   }
 
-  // ------------------------------------------------------------------ the full-screen Surprise me page
+  // ------------------------------------------------------------------ the full-screen page
   const L = { el: null, shown: [], at: -1, next: null, none: false, busy: false, timer: null, idle: null, playing: false, opts: null, filt: {} };
 
   function query() {
@@ -217,8 +217,8 @@
     if (!L.el) return;
     L.el.classList.toggle('playing', on);
     const b = $('.lk-play', L.el);
-    put(b, icon(on ? 'pause' : 'play'), h('span', { class: 'lk-lbl' }, on ? ' Pause' : ' Slideshow'));
-    b.title = on ? 'Stop the slideshow (P)' : `A new photo every ${SHOW_MS / 1000} seconds (P)`;
+    put(b, icon(on ? 'pause' : 'play'), h('span', { class: 'lk-lbl' }, on ? ' Pause' : ' Play'));
+    b.title = on ? 'Pause (P)' : `A new photo every ${SHOW_MS / 1000} seconds (P)`;
     if (on) restartTimer(); else clearTimeout(L.timer);
     awake();
   }
@@ -246,7 +246,7 @@
     const only = L.filt.event;
     const themes = [['', 'Anything'], o.this_day ? ['day', o.window ? 'Around this day' : 'On this day'] : null, o.favorites ? ['fav', 'Favorites'] : null,
       o.events ? ['event', 'One event at a time'] : null, only ? ['only', only.name] : null].filter(Boolean);
-    const theme = h('select', { class: 'lk-theme', 'aria-label': 'Theme', title: 'What to be surprised with' },
+    const theme = h('select', { class: 'lk-theme', 'aria-label': 'Theme', title: 'Which photos to show' },
       themes.map(([v, label]) => h('option', { value: v, selected: v === (only ? 'only' : L.filt.theme || '') }, label)));
     theme.addEventListener('change', () => narrow({ theme: theme.value, event: undefined }));
     const who = h('select', { 'aria-label': 'Who should be in it', title: 'Only photos with this person in them (people named in tags or faces)' },
@@ -290,7 +290,8 @@
     if (L.returnFocus && L.returnFocus.isConnected) L.returnFocus.focus();
   }
 
-  window.openLucky = async function (filt) {
+  // `first`: the photo to begin with (the one in the middle of the search page), and it plays from there
+  window.openLucky = async function (filt, first) {
     if (L.el) { another(); return; }
     L.returnFocus = document.activeElement;
     L.filt = filt || PREF.get('lucky', {}) || {};
@@ -298,10 +299,10 @@
     L.shown = []; L.at = -1; L.next = null; L.none = false; L.playing = false;
     const btn = (cls, label, title, fn, pic) => h('button', { class: `lk-btn ${cls}`, title, 'aria-label': label, onclick: (e) => { e.currentTarget.blur(); fn(); } }, pic);
     const filtBox = h('div', { class: 'lk-filtbox' });
-    L.el = h('div', { class: 'lucky', tabindex: -1, role: 'dialog', 'aria-label': 'Surprise me', onpointermove: awake, onpointerdown: awake },
+    L.el = h('div', { class: 'lucky', tabindex: -1, role: 'dialog', 'aria-label': 'Slideshow', onpointermove: awake, onpointerdown: awake },
       h('div', { class: 'lk-stage', onclick: (e) => { if (e.target.classList.contains('lk-img')) another(); } }),
       h('div', { class: 'lk-top' },
-        h('div', { class: 'lk-title' }, icon('dice'), h('span', { class: 'lk-words' }, ' Surprise me'),
+        h('div', { class: 'lk-title' }, icon('play'), h('span', { class: 'lk-words' }, ' Slideshow'),
           infoTip('Click the photo for another one.')),
         filtBox,
         h('button', { class: 'lk-close', onclick: close, 'aria-label': 'Close', title: 'Close (Esc)' }, icon('close'))),
@@ -310,14 +311,14 @@
         h('div', { class: 'lk-bar' },
           btn('lk-back', 'Back', 'The one before (←)', back, icon('left')),
           h('button', { class: 'lk-btn lk-go primary', title: 'Another random photo (Space)', onclick: (e) => { e.currentTarget.blur(); another(); } }, h('span', { class: 'lucky-die', 'aria-hidden': 'true' }, icon('dice')), ' Another one'),
-          btn('lk-play', 'Slideshow', '', () => setPlaying(!L.playing), icon('play')),
+          btn('lk-play', 'Play or pause', '', () => setPlaying(!L.playing), icon('play')),
           btn('lk-fav', 'Favorite', '', toggleFav, icon('starline')),
           btn('lk-open', 'Details', 'Open the photo\'s own page: tags, date, people, map (I)', openHere, icon('info')))));
     document.body.append(L.el);
     setPlaying(false);
     window.addEventListener('keydown', onKey, true);
     L.el.focus();
-    another();
+    if (first) { L.shown = [first]; L.at = 0; show(first); setPlaying(true); fetchNext(); } else another();
     try {
       L.opts = await apiRaw('/api/lucky/options');
       if (!L.el) return;
@@ -331,26 +332,9 @@
       if (gone && !filt) { L.filt = keep; PREF.set('lucky', keep); L.next = null; }
       put(filtBox, filters());
       if (current()) caption(current());  // now it's known which names can be clicked
-      if (gone && !filt) { while (L.busy) await new Promise((r) => setTimeout(r, 30)); if (L.el) { L.shown = []; L.at = -1; another(); } }
+      if (gone && !filt) { while (L.busy) await new Promise((r) => setTimeout(r, 30)); if (L.el && !first) { L.shown = []; L.at = -1; another(); } }
     } catch (e) { /* the page works without the choices */ }
   };
-
-  // the dice in the top bar, on every page
-  window.luckyButton = function () {
-    return h('button', { class: 'lucky-btn', title: 'Opens a random photo from anywhere in your library (L)', 'aria-label': 'Surprise me', onclick: () => window.openLucky() },
-      h('span', { class: 'lucky-die', 'aria-hidden': 'true' }, icon('dice')), h('span', { class: 'lucky-word' }, ' Surprise me'));
-  };
-
-  // L anywhere (not while typing, not in the viewer or a dialog) opens it
-  document.addEventListener('keydown', (e) => {
-    if (L.el || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
-    if (e.key !== 'l' && e.key !== 'L') return;
-    const t = e.target;
-    if (t && (['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName) || t.isContentEditable)) return;
-    if ($('.viewer') || $('.modal-bg') || !$('#tabs')) return;
-    e.preventDefault();
-    window.openLucky();
-  });
 
   // ------------------------------------------------------------------ "A day from the past" on the search home
   window.luckyDay = async function (el) {

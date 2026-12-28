@@ -464,7 +464,7 @@ def _remember(db_path: str, value: str) -> None:
 
 class _Ctl(jobs.Job):
     def __init__(self, db_path: str, stop, busy):
-        super().__init__("printed", "Reading printed dates", stop=stop, unit="photos", busy=busy)
+        super().__init__("printed", "Finding Printed Dates", stop=stop, unit="photos", busy=busy)
         self.db_path = db_path
         self.keeps = True  # what somebody presses here is still so the next time the app opens (not for one video by itself)
 
