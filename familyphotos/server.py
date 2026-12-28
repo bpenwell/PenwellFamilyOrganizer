@@ -32,6 +32,7 @@ class AppState:
         self.claimed: str | None = None  # the open library's name in onecopy.py
         self.drive: dict | None = None
         self.scan: ScanJob | None = None
+        self.next_folders: tuple[str, threading.Thread] | None = None  # (library, thread) that reads folders once the scan is done (`_read_later`)
         self.phone_scan: ScanJob | None = None  # reads what a phone sent while `scan` is still at the rest of the drive
         self.faces: faces.FaceJob | None = None
         self.pets: pets.PetJob | None = None
@@ -339,6 +340,7 @@ def _open_library(d: dict, probe=None) -> dict:
             out["scanning"] = True
         elif carry_on_looking(STATE.lib):
             out["carrying_on"] = True
+        _read_later(STATE.lib, [])  # folders that were still waiting when the app was closed
     except (ApiError, OSError, sqlite3.Error):
         pass
     try:  # before anything older is moved by itself: does an earlier "go on without a copy" still hold?
@@ -761,14 +763,15 @@ def folders_in(volume_id: str, path: str = "") -> list[dict]:
 def _with_labels(d: dict | None, folders: list[dict]) -> list[dict]:
     """The folders of a list with what was said of them, when they're on the drive of the open library."""
     lib = STATE.lib
-    if folders and lib and d and d["library"] == lib.lib_dir:
+    # (by the drive too: its folders may have been listed before it had a library)
+    if folders and lib and d and (d["library"] == lib.lib_dir or STATE.drive and d["volume_id"] == STATE.drive["volume_id"]):
         from . import ownfolders
 
         said = labels.states(lib, [f["path"] for f in folders])
         tags = ownfolders.states(lib, [f["path"] for f in folders])
         for f in folders:
             f["label"] = said[f["path"]]["label"]
-            f["tag"], f["tags_inside"] = tags[f["path"]]["tag"], tags[f["path"]]["tags_inside"]
+            f.update({k: tags[f["path"]][k] for k in ("tag", "tags", "tag_said", "tags_inside")})
             f["here"] = _in_library(lib, f["path"])
     return folders
 
@@ -835,7 +838,8 @@ def folder_labels(path: str) -> dict:
 def label_folder(body: dict) -> dict:
     lib = STATE.require_lib()
     with STATE.lock:
-        busy = STATE.moving_files()  # a scan going on would bring the photos straight back
+        # a scan going on would bring photos that leave straight back; a folder that joins waits for its turn (`_read_later`)
+        busy = STATE.moving_files(scan=not ("scan" in body or body.get("label") == "family"))
         if busy:
             raise ApiError(409, busy)
         if "wait" in body:
@@ -851,10 +855,15 @@ def label_folder(body: dict) -> dict:
             raise ApiError(404, "That folder isn't on the drive any more.")
         if body.get("hold_back"):
             return labels.hold_back(lib, rel)
+        said = labels.states(lib, [rel])[rel]
+        # in the library already, with everything in it: there is nothing to read (Refresh looks for files that were added since)
+        had = said["label"] == "family" and not said["inside"] and not any(f.startswith(rel.lower() + "/") for f in labels.kept_out(lib))
         try:
             out = labels.set_label(lib, rel, str(body.get("label") or ""))
         except ValueError as e:
             raise ApiError(400, str(e))
+        if had:
+            out["scan"] = None
         if out["scan"] and not body.get("later"):
             _scan_family(lib, [out["scan"]])
     return out
@@ -878,7 +887,10 @@ def _after(*names: str):
 
 
 def _scan_family(lib: Library, folders: list[str]) -> None:
-    """Read folders that just became family. The caller holds the lock and knows that nothing else is moving or reading files."""
+    """Read folders that just became family, after the scan that is going on. The caller holds the lock and knows that nothing is moving files."""
+    if STATE.scanning():
+        _read_later(lib, folders)
+        return
     if STATE.faces and STATE.faces.active:
         STATE.faces.ctl.halt()
     STATE.scan = ScanJob(Library(lib.drive_root, lib.lib_dir), folders)
@@ -887,6 +899,66 @@ def _scan_family(lib: Library, folders: list[str]) -> None:
     STATE.scan.after = _after_photos
     STATE.scan.ctl.busy = _phone_first
     STATE.scan.start()
+
+
+NEXT_FOLDERS = labels.NEXT
+
+
+def _next_folders(lib: Library) -> list[str]:
+    try:
+        return [str(f) for f in json.loads(lib.meta_get(NEXT_FOLDERS) or "[]")]
+    except (ValueError, TypeError):
+        return []
+
+
+def _read_later(lib: Library, folders: list[str]) -> None:
+    """Folders that joined the library while another scan is at work: they're read by themselves when it's done, also after the app was closed."""
+    with STATE.lock:
+        todo = _next_folders(lib)
+        todo += [f for f in folders if f not in todo]
+        if not todo:
+            return
+        if folders:
+            lib.meta_set(NEXT_FOLDERS, json.dumps(todo))
+        if _folders_waiting():
+            return
+        t = threading.Thread(target=_read_next, args=(lib.drive_root, lib.lib_dir), name="next-folders", daemon=True)
+        STATE.next_folders = (lib.lib_dir, t)
+        t.start()
+
+
+def _folders_waiting() -> bool:
+    n = STATE.next_folders
+    return bool(n and n[1].is_alive() and STATE.lib and n[0] == STATE.lib.lib_dir)
+
+
+def _read_next(root: str, lib_dir: str) -> None:
+    lib = Library(root, lib_dir)
+    try:
+        while _open_now(lib_dir):
+            with STATE.lock:
+                s = STATE.scan
+                if _open_now(lib_dir) and not STATE.moving_files() and not (s and s._thread.is_alive()):
+                    picks = labels.Picks(picked_folders(lib))
+                    todo = [f for f in _next_folders(lib) if picks.on(f)]
+                    if s and s.state in ("cancelled", "error") and s.lib.lib_dir == lib_dir:
+                        # stopped, or the drive has trouble: these wait together with what that scan didn't get to
+                        left = unfinished(lib) or {"folders": [], "stopped": s.by_hand}
+                        lib.meta_set("scan_unfinished", json.dumps({**left, "folders": sorted({*left["folders"], *todo})}) if todo else lib.meta_get("scan_unfinished") or "")
+                    elif todo:
+                        _scan_family(lib, todo)
+                    lib.meta_set(NEXT_FOLDERS, "")
+                    return
+            time.sleep(0.3)
+    except (OSError, sqlite3.Error) as e:  # they're still noted, and read when the drive opens again
+        diag.record("Reading the folders that were added", e)
+    finally:
+        lib.close()
+
+
+def _scan_status() -> dict:
+    """The scan for the page. `waiting`: another one follows by itself, so it isn't over when this one is."""
+    return {**(STATE.scan.status() if STATE.scan else {"state": "idle"}), "waiting": _folders_waiting()}
 
 
 def _start_bestshot(lib: Library) -> None:
@@ -1342,7 +1414,8 @@ def folders_page(params: dict) -> dict:
             "counts": {k: v for k, v in n["folders"].items() if k.startswith(low) and "/" not in k[len(low):]},
             "here": {**said, **(labels.states(lib, [rel])[rel] if rel else {}), "photos": n["folders"].get(rel.lower(), 0) if rel else 0},
             "main": (reorganize.saved_options(lib) or {}).get("dest") or reorganize.DEFAULT_DEST, "cant": reorganize.can_apply(lib),
-            "wait": labels.new_folders_wait(lib), "busy": STATE.moving_files()}
+            "wait": labels.new_folders_wait(lib),
+            "busy": "The app is still looking for new photos." if STATE.scanning() else STATE.moving_files()}
 
 
 _PLACING: dict[str, dict] = {}  # moves by hand of this session: how far each one is
@@ -1354,9 +1427,8 @@ def folders_post(path: str, body: dict) -> dict:
     lib = STATE.require_lib()
     try:
         if path == "/api/folders/label":
-            rel = ownfolders.check_place(lib, _inside_drive(str(body.get("path") or "")))
-            if labels.outside(lib)(rel + "/x"):
-                raise ApiError(409, "That folder isn't in your library. Add it first.")
+            # a label only says what the folder is for: one that is private or left out stays so
+            rel = ownfolders.check_place(lib, _inside_drive(str(body.get("path") or "")), private=True)
             with jobs.user_action():
                 tags = [str(x) for x in body["tags"]] if isinstance(body.get("tags"), list) else str(body.get("tag") or "")
                 said = ownfolders.set_label(lib, rel, tags, inside=body.get("inside") is True)
@@ -2628,7 +2700,7 @@ class AfterPhotos:
     def _more_coming() -> bool:
         """Photos are still being added: comparing now would be out of date before it's done."""
         rx = STATE.wifi
-        return STATE.scanning() or bool(STATE.merging and STATE.merging.running()) \
+        return STATE.scanning() or _folders_waiting() or bool(STATE.merging and STATE.merging.running()) \
             or bool(STATE.phone_import and STATE.phone_import.running()) or bool(rx and rx.on and rx.receiving())
 
     @staticmethod
@@ -3415,7 +3487,7 @@ class Handler(BaseHTTPRequestHandler):
                 "sharpness": STATE.sharp.status() if STATE.sharp and STATE.lib else None,
                 "library": library_summary(STATE.lib) if STATE.lib and not gone else None,
                 "drive": STATE.drive,
-                "scan": STATE.scan.status() if STATE.scan else None,
+                "scan": _scan_status() if STATE.scan else None,
                 "match_later": bool(STATE.lib) and not gone and _match_due(STATE.lib),
                 "damaged": bool(STATE.lib) and STATE.lib.lib_dir in snapshots.SUSPECT,
                 "support_email": diag.SUPPORT_EMAIL,
@@ -3699,7 +3771,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(404, "That picture can't be shown.")
             return self._send(200, data, "image/jpeg", {"Cache-Control": "no-store"})
         if path == "/api/scan":
-            return self._json(STATE.scan.status() if STATE.scan else {"state": "idle"})
+            return self._json(_scan_status())
         if path == "/api/onthisday":
             lib = STATE.require_lib()
             return self._json(_cached(lib, "onthisday", self.path, lambda: on_this_day(lib, params)))

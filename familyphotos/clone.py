@@ -1146,7 +1146,11 @@ class Cloner:
         out.execute("DROP TABLE staying_tags")
         out.execute("DROP TABLE staying")
         out.execute("DELETE FROM meta WHERE key IN (?,?)", (labels.KEY, labels.CHECKED))
-        out.execute("DELETE FROM meta WHERE key=?", (labels.UNTICKED,))
+        out.execute("DELETE FROM meta WHERE key IN (?,?)", (labels.UNTICKED, labels.NEXT))
+        if out.execute("SELECT 1 FROM sqlite_master WHERE name='own_folders'").fetchone():  # labels of folders that aren't in the library name them
+            is_outside, is_private = labels.outside(self.lib), labels.private_check(self.lib)
+            out.executemany("DELETE FROM own_folders WHERE path=?", [(p,) for (p,) in out.execute("SELECT path FROM own_folders").fetchall()
+                                                                    if is_outside(p + "/x") and (is_private(p) or p.split("/")[0] not in self.extras)])
         out.execute("DELETE FROM meta WHERE key=?", (copycheck.GO_ON,))
         if out.execute("SELECT 1 FROM sqlite_master WHERE name='kept_out'").fetchone():  # only what came along with a ticked folder
             out.executemany("DELETE FROM kept_out WHERE path=?",

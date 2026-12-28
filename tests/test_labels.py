@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import threading
 
 import pytest
 
@@ -56,7 +57,7 @@ def live(lib):
 def say(lib, path, label, status=200):
     st, raw, _ = call(lib.url, "/api/folder-labels", {"path": path, "label": label})
     assert st == status, raw
-    if status == 200 and label == "family":
+    if status == 200 and label == "family" and json.loads(raw)["scan"]:  # (nothing to read when it was in the library already)
         _until(lambda: lib.state.scan.state in ("done", "error"))
         assert lib.state.scan.state == "done"
 
@@ -333,3 +334,106 @@ def test_a_yes_is_remembered_in_a_family_folder(lib):
     assert f"{A}/Kids" not in labels.to_check(lib, A)
     say(lib, A, "work")
     assert f"{A}/Kids" in labels.to_check(lib, A)
+
+
+def _slow_walk(monkeypatch):
+    go, walk = threading.Event(), ScanJob._walk
+
+    def slow(self, *a, **k):
+        assert go.wait(60)
+        yield from walk(self, *a, **k)
+    monkeypatch.setattr(ScanJob, "_walk", slow)
+    return go
+
+
+def test_a_folder_added_during_a_scan_is_read_after_it(lib, monkeypatch):
+    from familyphotos import server as srv
+
+    before, state = live(lib), lambda: json.loads(call(lib.url, "/api/scan")[1])
+    for f in ("Kids", "Camera"):
+        say(lib, f"{A}/{f}", "work")
+    go = _slow_walk(monkeypatch)
+    try:
+        for f in ("Kids", "Camera"):
+            st, raw, _ = call(lib.url, "/api/folder-labels", {"path": f"{A}/{f}", "label": "family"})
+            assert st == 200 and json.loads(raw)["scan"], raw
+        assert state()["waiting"] and lib.state.scan.folders == [f"{A}/Kids"]
+        assert json.loads(lib.meta_get(labels.NEXT)) == [f"{A}/Camera"], "also when the app is closed now"
+        assert call(lib.url, "/api/folder-labels", {"path": f"{A}/Mail", "label": "private"})[0] == 409
+    finally:
+        go.set()
+    _until(lambda: not srv._folders_waiting() and lib.state.scan.state == "done")
+    assert live(lib) == before and not lib.meta_get(labels.NEXT)
+
+
+def test_stop_also_stops_the_folders_that_wait(lib, monkeypatch):
+    from familyphotos import scanner
+    from familyphotos import server as srv
+
+    for f in ("Kids", "Camera"):
+        say(lib, f"{A}/{f}", "work")
+    go = _slow_walk(monkeypatch)
+    try:
+        for f in ("Kids", "Camera"):
+            call(lib.url, "/api/folder-labels", {"path": f"{A}/{f}", "label": "family"})
+        call(lib.url, "/api/scan/cancel", {})
+    finally:
+        go.set()
+    _until(lambda: not srv._folders_waiting())
+    assert lib.state.scan.state == "cancelled" and lib.state.scan.folders == [f"{A}/Kids"]
+    assert scanner.unfinished(lib) == {"folders": [f"{A}/Camera", f"{A}/Kids"], "stopped": True}
+
+
+def test_a_folder_that_is_in_the_library_already_is_not_read_again(lib):
+    was = lib.state.scan
+    st, raw, _ = call(lib.url, "/api/folder-labels", {"path": f"{A}/Kids", "label": "family"})
+    assert st == 200 and json.loads(raw)["scan"] is None and lib.state.scan is was
+    st, raw, _ = call(lib.url, "/api/folders/label", {"path": f"{A}/Kids", "tags": ["Property"]})
+    assert st == 200 and lib.state.scan is was
+
+
+def test_a_label_never_opens_a_private_folder_and_a_copy_never_names_it(lib):
+    from familyphotos import ownfolders
+
+    say(lib, f"{A}/Tax", "private")
+    before = live(lib)
+    st, raw, _ = call(lib.url, "/api/folders/label", {"path": f"{A}/Tax", "tags": ["Property"]})
+    assert st == 200, raw
+    assert labels.states(lib, [f"{A}/Tax"])[f"{A}/Tax"]["label"] == "private" and live(lib) == before
+    said = ownfolders.states(lib, [f"{A}/Tax", f"{A}/Kids"])
+    assert said[f"{A}/Tax"]["tag"] == "Property" and said[f"{A}/Tax"]["tag_said"] and not said[f"{A}/Kids"]["tag_said"]
+    _run(lib, lib.gift)
+    c = sqlite3.connect(os.path.join(lib.gift, drives.LIB_DIR, "catalog.sqlite"))
+    try:
+        assert not c.execute("SELECT 1 FROM own_folders WHERE path LIKE '%Tax%'").fetchone()
+    finally:
+        c.close()
+
+
+def test_stop_works_while_new_files_are_compared_with_photos_that_are_gone(lib, monkeypatch):
+    """A folder with thousands of new files: each one was read whole before the first was counted, and Stop waited for all of them."""
+    from familyphotos import scanner
+
+    gone = next(p for p in sorted(live(lib)) if p.endswith("tower.jpg"))
+    os.remove(lib.abs_path(gone))
+    for i in range(30):
+        _new_photo(lib.abs_path(f"New/{i}.jpg"), i)
+    asked, real = [], scanner.quick_hash
+    monkeypatch.setattr(scanner, "quick_hash", lambda p, size: asked.append(p) or real(p, size))
+    job = ScanJob(Library(lib.drive_root, lib.lib_dir), ["New"])
+    monkeypatch.setattr(job, "_both_times", lambda *a: iter(()))  # what comes before the reading itself
+    job.start()._thread.join(60)
+    assert not [p for p in asked if f"{os.sep}New{os.sep}" in p], "no file is opened to look for one of another size"
+
+    job = ScanJob(Library(lib.drive_root, lib.lib_dir), ["New"])
+    walk = job._gone
+    monkeypatch.setattr(job, "_gone", lambda paths: (job.cancel(), walk(paths))[1])
+    job.start()._thread.join(10)
+    assert job.state == "cancelled" and job.done == 0
+
+
+def _new_photo(path, i):
+    from PIL import Image
+
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    Image.effect_noise((200 + i, 150), 60).convert("RGB").save(path, quality=80)

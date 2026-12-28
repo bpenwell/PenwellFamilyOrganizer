@@ -124,6 +124,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     an open photo, look-alikes, Similar and a sort's preview). A photo has the label of the folder it's in: ask `Places` (`goes`, `own`), never the path. Copy drive, its update and Check copy take
     only the ticked labels, and nothing on the copy may name what stayed (`clone._forget_labels`; `tests/test_clone_labels.py` looks for leaks): a new table that names a photo, person or place goes there too.
     Sorting leaves folders of one's own and photos put somewhere by hand alone. The page never waits for a count or a label (the family asked for this).
+    Picking a label only says what a folder is for (the family asked for this): one that is private or left out stays so, one nobody said anything about joins and is read in the background,
+    and one that is in the library already isn't read again (`server.label_folder`). A folder that joins during a scan is read after it (`_read_later`, meta `folders_next`).
     A move by hand is a `Reorganizer` run (`server._move_by_hand`); `to_place` holds photos until their files have followed, and `_finish_moves` ends one that was cut off
   * `labels.py` which folders are in the library at all (private, left out, added; `web/labels.js` goes through them), at any depth. Family = in the library
     (`scanner.picked_folders`); work, private and unlabelled folders aren't in the catalog at all, so no reader has to leave them out. Private is
@@ -297,7 +299,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * the bar at the bottom (`renderWorkbar` in app.js, `WORK.jobs`) is one bar shared between the tasks under way, each with its own piece and name; how many fit goes by the window.
     One bar at a time (the family asked for this): while the import page shows an import, the bottom bar leaves it and every other task out. A bar that doesn't know how far it is
     glows where it stands (`breathe` in style.css, in steps); nothing slides along it. The way back at the top of a page is `backButton`
-  * `web/arriving.js` "Start looking around" on the scan page once 200 photos are in, and the note under the top bar that says more are coming; new photos show only when asked for.
+  * `web/arriving.js` "Start looking around" on the scan page once 200 photos are in, and `followScan` for everything read in a library that has photos (a folder that joins, Refresh, going on after a restart):
+    in the background, with only the bar at the bottom, never the page that waits or a line at the top (the family asked for this). New photos show only when asked for ("Show 12 new ones" in that bar).
     The scan reads the folders with the latest dates in their names first (`scanner.newest_first`)
   * `web/boxes.js` the boxes on Manage (Your checklist, Import, Clean up, People and tags, Share and back up, Settings and help) and the page each opens;
     every new entry in `TOOLS` needs a place in `BOXES` (a test checks)

@@ -33,6 +33,7 @@ KEY = "folder_labels"  # in meta: {folder: "work" | "private"}
 CHECKED = "folders_checked"  # in meta: folders somebody said yes to that are family anyway, like the folder around them
 KINDS = ("family", "work", "private", "")
 UNTICKED = "folders_unticked"  # in meta while photos of folders that were just unticked still have to leave the library
+NEXT = "folders_next"  # in meta: folders that joined while a scan was at work, to be read after it (`server._read_later`)
 OUTSIDE = "It's in a folder that isn't part of your library, so it was left alone."
 KEEPER_OUTSIDE = "The photo to keep is in a folder that isn't part of your library, so this copy was left alone."
 
