@@ -477,6 +477,17 @@ def test_ui_three_ways_consent_and_a_run(lib, monkeypatch):
         srv_mod.STATE.__init__()
 
 
+def test_done_is_only_said_with_what_was_done(lib, monkeypatch):
+    """The page stops asking once it hears "done": said before the words were there, it stayed without them."""
+    monkeypatch.setattr(ai_tags, "URLOPEN", FakeAnthropic())
+    ai_tags.save_settings({"provider": "own_key", "api_key": API_KEY, "agree": "own_key"})
+    real, heard = claude_tags.review_count, []
+    monkeypatch.setattr(claude_tags, "review_count", lambda c: (heard.append(ai_tags.RUNNER.status()["state"]), real(c))[1])
+    st, _ = run_job(lib)
+    assert heard and "done" not in heard
+    assert st["state"] == "done" and st["message"].startswith("Tagged")
+
+
 def test_starting_with_nothing_to_tag_says_so(lib, monkeypatch):
     monkeypatch.setattr(ai_tags, "URLOPEN", FakeAnthropic())
     use_own_key()
