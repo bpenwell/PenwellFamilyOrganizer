@@ -749,7 +749,7 @@ class Cloner:
         self.extras = sorted({str(x) for x in extras})
         self.dest_lib = os.path.join(self.root, drives.LIB_DIR)
         self.stop = threading.Event()
-        self.ctl = jobs.Job("clone", f"Copying the drive to {target.get('label') or target.get('letter') or 'the new drive'}",
+        self.ctl = jobs.Job("clone", f"Copying Drive to {target.get('label') or target.get('letter') or 'the new drive'}",
                             stop=self.stop, unit="bytes", light=True)
         self.resuming = False
         self.app_theirs = False

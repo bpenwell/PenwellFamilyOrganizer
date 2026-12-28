@@ -1,5 +1,6 @@
 """Browser test for Manage › Clean up › Long tasks (longtasks.js)."""
 import os
+import threading
 
 import pytest
 
@@ -39,7 +40,7 @@ def paused_faces(app_url, monkeypatch):  # noqa: F811
 
 
 def test_a_paused_task_is_found_after_a_restart_and_goes_on(paused_faces, page, speech_works):  # noqa: F811
-    page.wait_for_selector("#workbar.on:has-text('Paused: Looking for faces')")
+    page.wait_for_selector("#workbar.on:has-text('Paused: Finding Faces')")
     page.click("#tabs button[data-tab=manage]")
     page.wait_for_selector(".lt-note:has-text('1 task paused')")
     shot(page, "manage")
@@ -54,6 +55,10 @@ def test_a_paused_task_is_found_after_a_restart_and_goes_on(paused_faces, page, 
     page.click(".lt-pick[data-task=transcribe]")
     assert page.inner_text(".lt-go") == "Start 2 tasks" and "in all" in page.inner_text(".lt-sum")
     shot(page, "page")
+    todo = page.inner_text(".lt-list:has([data-task=clone])")
+    assert "To Do" in todo and "Video Transcription" in todo and "Copying Drive" in todo and "Checking Second Copy" in todo, "one list for all of them"
+    assert page.locator(".lt-list:has([data-task=clone]) h3").count() == 2  # Paused, To Do
+    assert not page.locator("[data-task=clone] input").count(), "it asks for a drive first, so Start can't begin it"
     page.click(".lt-pick[data-task=transcribe]")
     page.click(".lt-go")
     page.wait_for_function("!document.querySelector('.lt-pick[data-task=faces]')")
@@ -66,7 +71,7 @@ def test_tick_all_leaves_out_what_costs_money(page, monkeypatch, speech_works): 
 
     def two(*a):
         out = real(*a)
-        extra = longtasks._row("aitags", "AI tags", None, 40, "events", (300, 900), costs=True)
+        extra = longtasks._row("aitags", "AI Tags", None, 40, "events", (300, 900), costs=True)
         out["tasks"] = [t for t in out["tasks"] if t["key"] != "aitags"] + [extra]
         return out
 
@@ -82,6 +87,27 @@ def test_tick_all_leaves_out_what_costs_money(page, monkeypatch, speech_works): 
     shot(page, "phone")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not page.errors, page.errors
+
+
+def test_a_task_that_asks_first_opens_its_page(page):  # noqa: F811
+    page.click("#tabs button[data-tab=manage]")
+    open_tool(page, "longtasks")
+    page.click("[data-task=clone] button:has-text('Choose drive')")
+    page.wait_for_function("S.tool === 'clone'")
+    assert not page.errors, page.errors
+
+
+def test_a_task_at_work_is_in_progress(page):  # noqa: F811
+    ctl = jobs.register(jobs.Job("samefolders", "Comparing Folders", stop=threading.Event()))
+    ctl.total, ctl.done = 100, 40
+    try:
+        page.click("#tabs button[data-tab=manage]")
+        open_tool(page, "longtasks")
+        page.wait_for_selector(".lt-live h3:text-is('In Progress')")
+        shot(page, "in-progress")
+        assert "Comparing Folders" in page.inner_text(".lt-live")
+    finally:
+        ctl.finish()
 
 
 def test_how_a_time_reads(page):  # noqa: F811

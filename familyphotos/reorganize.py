@@ -1107,9 +1107,9 @@ class Reorganizer:
             self.items = self.plan["moves"]
         self.stop = threading.Event()
         self.moved: dict[str, str] = {}  # where each file was -> where it is now
-        self.ctl = jobs.Job("reorganize", "Putting folders back" if undo else "Moving photos to their new date" if self.plan.get("quiet")
-                            else f"Moving photos into {self.plan['into'].rpartition('/')[2]}" if self.plan.get("into")
-                            else "Sorting the new photos into your folders" if self.plan.get("auto") else "Sorting into folders",
+        self.ctl = jobs.Job("reorganize", "Putting Folders Back" if undo else "Moving Photos to New Dates" if self.plan.get("quiet")
+                            else f"Moving Photos into {self.plan['into'].rpartition('/')[2]}" if self.plan.get("into")
+                            else "Sorting New Photos" if self.plan.get("auto") else "Sorting Photos",
                             stop=self.stop, unit="files")
         self.ctl.total = len(self.items)
         self.result = {"run": self.run_id, "undo": undo, "moved": 0, "errors": [], "changed": 0,

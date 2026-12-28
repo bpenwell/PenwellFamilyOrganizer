@@ -3625,11 +3625,11 @@ const backButton = (label, onclick) => h('button', { class: 'back', onclick }, i
 const n0 = (x) => (x || 0).toLocaleString();
 const TOOLS = [
   ['act', 'screenshots', 'screenshots', 'Screenshots', 'Pictures of a phone or computer screen.',
-    (m) => m.screenshots == null ? 'Looking for screenshots…' : m.screenshots ? `${plural(m.screenshots, 'screenshot')} to check` : 'None found', panelOf('screenshotsPage', ''), null, 'warn', true],
+    (m) => m.screenshots == null ? 'Finding screenshots…' : m.screenshots ? `${plural(m.screenshots, 'screenshot')} to check` : 'None found', panelOf('screenshotsPage', ''), null, 'warn', true],
   ['act', 'dupes', 'dupes', 'Duplicates', 'Extra copies, and photos that look alike. You choose which to keep.',
     (m) => m.dupes == null ? 'Comparing your photos…' : m.dupes ? dupesSummary(m) : 'None found', (el) => viewDuplicates(el), null, 'warn', true],
   ['act', 'blurry', 'blurry', 'Blurry', 'Photos that look out of focus.',
-    (m) => m.blurry == null ? 'Looking for blurry photos…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
+    (m) => m.blurry == null ? 'Finding blurry photos…' : m.blurry ? `${plural(m.blurry, 'looks', 'look')} blurry` : 'None found', (el) => viewBlurry(el), null, 'warn', true],
   ['act', 'thumbs', 'thumbs', 'Thumbnails', 'Small pictures that other programs left behind.',
     (m) => m.thumbs == null ? '' : m.thumbs ? `${plural(m.thumbs, 'thumbnail')} to check` : 'None found', (el) => window.viewThumbs(el), null, 'warn', true],
   ['act', 'dates', 'dates', 'Dates', 'Fix wrong dates, and read the ones printed on photos.',

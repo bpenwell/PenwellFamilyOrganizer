@@ -196,7 +196,7 @@ def test_the_page_goes_on_while_photos_are_hidden(page, monkeypatch):  # noqa: F
     try:
         hide(["DSC0001.jpg", "DSC0002.jpg"])
         assert page.evaluate("S.total") == total - len(STATE.vault_job.going())  # a copy of one goes too
-        page.wait_for_selector("#workbar:has-text('Hiding photos')")
+        page.wait_for_selector("#workbar:has-text('Hiding Photos')")
         hide(["DSC0003.jpg"])  # more, while the first ones are still going
         page.locator(".cell").first.click()  # and every other photo opens
         page.wait_for_selector(".viewer")

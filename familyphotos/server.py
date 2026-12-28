@@ -1089,7 +1089,7 @@ def thumbs_dates(lib: Library) -> dict:
     return {"changed": n}
 
 
-COMPARE = "Comparing your photos to find copies"
+COMPARE = "Finding Duplicates"
 _comparing: dict = {}  # db_path -> the jobs.Job of a comparison going on now
 _counts: dict = {}     # db_path -> what Manage's comparison last found, or the error id when it didn't work
 
