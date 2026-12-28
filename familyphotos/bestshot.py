@@ -21,10 +21,10 @@ Nothing here changes a photo. If the models aren't there, only sharpness is used
 """
 from __future__ import annotations
 
-import sqlite3
 import io
 import json
 import math
+import sqlite3
 import threading
 import time
 
