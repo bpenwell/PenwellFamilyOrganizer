@@ -1433,7 +1433,6 @@ class WifiReceiver:
       a phone, or the family presses Cancel, Finish or Stop. After the family leaves the page it carries on in the
       background only if a phone has connected, and stops by itself once the phone says it's finished or nothing
       new has happened for `BACKGROUND_IDLE` (about a minute after leaving if no phone ever connected).
-      With "Import new photos automatically" (`always`, always.py) it stays on for as long as the app is open.
       A phone in the middle of sending is told first (`GOODBYE`, a couple of seconds, no new files taken).
     * It listens on the home-network address only, and answers only on `/<token>/...`, where the token is
       a long random string that is only in the QR code. Every other address gets a plain 404.
@@ -1449,7 +1448,6 @@ class WifiReceiver:
 
     IDLE_STOP = 30 * 60
     PAGE_GONE = 75
-    OLD_NEWS = 10 * 60   # receiving all day (`always`): a phone that left in the middle isn't in the bottom bar for longer
     BACKGROUND_IDLE = 10 * 60  # page left, phone connected but not sending: how long to wait for more
     QUIET_PICK = 10 * 60       # a phone choosing or preparing that says nothing for this long closed its page
     FIREWALL_HINT_AFTER = 60
@@ -1460,6 +1458,7 @@ class WifiReceiver:
     STALLED = 3          # a file sent again takes over from a connection that has been silent this long
     MANY = 200           # batches remembered: LocalSend's are one each, and 30,000 photos take over 30 of them
     NO_ANSWER = 45       # a file being checked that got nowhere for this long: the drive doesn't answer
+    AWAKE = 10 * 60      # this long after a phone last sent something the computer doesn't go to sleep by itself (iCloud's gaps are 5 minutes)
     PHONE_STALE = 25     # a phone that was sending and hasn't said anything for this long has probably gone to sleep
 
     def __init__(self, lib: Library, dest_rel: str, port: int = 0, ip: str | None = None):
@@ -1485,7 +1484,6 @@ class WifiReceiver:
         self.phone_seen: float | None = None
         self.last_phone = time.time()
         self.last_pc = self.pc_since = time.time()  # the import page asked last, and since when it is open
-        self.always = False      # stays on without the import page (always.py)
         self.stopped_at = 0.0
         self.saved_at = 0.0      # a file was last saved
         self.active: dict[str, dict] = {}
@@ -1664,17 +1662,28 @@ class WifiReceiver:
         self.errors = [e for e in self.errors if e.get("key") != key]
 
     def _watch(self) -> None:
-        said = ""
+        said, awake = "", None  # (`awake` in this thread: Windows remembers it per thread)
         while not self.stop_event.wait(2.0):
+            if awake is None and self._sending_lately():
+                awake = jobs.awake().__enter__()
+            elif awake is not None and not self._sending_lately():
+                awake.__exit__()
+                awake = None
             try:
                 self._look()
             except Exception as e:  # noqa: BLE001 - one bad look must not end them all: photos would still come in and never be added
                 if str(e) != said:
                     diag.record("Import over Wi-Fi", e)
                 said = str(e)
+        if awake is not None:
+            awake.__exit__()
         # the family pressed Stop in Activity
         if not self.stopped_reason:
             self.stop("stopped")
+
+    def _sending_lately(self) -> bool:
+        """Then the computer has to stay awake. While it only waits for a phone it may sleep."""
+        return bool(self.active) or time.time() - self.last_upload < self.AWAKE
 
     def _look(self) -> None:
         t = time.time()
@@ -1691,9 +1700,7 @@ class WifiReceiver:
         if self.active:
             self._sync_job()  # a file that stands still: the bottom bar says so, too
             return
-        if self.always:
-            pass  # until the switch is turned off
-        elif t - self.last_phone > self.IDLE_STOP:
+        if t - self.last_phone > self.IDLE_STOP:
             self.stop("idle")
         elif t - self.last_pc > self.PAGE_GONE and self._background_over(t):
             self.stop("closed")
@@ -1720,10 +1727,6 @@ class WifiReceiver:
             return True
         last = max([self.phone_seen, self.last_upload] + [p["since"] for p in phones])
         return t - last > self.BACKGROUND_IDLE
-
-    def resting(self) -> bool:
-        """On all the time, and nobody has the import page open: only Immich is answered."""
-        return self.always and time.time() - self.last_pc > self.PAGE_GONE
 
     def arriving(self) -> bool:
         """Is a file on its way right now, or being checked? The scan of the drive rests meanwhile."""
@@ -1828,7 +1831,7 @@ class WifiReceiver:
             here = {p["session"]: sum(a.get("saving", False) and a["device"] == p["device"] for a in self.active.values()) for p in busy}
             silent = {p["session"]: self._silent(p, t) for p in busy}
             left = [self._secs_left(p, t) for p in busy if p["phase"] == "sending"]
-            over = [p for p in self.phones.values() if not self._replaced(p, t) and not (self.always and t - p["at"] > self.OLD_NEWS)]
+            over = [p for p in self.phones.values() if not self._replaced(p, t)]
             stuck = [p for p in over if p["phase"] in self.STUCK]
             cut = [p for p in over if p["phase"] == "finished" and p.get("cut")]
         names = sorted({p["device"] for p in busy or stuck or cut} or self.devices)
@@ -1884,7 +1887,7 @@ class WifiReceiver:
             if self.ctl.unit != unit:
                 self.ctl.unit = unit
                 self.ctl._samples.clear()  # bytes and files don't make one speed
-            self.ctl.label = "Ready for photos from your phone" if self.always and not note else f"Importing from {who}"
+            self.ctl.label = f"Importing from {who}"
             self.ctl.note = note
             if not active:
                 self.ctl.detail = ""  # the last file's name looked like one it was stuck on
@@ -2038,7 +2041,7 @@ class WifiReceiver:
         with self.lock:
             active = sorted((dict(v) for v in self.active.values()), key=lambda a: a.get("saving", False))  # arriving ones first
         folder = next(iter(self.placers.values())).base_rel if len(self.placers) == 1 else self.dest_rel
-        return {"on": self.on, "always": self.always, "url": self.url, "ip": self.ip, "port": self.port, "added": self.added,
+        return {"on": self.on, "url": self.url, "ip": self.ip, "port": self.port, "added": self.added,
                 "dupes": self.dupes, "removed": self.removed, "errors": self.errors[-20:], "received": self.received[-40:][::-1], "prints": list(self.prints)[::-1],
                 "active": active, "phone_seen": self.phone_seen is not None,
                 "devices": sorted(self.devices),

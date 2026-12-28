@@ -73,17 +73,18 @@ import that is off looks the same from the phone as a computer that is switched 
 * **Another address**: each phone's last address is kept, so the list says "Sign in again: this computer has a new address".
 * The import page always has the line "No new photos coming in? Close Hand-Down Drive and Immich, then open both again."
 
-## Import new photos automatically
+## Why there is no automatic import
 
-A tick in Whole albums, and under the phones during an import (`familyphotos/always.py`, `web/always.js`), off until somebody ticks it. While the app is open and the drive is plugged in,
-Immich can send without the import page, and the 10 and 30 minute stops don't apply.
+There was a switch, "Import new photos automatically". It kept this computer listening, but the phone decides when Immich may send, so it promised something it couldn't do
+(taken out in December 2026; the family asked for this). Instead the page says to open Immich next time.
 
-* Kept for each library on this computer, never on the drive: opening somebody else's drive doesn't bring this phone's photos into it.
-* Only Immich is answered while the import page is closed. This computer isn't announced to LocalSend then.
-* Finish keeps it on (it listens again 20 seconds later). Cancel, and Stop in Activity, turn it off.
-* Another network: it moves to this computer's new address by itself. A phone that signed in with the number has to sign in there once.
-* It needs a key, as every import. Turning it off never does.
-* Starting with the computer isn't built (see the GitHub issues).
+* **iPhone:** in the background iOS wakes an app for [up to 30 seconds](https://developer.apple.com/documentation/backgroundtasks/choosing-background-strategies-for-your-app), when it likes, and
+  [normally not at all](https://developer.apple.com/forums/thread/685525) once the app was swiped away. Nothing on the network can wake it. Background App Refresh has to be on, Low Power Mode off
+  (Immich's [guide](https://docs.immich.app/features/mobile-backup) and [FAQ](https://docs.immich.app/FAQ)).
+* **Android:** some phones stop it to save battery.
+* Hand-Down Drive doesn't start with the computer either, on purpose (the family asked for this).
+
+The computer doesn't fall asleep by itself for 10 minutes after a photo came in (`WifiReceiver.AWAKE`, every kind of phone import).
 
 ## Which date a photo gets
 
