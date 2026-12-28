@@ -45,7 +45,7 @@ def import_inventory(lib: Library, csv_path: str) -> dict:
             if hit[1] is not None and size != hit[1]:
                 report["size_mismatch"] += 1  # file changed since the survey
                 continue
-            c.execute("UPDATE photos SET sha1=? WHERE id=?", (sha, hit[0]))
+            c.execute("UPDATE photos SET sha1=? WHERE id=? AND sha1 IS NULL", (sha, hit[0]))
             report["matched"] += 1
     c.commit()
     return report

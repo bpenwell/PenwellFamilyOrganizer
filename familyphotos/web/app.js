@@ -1042,6 +1042,7 @@ const JOB_TIPS = {
   bestshot: 'Works out which of several photos that look alike came out best.',
   faces: 'So you can put names to them. It happens on this computer.',
   filedates: 'Finds photos that are in the wrong year. You see the new dates before anything changes, in Manage › Clean up › Dates.',
+  phonesums: 'So your phone doesn\'t send photos that are on your drive already.',
   pets: 'Looks for dogs and cats, so you can name them. It happens on this computer.',
   transcribe: 'Writes down what people say, so you can search for it. It happens on this computer.',
 };

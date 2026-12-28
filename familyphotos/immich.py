@@ -10,12 +10,14 @@ The first choice on the import page: on while an import is on, and off again whe
   phone it is, works for one phone, and is made anew after `WRONG_MOST` wrong ones. The phone gets a long random key for it, of which this
   computer keeps only a fingerprint, so a phone stays signed in. Without it only the address check and the version are answered.
 * **What is already here** (`sync/stream`): the app compares SHA-1 fingerprints and sends only what isn't on our list. The
-  list (`Seen`) is in the app data folder of this computer, never on the drive, and holds no names or folders. A photo gets on it only
-  after it was read back from the drive. We never say that one was deleted: on Android the app can be set to delete it from the phone too.
+  list (`Seen`) is in the app data folder of this computer, never on the drive, and holds no names or folders. It has what phones sent, each
+  after it was read back from the drive, and every other photo on the drive that a phone may have (knownsums.py). We never say that one was deleted: on Android the app can be set to delete it from the phone too.
 * **Sending** (`assets`): one file each, three at a time (fixed in the app: no setting, and nothing here can change it), answered when it is saved and checked like every other file from
   a phone (`WifiReceiver._save`). A Live Photo comes as two: the clip first (held in the staging folder), then the photo, and
   they are put side by side.
 * The app doesn't say how many are coming, so the page counts up. No photo can be looked at or changed from the phone.
+* **Standing still** (immichlive.py): the app sends the photos it had ready when it began and then stops without a word, however many there are left,
+  until it is opened again. The line it keeps open tells us that it is on the screen all the same (`why`, "idle").
 
 Plain http on the home network, as the phone page and LocalSend: someone on the same Wi-Fi with the right tools could read along.
 """
@@ -40,7 +42,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import unquote, urlparse
 
-from . import importclock, livephotos, metadata, paths, phonelogins, platforms
+from . import homename, immichlive, importclock, knownsums, livephotos, metadata, paths, phonelogins, platforms
+from .catalog import add_column
 
 HTTP_PORT = 53319
 VERSION = (4, 0, 1)       # the Immich we answer like: the app asks for nothing newer than this knows
@@ -70,26 +73,39 @@ def _device(model: str, kind: str) -> str:
     return "Android phone" if kind == "android" else "Phone"
 
 
+def library_id(lib) -> str:
+    return hashlib.sha256(f"{lib.info.get('id')}|{lib.info.get('volume_id')}".encode()).hexdigest()[:16]
+
+
 class Seen:
     """What phones sent with Immich before, and which phones are signed in: `immich.sqlite` in the app data folder."""
 
+    OPENING = threading.Lock()  # knownsums.Listing opens it at the same moment, and SQLite doesn't wait while the way it is kept (WAL) is changed
+
     def __init__(self):
+        with self.OPENING:
+            self._open()
+
+    def _open(self) -> None:
         self.lock = threading.Lock()
-        self.db = sqlite3.connect(os.path.join(paths.app_data_dir(), "immich.sqlite"), check_same_thread=False)
+        self.db = sqlite3.connect(os.path.join(paths.app_data_dir(), "immich.sqlite"), check_same_thread=False, timeout=20)
         # noted for every photo while the phone waits: a line lost with the power only means that this photo is sent and recognised again
         self.db.execute("PRAGMA journal_mode = WAL")
         self.db.execute("PRAGMA synchronous = NORMAL")
         with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
             self.db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
             self.db.execute("CREATE TABLE IF NOT EXISTS phones (key TEXT PRIMARY KEY, device TEXT, acks TEXT, at TEXT)")
             self.db.execute("CREATE TABLE IF NOT EXISTS sums (n INTEGER PRIMARY KEY AUTOINCREMENT, lib TEXT NOT NULL,"
                             " sha1 TEXT NOT NULL, id TEXT NOT NULL, kind TEXT, taken TEXT, at TEXT, UNIQUE(lib, sha1))")
-            self.db.execute("INSERT OR IGNORE INTO meta VALUES ('user', ?)", (str(uuid.uuid4()),))
-        self.user = self.db.execute("SELECT v FROM meta WHERE k='user'").fetchone()[0]
+            if "drive" not in {r[1] for r in self.db.execute("PRAGMA table_info(sums)")}:  # 0: a phone sent it; else the last look at the drive that found it
+                add_column(self.db, "sums", "drive INTEGER NOT NULL DEFAULT 0")
+            self.db.executemany("INSERT OR IGNORE INTO meta VALUES (?, ?)", [("user", str(uuid.uuid4())), ("computer", str(uuid.uuid4()))])
+        self.user, self.computer = (self.db.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()[0] for k in ("user", "computer"))
         self.logins = phonelogins.Logins(self.db, self.lock, self.user)
 
     def close(self) -> None:
-        with self.lock:
+        with self.OPENING, self.lock:
             self.db.close()
 
     @staticmethod
@@ -125,10 +141,42 @@ class Seen:
             if r:
                 self.db.execute("UPDATE phones SET acks=? WHERE key=?", (json.dumps(change(json.loads(r[0]))), key))
 
+    @staticmethod
+    def _id(lib: str, sha1: str) -> str:
+        """The same on every computer: a phone that hears of a photo twice must not take it for two."""
+        return str(uuid.uuid5(uuid.NAMESPACE_OID, f"{lib}|{sha1}"))
+
+    def next_mark(self, lib: str) -> int:
+        with self.lock:
+            return self.db.execute("SELECT COALESCE(MAX(drive),0)+1 FROM sums WHERE lib=?", (lib,)).fetchone()[0]
+
+    def on_drive(self, lib: str, rows: list[tuple], mark: int | None = None) -> None:
+        """(fingerprint, kind, date) of photos that are on the drive, whoever brought them (knownsums.py)."""
+        mark, at = mark or max(1, self.next_mark(lib) - 1), _utc()
+        with self.lock, self.db:
+            self.db.executemany("INSERT INTO sums(lib, sha1, id, kind, taken, at, drive) VALUES (?,?,?,?,?,?,?)"
+                                " ON CONFLICT(lib, sha1) DO UPDATE SET drive=excluded.drive WHERE drive>0",
+                                [(lib, s, self._id(lib, s), kind, _moment(taken), at, mark) for s, kind, taken in rows])
+
+    def forget_others(self, lib: str, mark: int) -> None:
+        """What an earlier look found and this one didn't: deleted or hidden since. No phone hears that it is here any more."""
+        with self.lock, self.db:
+            self.db.execute("DELETE FROM sums WHERE lib=? AND drive>0 AND drive<?", (lib, mark))
+
+    def untold(self, lib: str, login: str) -> bool:
+        """Are there photos on the drive this phone doesn't know of yet, though it asked before?"""
+        with self.lock:
+            r = self.db.execute("SELECT p.acks FROM phones p JOIN signed s ON s.key=p.key WHERE s.login=? ORDER BY s.n DESC LIMIT 1", (login,)).fetchone()
+            said = str(json.loads(r[0]).get("SyncCompleteV1") or "").split("|") if r else []
+            if len(said) != 3 or said[1] != lib:
+                return False
+            n = int(str(json.loads(r[0]).get("AssetV2") or "||0").split("|")[2])
+            return self.db.execute("SELECT 1 FROM sums WHERE n>? AND +lib=? AND drive>0 LIMIT 1", (n, lib)).fetchone() is not None
+
     def add(self, lib: str, sha1: str, kind: str, taken: str | None) -> str:
         with self.lock, self.db:
             self.db.execute("INSERT OR IGNORE INTO sums(lib, sha1, id, kind, taken, at) VALUES (?,?,?,?,?,?)",
-                            (lib, sha1, str(uuid.uuid4()), kind, taken, _utc()))
+                            (lib, sha1, self._id(lib, sha1), kind, taken, _utc()))
             return self.db.execute("SELECT id FROM sums WHERE lib=? AND sha1=?", (lib, sha1)).fetchone()[0]
 
     def find(self, lib: str, sha1: str) -> str | None:
@@ -232,6 +280,8 @@ class Immich:
     HOME_EVERY = 1.0    # the phone knows one address: how often to try for its port while something else still has it
     CHECK_EVERY = 15.0  # does this computer still answer at that address? Nothing else would show it: the phone only says "timeout"
     CHECK_WAIT = 5.0
+    LIST_WAIT = 10.0
+    TELL_EVERY = 5.0
     DEAF_AFTER = 3      # missed so often in a row, with a new start in between: the page says so
 
     def __init__(self, rx, port: int = HTTP_PORT):
@@ -239,8 +289,11 @@ class Immich:
 
         self.rx = rx
         self.seen = Seen()
-        info = rx.lib.info
-        self.lib_id = hashlib.sha256(f"{info.get('id')}|{info.get('volume_id')}".encode()).hexdigest()[:16]
+        self.lib_id = library_id(rx.lib)
+        self.name_host = homename.name_for(self.lib_id)  # the same on every computer that has this drive
+        self.naming: homename.HomeName | None = None
+        self.greeted: dict[str, tuple] = {}  # phones the drive knows by now (`phonelogins.carry`)
+        phonelogins.bring(rx.lib, self.seen)
         self.codes: dict[str, dict] = {}   # password -> the phone it is for ("" for one that is new here), until that phone has used it
         self.name = ""                     # what the next new phone will be called, if somebody said
         self.password = self._code("")
@@ -255,6 +308,7 @@ class Immich:
         self.met = 0.0                     # a signed-in phone last asked something
         self.closed = threading.Event()
         self.links = phonelogins.Links(self.closed)
+        self.live = immichlive.Live(self.closed)
         handler = type("ImmichHandler", (_Handler,), {"im": self})
         self._new_server = lambda p: phones._PhoneServer((rx.ip, p), handler)
         self.servers: list = []
@@ -275,6 +329,11 @@ class Immich:
         threading.Thread(target=self._watch, daemon=True).start()
         threading.Thread(target=self._guard, daemon=True).start()
         threading.Thread(target=self.links.run, daemon=True).start()
+        if not self.rx.ip.startswith("127."):
+            try:
+                self.naming = homename.HomeName(self.name_host, self.rx.ip).start()
+            except OSError:  # the address by number works all the same
+                pass
         return self
 
     def stop(self) -> None:
@@ -282,6 +341,8 @@ class Immich:
             self.closed.set()
             servers, self.servers = self.servers, []
             idle = list(self.idle)
+        if self.naming:
+            self.naming.stop()
         for s in servers:
             s.shutdown()
             s.server_close()
@@ -369,6 +430,7 @@ class Immich:
     def _watch(self) -> None:
         from . import diag
 
+        told = time.monotonic()
         while not self.closed.wait(1.0):
             for device, r in list(self.runs.items()):
                 try:
@@ -376,6 +438,19 @@ class Immich:
                 except Exception as e:  # noqa: BLE001 - one bad look must not end them all
                     if not self.closed.is_set():
                         diag.record("Import with Immich", e)
+            if time.monotonic() - told > self.TELL_EVERY:
+                told = time.monotonic()
+                try:
+                    self._tell_apps()
+                except Exception as e:  # noqa: BLE001
+                    if not self.closed.is_set():
+                        diag.record("Import with Immich", e)
+
+    def _tell_apps(self) -> None:
+        """The drive has photos a phone hasn't heard of, and Immich is open on it: it asks for the list again, and leaves them out from then on."""
+        for login in {x.login for x in list(self.live.lines)}:
+            if self.seen.untold(self.lib_id, login):
+                self.live.nudge(login)
 
     def _look(self, device: str, r: dict) -> None:
         if r["busy"]:
@@ -385,8 +460,11 @@ class Immich:
             r["cut"] = r["cut"] or self.why(device) == "away"  # it left in between two photos: there may be more
             self._report(device, "finished")
             with self.lock:
-                if not r["busy"]:
-                    self.runs.pop(device, None)
+                over = not r["busy"] and self.runs.pop(device, None) is not None
+            if over:
+                login = (self.pace.get(device) or {}).get("login", "")
+                immichlive.note(login, f"stopped sending after {r['done']} photos, {r['failed']} didn't copy" + (", in the middle of one" if r["cut"] else ""))
+                self.live.nudge(login)  # so that "Remainder" on the phone is right
 
     def _moving(self, device: str) -> bool:
         """Is a file of this phone being checked, or did one get something in the last seconds?"""
@@ -403,9 +481,16 @@ class Immich:
             return "paused" if cut or p and rx._silent(p, time.time()) > rx.PHONE_STALE else "sending"
 
     def why(self, device: str) -> str:
-        """Why this phone sends nothing now, if that can be told: `away` (not on this Wi-Fi any more) or `icloud`."""
-        login = (self.pace.get(device) or {}).get("login", "")
-        return "away" if self.links.away(login) else "icloud" if (self.pace.get(device) or {}).get("slow") else ""
+        """Why this phone sends nothing now, if that can be told: `away` (not on this Wi-Fi any more), `icloud`, or
+        `idle`: Immich is on its screen, and has stopped by itself."""
+        pace = self.pace.get(device) or {}
+        login, at = pace.get("login", ""), pace.get("at", 0.0)
+        if self.links.away(login):
+            return "away"
+        if pace.get("slow"):
+            return "icloud"
+        still = at and time.time() - at > self.QUIET and not self._moving(device)
+        return "idle" if still and self.live.open(login) > self.QUIET else ""
 
     def status(self) -> dict:
         with self.lock:
@@ -413,7 +498,8 @@ class Immich:
             again = {c["login"]: p for p, c in self.codes.items() if c["login"] and not c["used"]}
             password, name = self.password, self.name
         out = []
-        mine = {f"{self.rx.ip}:{p}" for p in self.ports() | {self.home}}
+        mine = {f"{host}:{p}" for p in self.ports() | {self.home} for host in (self.rx.ip, self.name_host)}
+        untold = False
         for p in self.seen.logins.all():
             ago = self.links.ago(p["id"])
             at = p.pop("address")
@@ -421,9 +507,13 @@ class Immich:
             state = ("out" if not p["signed"] else "moved" if at and at not in mine else "sending" if run and self._moving(p["name"]) else
                      "away" if self.links.away(p["id"]) else self._between(*run) if run else "here" if ago < self.HERE else "quiet")
             seen = p.pop("seen")
+            untold = untold or (ago < 600 and not self.live.any(p["id"]) and self.seen.untold(self.lib_id, p["id"]))  # (an open Immich hears of it by itself)
             out.append({**p, "state": state, "why": self.why(p["name"]), "ago": None if seen is None else round(min(ago, max(0.0, time.time() - seen))),
                         **({"email": phonelogins.email(p["name"]), "password": again[p["id"]]} if p["id"] in again else {})})
-        return {"url": f"http://{self.rx.ip}:{self.port}", "email": phonelogins.email(name), "password": password, "name": name,
+        job = self.rx.listing
+        st = job.ctl.status() if job else {}
+        known = {"state": st.get("state", ""), "percent": round(100 * st["done"] / st["total"]) if st.get("total") else 0, "eta": st.get("eta_seconds"), "untold": untold}
+        return {"url": f"http://{self.rx.ip}:{self.port}", "home_url": f"http://{self.name_host}:{self.port}" if self.naming else "", "known": known, "email": phonelogins.email(name), "password": password, "name": name,
                 "met": time.time() - self.met < 30, "reached": time.time() - self.reached < 600, "deaf": self.deaf(), "phones": out}
 
     # -- signing in
@@ -449,6 +539,7 @@ class Immich:
                 self.name, self.password = "", self._code("")
             code["used"] = True
             token = self.seen.sign_in(device, code["login"])
+        immichlive.note(code["login"], "signed in")
         return token, self.seen.phone(token)
 
     def heard(self, phone: dict, ip: str, address: str = "") -> None:
@@ -466,17 +557,44 @@ class Immich:
             self.seen.logins.saw(phone["login"])
         self.pace.setdefault(phone["device"], {"at": 0.0, "n": 0, "slow": False})["login"] = phone["login"]
         self.rx.hello(phone["device"])
+        if self.greeted.get(phone["key"]) != (phone["device"], phone["named"]):
+            first = phone["key"] not in self.greeted
+            self.greeted[phone["key"]] = (phone["device"], phone["named"])
+            if first:
+                phonelogins.carry(self.rx.lib, self.seen, phone)
+            else:  # only its name: a phone in the middle of sending doesn't wait for a busy catalog
+                threading.Thread(target=self._carry, args=(phone,), daemon=True).start()
+            if first and self.rx.list_known:
+                self.rx.listing = self.rx.list_known(True) or self.rx.listing
+
+    def present(self, login: str, ip: str) -> None:
+        """Immich is on this phone's screen, whether it sends anything or not: the import stays on for it."""
+        self.met = self.rx.last_phone = time.time()
+        self.links.heard(login, ip)
+
+    def _carry(self, phone: dict) -> None:
+        phonelogins.carry(self.rx.lib, self.seen, phone)
+        self.rx.lib.close()  # (this thread's own connection to the catalog)
 
     def rename(self, login: str, name: str) -> None:
-        """`login` "" is the phone that hasn't signed in yet."""
+        """`login` "" is the phone that hasn't signed in yet. Any other may be in the middle of sending: what it sent stays its own, under the new name."""
         name = phonelogins.label(name)
         if not login:
             with self.lock:
                 self.name = name
         elif name:
-            old = self.seen.logins.rename(login, name)
-            if old and not any(p["device"] == old for p in list(self.rx.phones.values())):
-                self.rx.devices.discard(old)
+            with self.lock:  # (no file begins or ends in between)
+                old, new = self.seen.logins.rename(login, name) or ("", "")
+                if old == new:
+                    return
+                for by_name in (self.runs, self.pace):
+                    if old in by_name:
+                        by_name[new] = by_name.pop(old)
+                if new in self.runs:
+                    self.runs[new]["device"] = new
+                self.bad = {(new if who[0] == old else who[0], *who[1:]): r for who, r in self.bad.items()}
+            self.rx.renamed(old, new)
+            immichlive.note(login, "has another name now")
 
     def again(self, login: str) -> None:
         """This phone signs in once more: another address, Immich installed anew, or a new phone for the same person."""
@@ -488,7 +606,7 @@ class Immich:
         with self.lock:
             self.codes = {p: c for p, c in self.codes.items() if c["login"] != login}
         self.links.phones.pop(login, None)
-        self.seen.logins.remove(login)
+        phonelogins.drop(self.rx.lib, self.seen.logins.remove(login))
 
     def me(self, phone: dict) -> dict:
         return {"id": phone["user"], "email": phonelogins.email(phone["device"]), "name": phone["device"]}
@@ -496,16 +614,23 @@ class Immich:
     # -- what is here already
     def stream(self, phone: dict, types: list):
         """The lines of `sync/stream`: who you are, then every photo that isn't on the phone's list yet."""
+        if self.rx.listing:
+            self.rx.listing.folded.wait(self.LIST_WAIT)  # what is known already goes along the first time it asks
         acks = phone["acks"]
+        if phonelogins.came_from_another(self.rx.lib, self.seen, phone["key"]):  # what it was told since isn't in this computer's notes
+            self.seen.save_acks(phone["key"], lambda old: {"Moved": "Moved|elsewhere|0"})
+            acks = {"Moved": "Moved|elsewhere|0"}
         if any(str(a).split("|")[1:2] != [self.lib_id] for a in acks.values()):
             yield {"type": "SyncResetV1", "data": {}, "ack": f"SyncResetV1|{self.lib_id}|0"}  # another drive is open now: start over
             return
         me = self.me(phone)
         user = {**me, "deletedAt": None, "hasProfileImage": False, "avatarColor": "primary", "profileChangedAt": "2026-01-01T00:00:00.000Z"}
-        mine = {**user, "isAdmin": False, "oauthId": None, "pinCode": None, "quotaSizeInBytes": None, "quotaUsageInBytes": 0, "storageLabel": None}
-        for ask, kind, data in (("AuthUsersV1", "AuthUserV1", {**mine, "oauthId": ""}), ("AuthUsersV2", "AuthUserV2", mine), ("UsersV1", "UserV1", user)):
-            if ask in types and kind not in acks:
-                yield {"type": kind, "data": data, "ack": f"{kind}|{self.lib_id}|1"}
+        mine = {**user, "isAdmin": True, "oauthId": None, "pinCode": None, "quotaSizeInBytes": None, "quotaUsageInBytes": 0, "storageLabel": None}
+        # (`isAdmin`: only then does the app show how full the drive is, instead of "0 bytes" of a person without a limit. There is nothing else it could do
+        # with it here. The 2 has phones that heard it differently before hear it again)
+        for ask, kind, n, data in (("AuthUsersV1", "AuthUserV1", 2, {**mine, "oauthId": ""}), ("AuthUsersV2", "AuthUserV2", 2, mine), ("UsersV1", "UserV1", 1, user)):
+            if ask in types and acks.get(kind) != f"{kind}|{self.lib_id}|{n}":
+                yield {"type": kind, "data": data, "ack": f"{kind}|{self.lib_id}|{n}"}
         if "AssetsV2" in types:
             n = int(str(acks.get("AssetV2", "||0")).split("|")[2])
             while rows := self.seen.after(self.lib_id, n):
@@ -543,9 +668,11 @@ class Immich:
                     "failed": r["failed"], "batch_total": r["begun"], "batch_done": r["done"] + r["failed"], "cut": r["cut"]}
         self.rx.phone_state(said, device)
 
-    def _begin(self, device: str) -> dict:
+    def _begin(self, phone: dict) -> dict:
         with self.lock:
-            r = self.runs.setdefault(device, {"page": f"immich-{secrets.token_hex(6)}", "begun": 0, "done": 0, "failed": 0, "busy": 0, "batch": 0, "at": 0.0, "cut": False,
+            now = self.seen.logins.of(phone["key"])
+            device = now["device"] if now else phone["device"]  # (it may have got another name just now)
+            r = self.runs.setdefault(device, {"device": device, "page": f"immich-{secrets.token_hex(6)}", "begun": 0, "done": 0, "failed": 0, "busy": 0, "batch": 0, "at": 0.0, "cut": False,
                                               "clock": importclock.Clock(10 ** 9, own=True)})  # (the app doesn't say how many more there are)
             pace = self.pace.setdefault(device, {"at": 0.0, "n": 0, "slow": False, "login": ""})
             if self.ICLOUD[0] < time.time() - pace["at"] < self.ICLOUD[1]:
@@ -560,7 +687,7 @@ class Immich:
         function that returns the answer or raises `_Reply`; `size` is that of the whole form, if the phone said."""
         from . import phones
 
-        rx, device = self.rx, phone["device"]
+        rx = self.rx
         if rx.closing or rx.stop_event.is_set():
             raise phones._Reply(503, {"error": "The import on the computer is closed."})
         if size and size > phones.MAX_UPLOAD:
@@ -575,10 +702,10 @@ class Immich:
             raise rx._cant_save(OSError(errno.ENOSPC, "no room"), "", "")
         token = uuid.uuid4().hex
         part = os.path.join(rx.staging, f"up-{token}.part")
-        entry = {"key": token, "name": "a photo", "size": size or 0, "done": 0, "device": device, "at": time.time(), "over": False, "saving": False}
+        run = self._begin(phone)  # (`run["device"]`: the name can change while a file is on its way, `rename`)
         with rx.lock:
+            entry = {"key": token, "name": "a photo", "size": size or 0, "done": 0, "device": run["device"], "at": time.time(), "over": False, "saving": False}
             rx.active[token] = entry
-        run = self._begin(device)
         clock = run["clock"]
         importclock.begin(clock, "open")
         sha1, digest = hashlib.sha1(), phones.new_digest()
@@ -598,14 +725,14 @@ class Immich:
                 run["at"] = time.time()
                 if counts or whole:  # the app sends what didn't copy again: only how that went counts
                     run["cut"] = False
-                    who = device, form.name, form.fields.get("fileCreatedAt")
+                    who = run["device"], form.name, form.fields.get("fileCreatedAt")
                     old = self.bad.pop(who, None)
                     if old:
                         old["failed"] -= 1
                         old["begun"] -= 1
                     if failed:
                         self.bad[who] = run
-                    pace = self.pace[device]
+                    pace = self.pace[run["device"]]
                     pace["at"], pace["n"] = time.time(), pace["n"] + 1
                     pace["slow"] = pace["slow"] and pace["n"] <= self.ICLOUD_FEW
                 if counts:
@@ -614,9 +741,9 @@ class Immich:
                     run["batch"] += 1
                     if run["batch"] >= self.BATCH:
                         run["batch"], rx.batch_waits = 0, True  # (`rx._watch` adds them while the next ones come in)
-            self._report(device, "sending")
+            self._report(run["device"], "sending")
             if old and old is not run:
-                self._tell(old, device, "finished")
+                self._tell(old, run["device"], "finished")
             rx._let_go(token)
 
         try:
@@ -634,9 +761,6 @@ class Immich:
                     importclock.step("wait")
 
                 fields, name = form.read(sink)
-                importclock.step("writeout")
-                out.flush()
-                platforms.to_drive(out.fileno())
             got = entry["done"]
             name = phones.clean_name(name or "")
             if not phones.wanted(name) or metadata.kind_for(name) not in ("photo", "video"):
@@ -662,16 +786,22 @@ class Immich:
         clip = fields.get("visibility") == "hidden" and metadata.kind_for(name) == "video"
 
         def finish() -> tuple[int, dict]:
-            importclock.begin(clock, "readback")  # (in a thread of its own)
+            importclock.begin(clock, "writeout")  # (in a thread of its own)
             failed, counts = True, not clip
             try:
+                try:  # a long video on a slow drive takes a while: by now the phone gets a sign of life meanwhile (`_Handler._upload`)
+                    with open(part, "r+b") as out:
+                        platforms.to_drive(out.fileno())
+                except OSError as e:
+                    raise rx._cant_save(e, name, token) from None
+                importclock.step("readback")
                 if clip:
                     held = self._hold(part, entry, sums[0])
                     failed = False
                     return 201, {"id": held, "status": "created"}
                 r = rx._save(token, entry, part, sums[0], created)
                 waiting = self.clips.pop(fields.get("livePhotoVideoId") or "", None)
-                failed = False
+                failed, device = False, run["device"]
                 if r["outcome"] == "added" and phone["named"] and device not in self.told:
                     self.told.add(device)
                     phones.set_phone_name(rx.lib, f"wifi:{device}", device)  # (`filing.tag_phones`)
@@ -680,6 +810,8 @@ class Immich:
                 if waiting:
                     self._beside(waiting, r, created, device)
                 self.seen.logins.saw(phone["login"], int(r["outcome"] == "added"))
+                if r["outcome"] != "added" and r.get("path"):
+                    knownsums.sent(rx.lib, r["path"], sha1.digest())
                 aid = self.seen.add(self.lib_id, sums[1], metadata.kind_for(name), _moment(created))
                 return (201 if r["outcome"] == "added" else 200), {"id": aid, "status": "created" if r["outcome"] == "added" else "duplicate"}
             finally:
@@ -770,6 +902,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def finish(self):
         self.im.idle.discard(self.connection)
+        self.im.rx.lib.close()  # (this thread's own connection to the catalog)
         super().finish()
 
     def log_message(self, fmt, *args):
@@ -791,8 +924,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _no(self, status: int, why: str) -> None:
         self._json(status, {"message": why, "statusCode": status})
 
-    def _address(self) -> str:
-        return f"{self.im.rx.ip}:{self.server.server_address[1]}"
+    def _address(self, host: str = "") -> str:
+        return f"{host or self.im.rx.ip}:{self.server.server_address[1]}"
 
     def _token(self) -> str:
         """The app keeps the key as a cookie; Immich's other tools send it in a header."""
@@ -847,7 +980,7 @@ class _Handler(BaseHTTPRequestHandler):
         from . import diag, phones
 
         try:
-            if (self.headers.get("Host") or "").strip().lower() != self._address():
+            if (self.headers.get("Host") or "").strip().lower() not in (self._address(), self._address(self.im.name_host)):
                 self.close_connection = True  # a web page that got here by a trick name
                 return self._no(404, "Not found")
             path = urlparse(self.path).path.rstrip("/")
@@ -904,25 +1037,28 @@ class _Handler(BaseHTTPRequestHandler):
             im.rx.hello(phone["device"])
             me = im.me(phone)
             return self._json(201, {"accessToken": token, "userId": me["id"], "userEmail": me["email"], "name": me["name"], "profileImagePath": "",
-                                    "isAdmin": False, "isOnboarded": True, "shouldChangePassword": False},
+                                    "isAdmin": True, "isOnboarded": True, "shouldChangePassword": False},
                               {"immich_access_token": token, "immich_auth_type": "password", "immich_is_authenticated": "true"})
         phone = im.seen.phone(self._token())
         if phone is None:
             self.close_connection = True
             return self._no(401, "Sign in again with the password the computer shows")
-        im.heard(phone, self.client_address[0], self._address())
+        im.heard(phone, self.client_address[0], self.headers["Host"].strip().lower())
         if ask == "POST /assets":
             return self._upload(phone)
+        if ask == "GET /socket.io" and "websocket" in (self.headers.get("Upgrade") or "").lower():
+            return im.live.serve(self, phone["login"], lambda: im.present(phone["login"], self.client_address[0]))
         data = self._data() if method != "GET" else {}
         if ask == "POST /auth/logout":
             im.seen.sign_out(phone["key"])
+            phonelogins.drop(im.rx.lib, [phone["key"]])
             return self._json(200, {"successful": True, "redirectUri": ""})
         if ask == "POST /auth/validateToken":
             return self._json(200, {"authStatus": True})
         if ask == "GET /users/me":
             t = "2026-01-01T00:00:00.000Z"
             return self._json(200, {**im.me(phone), "avatarColor": "primary", "clusterGroupId": phone["user"], "createdAt": t, "updatedAt": t, "deletedAt": None,
-                                    "isAdmin": False, "license": None, "oauthId": "", "profileChangedAt": t, "profileImagePath": "", "quotaSizeInBytes": None,
+                                    "isAdmin": True, "license": None, "oauthId": "", "profileChangedAt": t, "profileImagePath": "", "quotaSizeInBytes": None,
                                     "quotaUsageInBytes": 0, "shouldChangePassword": False, "status": "active", "storageLabel": None})
         if ask == "GET /users/me/preferences":
             return self._json(200, PREFERENCES)

@@ -11,8 +11,8 @@ run Immich's own photo server at home. Hand-Down Drive answers the phone app its
 ## What to know
 
 * The app must stay open on an iPhone to send steadily. In the background iOS lets it work only now and then, and the import has to be on.
-* The first time it sends everything in the chosen albums. Photos that are on the drive already are recognised once they arrive and aren't saved twice.
-* If the computer gets another address on the network, the phone has to sign in again.
+* Photos that are on the drive already aren't sent (below). A few are only recognised once they arrive; they aren't saved twice.
+* A phone that signed in with the computer's number (`192.168.1.20`) has to sign in again when that number changes. One that signed in with the drive's name doesn't.
 * Photos can't be looked at in Immich: the album is Hand-Down Drive on the computer.
 * The app doesn't tell us how many are coming, so our page counts up and the phone shows what is left.
 * When the phone leaves Immich, it stops sending and goes on once Immich is open again. After 25 seconds without anything the import page and the bottom bar say
@@ -22,6 +22,29 @@ run Immich's own photo server at home. Hand-Down Drive answers the phone app its
 
 * It also stops when the phone is full: Immich downloads originals that are only in iCloud to the phone before it sends them (seen with a real iPhone, "asset not found on
   iCloud"). We can only guess that from the timing (below), so the ⓘ beside "Open Immich on your phone to continue" says to check the free space.
+
+## What a phone doesn't have to send
+
+The app makes a fingerprint (SHA-1) of each whole file on the phone, gets our list when it opens or comes back, and sends what isn't on it. "Remainder" in Immich is that difference.
+
+* **What we control: the list** (`familyphotos/knownsums.py`). Until 2.80 it held only what Immich had sent to this one computer, so another computer, or photos that
+  came by cable, LocalSend or an old backup, meant sending everything again. Now it is made from the drive. New photos get their fingerprint in the scan. For a library from
+  before, the app reads the photos and videos that may be from a phone once ("Finding photos your phone can skip", about 100 MB a second), and keeps the answer on the drive.
+* A photo is on the list only while its file is on the drive. One that was changed here (a date saved in it, a crop) counts under the file it was before, which is what the phone has.
+* **What Immich decides**: while Immich is open on the phone, the app has it ask for the list again when the list grew (`Immich._tell_apps`), also in the middle of sending.
+  When it is closed, the import page says to close Immich and open it again. It makes the fingerprints
+  on the phone, and for a photo that is only in iCloud it has to download it for that. A photo whose file differs (edited on the phone, turned into a JPG by a cable) is sent once and known from then on.
+* A photo that was deleted from the drive is never on the list, and is refused when it is sent.
+
+## The same sign-in on every computer
+
+* **The account** goes with the drive (`phone_logins` in the catalog): name, account id and a fingerprint of the phone's key, which lets nobody in. Whichever computer has the drive knows the phone.
+  A phone that is removed or signs out is out everywhere. Copies made with Copy drive start without phones.
+* What a phone was told is noted on each computer, so when it comes from another one the list starts over: a few seconds, no photos are sent.
+* **The address** (`familyphotos/homename.py`): `http://handdown-xxxx.local:53319`, a name made from the library's id that this computer answers for on the home network, as printers do.
+  It is the same on every computer and network. The number is still shown first, because not every phone and router knows such names. The page behind the code tries the name on the phone and gives it
+  when it works. Not tried with a real iPhone yet.
+* Phone and computer still have to be on the same Wi-Fi.
 
 ## Each phone signs in for itself
 
@@ -34,8 +57,31 @@ Several phones on one Wi-Fi can send at the same time (`familyphotos/phonelogins
 * New photos of a phone with a name get that name as a tag. Photos that came before it had a name don't.
 * Phones that signed in with an earlier version stay signed in.
 
+## Why Immich stops by itself
+
+Read in the source of the phone app 4.0.1 (only read; none of it is here), and it fits what a real import looked like: nearly 2,000 photos in 11 minutes, then 67, then 27, and after a new
+sign-in 3 and nothing more, with Immich open on the screen and no error anywhere.
+
+* Immich reads each photo completely before it can send it ("Preparing" on its cloud page). A photo that is only in iCloud is downloaded for that, and there is no time limit on it.
+* It then sends the photos that were ready **when it began**, three at a time, and stops without a word. After signing in, after Enable Backup is turned on and after choosing albums, nothing starts
+  it again once more photos are ready. Opening Immich does: from the home screen, not by keeping it on the screen.
+* **Nothing a server can say starts it again.** So the steps on the import page end with going to the home screen and opening Immich again.
+* **How we notice** (`familyphotos/immichlive.py`): the app keeps a line open to its server while it is on the screen (Socket.IO). We answer it now. A line that is open while no photo has come for
+  30 seconds, after at least one did, is `why` "idle": the page and the bottom bar say what to do. An import doesn't end by itself while a phone has Immich open.
+* Report problem lists when a phone signed in, opened and closed Immich and stopped sending, with counts, never names.
+
+## The space Immich shows
+
+"0 bytes" and "∞" were the numbers of an account without a limit. Immich shows how full the server is only to its owner, so every phone hears that it is the owner (`isAdmin`). The app uses that for
+nothing else we would answer.
+
+## Another name for a phone
+
+A phone can be renamed at any time, also while it sends: the sign-in, the count and the photos on their way stay together (`Immich.rename`). Where only capitals changed, its folder stays the same one.
+
 ## Why a phone is quiet
 
+* **Immich is open but has stopped** (`idle`): above.
 * **Not on this Wi-Fi** (`Links`): while a phone is quiet, the app tries to reach it at its last address. Only a phone that answered before and then missed three times in a row
   is called away; it may be on mobile data, asleep or out of the house, so the page says "seems".
 * **Waiting for iCloud** (`icloud`): seen in a real import, three photos every 5 minutes for more than an hour, mostly older ones, while recent ones took a second or two each. The likely reason is
