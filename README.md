@@ -67,7 +67,7 @@ and it arrives by email right after paying.
 
 ## Using it
 
-1. Download the app for your computer from the latest [release](../../releases):
+1. Download the app for your computer from [handdowndrive.com/download](https://handdowndrive.com/download):
 
    | Your computer | Download | Then |
    | --- | --- | --- |
@@ -76,7 +76,7 @@ and it arrives by email right after paying.
    | Mac with an Intel chip (macOS 15 or newer) | `HandDownDrive-mac-intel.dmg` | The same. |
    | Linux, 64-bit Intel or AMD | `HandDownDrive-linux.AppImage` | Right-click it, allow it to run as a program, then double-click it. It can live on the photo drive too. |
 
-   The Mac downloads can join a new release a little later than the others.
+   The Mac downloads join a [release](../../releases) later than the others, and some releases get none. The page always gives the newest there is.
 2. Open it. The app has its own window, and closing that quits the app. On Linux the window needs Chrome, Chromium, Edge or Brave;
    without one the app opens in your browser, and Manage › Settings and help › Close app ends it.
 3. Pick the drive. The first time, choose **Look for photos here**. Big drives take a while; later looks only
@@ -127,7 +127,7 @@ app's own settings folder.
 Every push to `main` runs the tests on Windows and Linux, builds `HandDownDrive.exe` and `HandDownDrive-linux.AppImage`, opens and
 updates both the way a person would, and publishes them as the release for the version in `familyphotos/__init__.py`
 (`.github/workflows/build.yml`). The same is done beside it on two kinds of Mac, and the `.dmg` files join that release when they pass
-(`.github/workflows/mac.yml`). `python tools/build_app.py` makes the download for the Mac or Linux computer it runs on. The version and
+(`.github/workflows/mac.yml`), one release at a time and only the newest of those that wait, because GitHub has few Macs. `python tools/build_app.py` makes the download for the Mac or Linux computer it runs on. The version and
 `CHANGELOG.md` are updated by that build from the notes in `changes/`, so a pull request adds a note there and never
 bumps the version itself (see `changes/README.md`).
 

@@ -231,6 +231,14 @@ def test_macs_never_hold_back_a_release_and_get_only_what_was_tested():
     # job tells them from a run replaced by a newer one, which doesn't start one more
     assert "if: ${{ always() && " in jobs["mac_again"] and "!cancelled() &&" not in jobs["mac_again"]
     assert "not acquired by Runner" in jobs["mac_again"] and "checks: read" in jobs["mac_again"]
+    # one release at a time, the newest of those that wait, and the one at work finishes: else a release every half hour means no Mac file ever
+    top = mac[:mac.index("\njobs:\n")]
+    assert "inputs.publish && 'release'" in top and "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in top
+    assert jobs["mac_again"].index('"$newer" -gt 0') < jobs["mac_again"].index("gh workflow run")   # a retry never takes a newer version's place
+    # a pull request asks for a Mac only when it changes something that is different there, and never for the scarce Apple ones
+    assert "paths-ignore" not in top and "'[\"intel\"]'" in jobs["mac_app"]
+    for path in re.findall(r"^      - (\S+)$", top, re.M):
+        assert os.path.exists(os.path.join(here, "..", "..", path)), path
     version = _jobs(build)["version"]
     assert '"$macs" -ge 2' in version and '"$busy" -gt 0' in version   # a change to the website only starts no Mac
     assert "import familyphotos" not in version   # next_release.py has just rewritten that file: an import can give the version before

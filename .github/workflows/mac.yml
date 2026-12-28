@@ -1,12 +1,30 @@
 name: Mac
+run-name: ${{ github.event.pull_request.title || format('{0} {1}', inputs.publish && 'Mac downloads for' || 'Trying', inputs.ref) }}
 
 # The Mac downloads: built, tested and put with the release, beside "Build and release" (Windows and Linux) and not inside it.
-# GitHub has few Macs to lend: a job can wait a quarter of an hour for one, or be given up. So a Mac never holds back a release for
+# GitHub has few Macs to lend: a job can wait hours for one, or be given up. So a Mac never holds back a release for
 # the others. The release gets its Mac downloads when they have passed, and until then Macs aren't offered that version.
+# The few Macs go to the releases: a pull request asks for one only when it changes something that is different on a Mac.
 
 on:
   pull_request:
-    paths-ignore: ["docs/**", "brand/**", "website/**", "infra/**", "README.md", "CLAUDE.md", ".github/workflows/website.yml", ".github/workflows/site-health.yml"]
+    types: [opened, synchronize, reopened, closed]   # closed: nothing is run, but what still waits for a Mac is stopped (concurrency)
+    paths:
+      - .github/workflows/mac.yml
+      - requirements.txt
+      - run_app.py
+      - tools/build_app.py
+      - tests/smoke_app.py
+      - tests/smoke_update.py
+      - familyphotos/airdrop.py
+      - familyphotos/desktop.py
+      - familyphotos/desktopicon.py
+      - familyphotos/drives.py
+      - familyphotos/onecopy.py
+      - familyphotos/paths.py
+      - familyphotos/platforms.py
+      - familyphotos/portable.py
+      - familyphotos/updater.py
   workflow_dispatch:   # "Build and release" starts it for each new version; by hand it makes up for a release that got none
     inputs:
       ref:
@@ -23,13 +41,16 @@ on:
 permissions:
   contents: read
 
+# Releases take turns: one at a time, and of those that wait only the newest is kept (GitHub cancels the one that waited before it).
+# The one at work is never stopped for a newer one: with a release every half hour and hours of waiting for a Mac, none would ever finish.
 concurrency:
-  group: mac-${{ github.event.pull_request.number || inputs.ref }}
-  cancel-in-progress: true
+  group: mac-${{ github.event.pull_request.number || inputs.publish && 'release' || inputs.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # All tests on Intel Macs, which are free at once. The scarce Apple ones only build, open and update the app (mac_app)
+  # All tests on Intel Macs. The Apple ones are scarcer: they only build, open and update the app (mac_app), and only for a release
   mac_tests:
+    if: github.event.action != 'closed'
     strategy:
       fail-fast: false
       matrix:
@@ -51,13 +72,12 @@ jobs:
       - run: python -m pytest -q -n auto --dist worksteal --shard ${{ matrix.part }} --durations 15 -o faulthandler_timeout=300 -o faulthandler_exit_on_timeout=true
 
   mac_app:
+    if: github.event.action != 'closed'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { mac: macos-latest, chip: apple }
-          - { mac: macos-15-intel, chip: intel }
-    runs-on: ${{ matrix.mac }}
+        chip: ${{ fromJSON(github.event_name == 'pull_request' && '["intel"]' || '["apple", "intel"]') }}
+    runs-on: ${{ matrix.chip == 'apple' && 'macos-latest' || 'macos-15-intel' }}
     timeout-minutes: 40   # about 7; Apple's check of a signed app can take longer
     steps:
       - uses: actions/checkout@v4
@@ -73,7 +93,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: build/whisper
-          key: whisper-${{ matrix.mac }}-${{ hashFiles('tools/build_app.py', 'familyphotos/transcribe.py') }}
+          key: whisper-${{ matrix.chip == 'apple' && 'macos-latest' || 'macos-15-intel' }}-${{ hashFiles('tools/build_app.py', 'familyphotos/transcribe.py') }}
       # Off until the repository variable MAC_SIGNING is "on" (docs/signing.md). Pull requests never see the certificate.
       - name: Get the certificate ready
         if: github.event_name != 'pull_request' && vars.MAC_SIGNING == 'on'
@@ -153,7 +173,8 @@ jobs:
 
   # A job that got no Mac in a quarter of an hour is given up by GitHub. It is then "cancelled" and has no steps, and !cancelled() is
   # false here, so this asks with always(). A run that a newer one replaced, or that somebody stopped, looks the same: only GitHub's
-  # note on the job says that no Mac was free. Then all of it is tried again, a few times. A test that fails is never tried again
+  # note on the job says that no Mac was free. Then all of it is tried again, a few times, unless a newer version waits for its turn: one more
+  # try would take its place. A test that fails is never tried again
   mac_again:
     needs: [mac_tests, mac_app]
     if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publish && (needs.mac_tests.result != 'success' || needs.mac_app.result != 'success') }}
@@ -181,5 +202,8 @@ jobs:
               exit 0
             fi
           done
+          newer=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mac.yml/runs?event=workflow_dispatch&per_page=30" --jq "[.workflow_runs[]
+            | select(.id != $GITHUB_RUN_ID and .status != \"completed\" and (.display_title | startswith(\"Mac downloads for\")))] | length")
+          if [ "$newer" -gt 0 ]; then echo "A newer version is waiting for the Macs, so this one isn't tried again"; exit 0; fi
           if [ "$TRY" -ge 6 ]; then echo "No Mac was free in 6 tries. Start this workflow by hand with $REF later"; exit 1; fi
           gh workflow run mac.yml --repo "$GITHUB_REPOSITORY" --ref main -f "ref=$REF" -f publish=true -f "try=$((TRY + 1))"
