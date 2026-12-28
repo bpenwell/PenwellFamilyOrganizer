@@ -296,7 +296,7 @@ window.labelsPanel = async function foldersPanel(box) {
       f.label === 'family' ? ['See all its photos', () => seeAll(f.path)] : null,
       f.label === 'family' ? ['Move to another folder…', () => window.moveToFolder({ folder: f.path })] : null,
       f.label === 'family' ? ['Sort its photos into folders…', () => { window.ORG_PRESET = f.path; openTool('organize'); }] : null,
-      f.more && f.label !== 'private' ? ['Go through its folders one by one', () => goThrough(f, () => { forgetFolders(); redraw(); })] : null]) }, '⋯');
+      (f.more || f.reading) && f.label !== 'private' ? ['Go through its folders one by one', () => goThrough(f, () => { forgetFolders(); redraw(); })] : null]) }, '⋯');
     const name = h('button', { type: 'button', class: 'fo-name', disabled: !!f.closed, onclick: () => open(f.path) }, h('span', { class: 'org-fic', 'aria-hidden': 'true' }), h('b', {}, f.name));
     const row = h('div', { class: 'fo-row', 'data-path': f.path, draggable: f.label === 'family' ? 'true' : 'false' }, name, n, tag, menu);
     row.addEventListener('contextmenu', (e) => { e.preventDefault(); menu.click(); });
