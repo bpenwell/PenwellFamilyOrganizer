@@ -33,7 +33,7 @@ from collections import defaultdict
 from PIL import Image
 
 from . import diag, jobs, ownfolders, safety
-from .catalog import Library, now
+from .catalog import Library, add_column, now
 from .metadata import UNCERTAIN_SOURCES
 
 TRASH = "Deleted"
@@ -142,13 +142,13 @@ def looks_alike(a: str, b: str) -> bool:
 def ensure_schema(c) -> None:
     cols = {r[1] for r in c.execute("PRAGMA table_info(photos)")}
     if "dhash" not in cols:
-        c.execute("ALTER TABLE photos ADD COLUMN dhash TEXT")
+        add_column(c, "photos", "dhash TEXT")
     if "content_key" not in cols:
-        c.execute("ALTER TABLE photos ADD COLUMN content_key TEXT")
+        add_column(c, "photos", "content_key TEXT")
     if "sharpness" not in cols:
-        c.execute("ALTER TABLE photos ADD COLUMN sharpness REAL")
+        add_column(c, "photos", "sharpness REAL")
     if "look" not in cols:  # 16x16 grey picture for the finer look-alike check (2.3)
-        c.execute("ALTER TABLE photos ADD COLUMN look BLOB")
+        add_column(c, "photos", "look BLOB")
     c.execute("CREATE TABLE IF NOT EXISTS dupe_keep_all (key TEXT PRIMARY KEY, at TEXT)")
     c.execute(
         "CREATE TABLE IF NOT EXISTS deleted_files (id INTEGER PRIMARY KEY, photo_id INTEGER, orig_path TEXT,"

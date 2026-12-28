@@ -27,7 +27,7 @@ import threading
 import time
 
 from . import safety
-from .catalog import Library
+from .catalog import Library, add_column
 
 STILL_EXTS = {".heic", ".heif", ".jpg", ".jpeg"}
 CLIP_EXTS = {".mov", ".mp4"}
@@ -42,7 +42,7 @@ _lock = threading.Lock()
 def ensure_schema(c) -> None:
     cols = {r[1] for r in c.execute("PRAGMA table_info(photos)")}
     if "live" not in cols:  # Live Photos (v2.7)
-        c.execute("ALTER TABLE photos ADD COLUMN live INTEGER NOT NULL DEFAULT 0")
+        add_column(c, "photos", "live INTEGER NOT NULL DEFAULT 0")
         c.commit()
 
 

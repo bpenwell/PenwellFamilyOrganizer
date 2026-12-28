@@ -190,7 +190,7 @@ def test_time_is_shared_out_when_each_connection_waits_for_its_own_file(monkeypa
 def test_the_finish_screen_gets_the_pieces_of_its_bar():
     rec = {"id": "a", "at": 0, "files": 999, "bytes": 3_500_000_000, "at_once": 2, "secs": 200.0, "best": 40e6, "pauses": 0,
            "share": {"wait": 140.0, "readback": 40.0, "settle": 15.0, "gap": 5.0}, "after": {"reading": 90.0}}
-    assert importclock.words(rec) == {"secs": 200, "parts": [{"who": "wifi", "label": "Wi-Fi", "secs": 140}, {"who": "drive", "label": "Drive", "secs": 55}]}
+    assert importclock.words(rec) == {"secs": 200, "parts": [{"who": "wifi", "label": "Sending over Wi-Fi", "secs": 140}, {"who": "drive", "label": "Saving to your drive", "secs": 55}]}
     assert {k for _, _, keys in importclock.PARTS for k in keys} == {*importclock.LANE, *importclock.DESK, "gap", "other"} - {"held", "tail"}  # nothing left out
     assert importclock.words({**rec, "secs": 40.0}) is importclock.words(None) is None  # a quick one needs no graph
 
