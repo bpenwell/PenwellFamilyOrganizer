@@ -9,7 +9,8 @@
 * `to_place`: photos somebody just moved, until their files have followed (`server._move_by_hand`). They count for the new folder at once, so
   a copy made in that moment already leaves them out. Also what finishes a move that was cut off, when the drive opens again.
 
-Which folders are in the library at all (and which are private) is said in labels.py. That comes first: a folder outside the library has no label here.
+Which folders are in the library at all (and which are private) is said in labels.py. A folder outside the library can have a label too:
+it never brings the photos in, and a copy doesn't get it (`clone._forget_left`).
 """
 from __future__ import annotations
 
@@ -90,6 +91,10 @@ class Places:
         if folder not in self._labels:
             self._labels[folder] = next((self.rows[p]["label"] for p in _ups(folder) if p in self.rows and self.rows[p]["label"]), FAMILY)
         return self._labels[folder]
+
+    def said(self, folder: str) -> bool:
+        """Did somebody give it a label, or a folder around it?"""
+        return any(p in self.rows and self.rows[p]["label"] for p in _ups(folder))
 
     def own(self, folder: str) -> dict | None:
         """The folder of their own these photos are in, which sorting leaves alone."""
@@ -174,7 +179,11 @@ def set_label(lib: Library, path: str, name: str | list[str], inside: bool = Fal
     if inside:
         c.execute("UPDATE own_folders SET label=NULL WHERE substr(path,1,?)=? COLLATE NOCASE", (len(path) + 1, path + "/"))
     _tidy(c)
-    if Places(lib).label(path) != name:  # otherwise the folder around it says the same
+    from . import labels
+
+    pl = Places(lib)
+    # otherwise the folder around it says the same. Outside the library Family is written down too: there it isn't what every folder is
+    if pl.label(path) != name or (name == FAMILY and not pl.said(path) and labels.outside(lib)(path + "/x")):
         _row(c, path, label=name)
     c.commit()
     return name
@@ -189,13 +198,14 @@ def forget_label(lib: Library, name: str) -> None:
 
 
 def states(lib: Library, folders: list[str]) -> dict[str, dict]:
-    """For the page: `tag`, the label of each folder; `tags_inside`, other ones further down; `own`, sorting leaves it alone."""
+    """For the page: `tag`, the label of each folder; `tags_inside`, other ones further down; `own`, sorting leaves it alone;
+    `tag_said`, somebody gave it that label."""
     pl = Places(lib)
     out = {}
     for f in folders:
         low, mine = f.lower() + "/", pl.label(f)
         rec = pl.own(f)
-        out[f] = {"tag": shown(mine), "tags": parts(mine), "own": rec is not None, "layout": rec["layout"] if rec and rec["path"].lower() == f.lower() else None,
+        out[f] = {"tag": shown(mine), "tags": parts(mine), "tag_said": pl.said(f), "own": rec is not None, "layout": rec["layout"] if rec and rec["path"].lower() == f.lower() else None,
                   "tags_inside": sorted({x for p, r in pl.rows.items() if r["label"] and p.startswith(low) for x in parts(r["label"])} - set(parts(mine)))}
     return out
 
@@ -240,8 +250,8 @@ def folder_counts(lib: Library) -> dict[str, int]:
 
 
 # ------------------------------------------------------------------ folders
-def check_place(lib: Library, path: str) -> str:
-    """A folder photos may be moved into, as it's written on the drive."""
+def check_place(lib: Library, path: str, private: bool = False) -> str:
+    """A folder photos may be moved into, as it's written on the drive. `private`: for a label, which a private folder can have too."""
     from . import labels, reorganize
     from .scanner import SKIP_DIRS
 
@@ -261,7 +271,7 @@ def check_place(lib: Library, path: str) -> str:
     said = safety.breaks(rel) or ("another program" if safety.in_set(rel) else None)
     if said:
         raise CantMove(f"That folder belongs to {said}, so photos can't be put into it.")
-    if labels.private_check(lib)(rel):
+    if not private and labels.private_check(lib)(rel):
         raise CantMove("That folder is private. Pick another one, or change it in Manage › Folders › Your folders.")
     return rel
 

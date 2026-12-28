@@ -204,7 +204,7 @@ function renderWorkbar() {
     bar = h('div', { id: 'workbar', role: 'status', 'aria-live': 'polite' }, h('div', { class: 'wb-row' }, h('span', { class: 'wb-verb', 'aria-hidden': 'true', hidden: true }), h('div', { class: 'wb-segs' }), h('span', { class: 'wb-slow', 'aria-hidden': 'true', hidden: true }),
       h('span', { class: 'wb-failed', hidden: true }), h('button', { class: 'link wb-retry', hidden: true, onclick: retrySaves }, 'Try again'),
       h('button', { class: 'link wb-dismiss', hidden: true, title: 'Leave these as they were', onclick: () => { SAVES.failed = []; renderWorkbar(); } }, 'Dismiss'),
-      h('span', { class: 'spin wb-loading', role: 'img' }), h('button', { class: 'link wb-import', hidden: true, onclick: () => window.openPhones() }, 'Open import'), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
+      h('span', { class: 'spin wb-loading', role: 'img' }), h('button', { class: 'link wb-new', hidden: true, onclick: () => window.showNewPhotos() }), h('button', { class: 'link wb-import', hidden: true, onclick: () => window.openPhones() }, 'Open import'), h('button', { class: 'link wb-more', onclick: () => openJobs() }, 'Details')));
     document.body.appendChild(bar);
   }
   const saves = SAVES.total, saving = savesOn(), left = savesWaiting(), failed = SAVES.failed;
@@ -218,6 +218,11 @@ function renderWorkbar() {
   else if (loading.length && !jobs.length) segs.push({ text: `${loading[loading.length - 1]}…`, pct: null });
   const room = Math.max(saving ? 0 : 1, segmentsThatFit() - segs.length);
   segs.push(...jobs.slice(0, room).map(jobSegment));
+  const fresh = window.newPhotos();  // photos that came in while somebody looks at a page of photos: shown when they ask
+  if (fresh && !segs.length) segs.push({ text: fresh.done ? 'Your new photos are in.' : 'New photos are coming in.', pct: fresh.done ? 100 : null, still: fresh.done });
+  const news = bar.querySelector('.wb-new');
+  news.hidden = !fresh;
+  setText(news, !fresh ? '' : fresh.done ? 'Show them' : `Show ${plural(fresh.n, 'new one')}`);
   const on = segs.length > 0 || failed.length > 0;
   bar.classList.toggle('on', on);
   document.body.classList.toggle('working', on);
@@ -464,8 +469,9 @@ async function boot() {
   S.support = st.support_email;
   S.os = st.os; S.inBrowser = st.in_browser;
   if (st.match_later) matchFacesSoon();  // the app was closed before that was done
-  if (st.scan && ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state)) {
-    if (!(st.library && window.lookingAround())) return showScan(st.drive, st.library && st.library.name);
+  if (st.scan && (st.scan.waiting || ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state))) {
+    // only somebody who has no photos to look at yet sees the page that waits for them
+    if (!(st.library && (window.lookingAround() || st.scan.waiting || await window.enoughToSee(st.scan)))) return showScan(st.drive, st.library && st.library.name);
     window.followScan();  // they were looking around already
   }
   if (st.library) {
@@ -590,7 +596,7 @@ function opened(d, r) {
   resetFilters();
   showLibrary();
   if (r.rescued) toast(`${plural(r.rescued, 'photo')} came back from your earlier library.`);
-  if (r.carrying_on) {  // the bar at the top says how far it is
+  if (r.carrying_on) {  // the bar at the bottom says how far it is
     window.followScan();
     if (!r.rescued) toast('The app is reading the rest of your photos.');
   }
@@ -908,7 +914,9 @@ async function scanDialog(d, rescan = false) {
       const p = tree.picked();
       if (!p.take.length) return toast('Pick at least one folder.');
       const r = await guard(() => api('/api/scan', { volume_id: d.volume_id, name: nameIn.value, store: onPc.checked ? 'computer' : 'drive', folders: p.take.length === 1 && !p.take[0] ? [] : p.take, skip: p.skip, include_documents: docs.checked }));
-      if (r) { close(); showScan(d, rescan ? null : nameIn.value); }
+      if (!r) return;
+      close();
+      if (rescan && S.lib && !emptyLibrary()) { toast('Looking for new photos in the background.'); window.followScan(); } else showScan(d, rescan ? null : nameIn.value);
     } }, 'Start looking')]);
 }
 
@@ -940,7 +948,7 @@ function showScan(d, libName) {
   };
   let left = false;  // they went to their photos: the note at the top follows the scan from there
   const prints = h('div', { class: 'scan-prints', 'aria-hidden': 'true', hidden: true });
-  const stop = h('button', { onclick: () => api('/api/scan/cancel', {}) }, 'Stop');
+  const stop = h('button', { onclick: async () => { if (await guard(() => api('/api/scan/cancel', {}))) { stop.disabled = true; stop.textContent = 'Stopping…'; } } }, 'Stop');
   const pause = h('button', { onclick: async () => { const s = await api('/api/scan').catch(() => null); if (s) await api(`/api/jobs/scan/${s.paused ? 'resume' : 'pause'}`, {}).catch(() => null); } }, 'Pause');
   put(app(), h('div', { class: 'picker' },
     h('h1', {}, `Looking through ${libName || (d && d.library_info && d.library_info.name) || (d ? (d.label || d.letter) : 'drive')}`),
@@ -1458,10 +1466,9 @@ function showLibrary() {
       typeof window.luckyButton === 'function' ? window.luckyButton() : null,
       h('button', { class: 'phones-btn', 'data-phones': '1', title: 'Bring in photos, names and tags from a phone or another drive', 'aria-label': 'Import', onclick: () => window.openImport() }, svgIcon('download'), 'Import'),
       themeSwitch()),
-    h('div', { id: 'arriving', role: 'status', hidden: true }),
     h('div', { id: 'view' }));
   applyTheme();
-  window.drawArriving();
+  renderWorkbar();
   renderView();
   watchJobs();  // the bottom bar follows running jobs from the start, not only after a tab is pressed
   if (typeof window.askForKey === 'function') window.askForKey();
@@ -1497,7 +1504,7 @@ function drawView() {
   const v = $('#view');
   if (!v) return;
   document.body.dataset.view = S.view;
-  if (WORK.jobs.length) renderWorkbar();  // the import page shows an import's progress itself
+  renderWorkbar();  // the import page shows an import's progress itself
   const box = $('header.top input[type=search]');
   const boxQ = S.view === 'videos' && typeof VID !== 'undefined' ? VID.q : S.view === 'documents' ? DOC.q : S.q;
   if (box && ['photos', 'videos', 'documents'].includes(S.view) && box.value.trim() !== boxQ) box.value = boxQ;
@@ -1710,7 +1717,7 @@ async function loadFacets(attempt = 0) {
     flag('shots', 'Screenshots', 'Pictures of a phone or computer screen. See Manage › Clean up › Screenshots to go through them.')], 'check');
 }
 
-// Over the years: somebody stopped the app before it had read every photo, so years can be missing. (While it reads, arriving.js says how far it is.)
+// Over the years: somebody stopped the app before it had read every photo, so years can be missing. (While it reads, the bar at the bottom says how far it is.)
 function unreadNote() {
   return h('div', { class: 'counts-note small', id: 'unread-note' }, 'The app hasn\'t read all your photos yet, so some years may be missing. ',
     h('button', { class: 'link', onclick: (e) => busy(e.currentTarget, 'Starting…', async () => {

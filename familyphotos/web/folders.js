@@ -238,15 +238,17 @@ window.labelsPanel = async function foldersPanel(box) {
   const nav = folderNav({ at: at || '', onpick: (p) => { moved = true; open(p); }, ondrop: drop });
 
   const count = (f) => (info && f.path ? info.counts[f.path.toLowerCase()] || 0 : null);
-  const tagOf = (f) => LEFT_OUT[f.label] || (f.label === 'family' ? f.tag || 'Family' : 'Not added yet');
+  // a folder outside the library can have a label too, which doesn't bring its photos in
+  const tagOf = (f) => (f.label === 'family' ? f.tag || 'Family' : [f.tag_said ? f.tag : null, LEFT_OUT[f.label] || (f.tag_said ? null : 'Not added yet')].filter(Boolean).join(' · '));
 
   const labelMenu = (btn, f) => {
-    const mine = f.label === 'family', has = f.tags || [f.tag || 'Family'], labels = info ? info.labels : [{ name: 'Family' }];
+    const mine = f.label === 'family' || f.tag_said, has = f.tags || [f.tag || 'Family'], labels = info ? info.labels : [{ name: 'Family' }];
     popMenu(btn, ['What are these photos for?',
       ...labels.map((l) => [l.name, () => setTag(f, [l.name]), { on: mine && has.includes(l.name) }]),
       ['New label…', () => newLabel((name) => setTag(f, [name]))],
       mine ? ['More than one…', () => pickLabels(f, labels.map((l) => l.name), has, (tags) => setTag(f, tags))] : null,
       ...labels.filter((l) => l.spare).map((l) => [`Remove “${l.name}”`, async () => { if (await guard(() => api('/api/folders/forget-label', { name: l.name }))) { FOLD.labels = null; toast(`${l.name} is off the list.`); redraw(); } }]),
+      f.label === 'family' ? null : ['Add its photos to your library', () => addPhotos(f)],
       'Keep out of your library',
       ['Leave out', () => setKind(f, 'work'), { on: f.label === 'work', note: 'You can add it later' }],
       ['Private', () => setKind(f, 'private'), { on: f.label === 'private', note: 'Not a lock' }]]);
@@ -257,20 +259,22 @@ window.labelsPanel = async function foldersPanel(box) {
     const r = await guard(() => api('/api/folder-labels', { path: f.path, label }));
     if (!r) return false;
     forgetFolders();
-    if (r.scan) { showScan(S.drive, S.lib.name); return true; }
     toast(`${f.name} is ${label === 'private' ? 'private' : 'left out'} now.${r.left ? ` ${plural(r.left, 'file')} left your library.` : ''} No file moved.`);
     refreshLib(); redraw();
     return true;
   };
+  // Its photos join the library. The app reads them in the background: the page stays as it is
+  const addPhotos = async (f, words) => {
+    const r = await guard(() => api('/api/folder-labels', { path: f.path, label: 'family' }));
+    if (!r) { redraw(); return; }
+    forgetFolders();
+    if (r.scan) {
+      toast(`${words || ''}${words ? 'Its photos are' : `The photos in ${f.name} are`} being added in the background.`);
+      window.followScan();
+    } else toast(words ? words.trim() : `${f.name} is in your library already.`);
+    redraw();
+  };
   const setTag = async (f, tags) => {
-    if (f.label !== 'family') {  // it joins the library, and gets its label on the way in
-      const r = await guard(() => api('/api/folder-labels', { path: f.path, label: 'family', later: true }));
-      if (!r) return;
-      if (!await guard(() => api('/api/folders/label', { path: f.path, tags }))) return;
-      forgetFolders();
-      if (await guard(() => api('/api/folder-labels', { scan: [f.path] }))) showScan(S.drive, S.lib.name);
-      return;
-    }
     let inside = false;
     if ((f.tags_inside || []).length) {  // somebody said something else about folders in here
       inside = await insideToo(f, tags);
@@ -279,7 +283,9 @@ window.labelsPanel = async function foldersPanel(box) {
     const r = await guard(() => api('/api/folders/label', { path: f.path, tags, inside }));
     if (!r) return;
     forgetFolders(); FOLD.labels = null;
-    toast(`${f.name} is labeled ${r.tag} now.`);
+    const words = `${f.name} is labeled ${r.tag} now.`;
+    if (!f.label) { await addPhotos(f, `${words} `); return; }  // nobody said yet that its photos should stay out
+    toast(f.label === 'family' ? words : `${words} It's still ${f.label === 'private' ? 'private' : 'left out of your library'}.`);
     redraw();
   };
 
@@ -306,7 +312,7 @@ window.labelsPanel = async function foldersPanel(box) {
     row._show = (more) => {
       Object.assign(f, more || {});
       const inLib = count(f);
-      n.textContent = f.closed ? 'won\'t open' : f.label === 'family' && inLib != null ? (inLib ? plural(inLib, 'photo') : !f.seen || f.counting ? '' : f.media ? 'Photos not added yet' : 'No photos')
+      n.textContent = f.closed ? 'won\'t open' : f.label === 'family' && inLib != null ? (inLib ? plural(inLib, 'photo') : !f.seen || f.counting ? '' : f.media ? (window.stillArriving() ? 'Adding photos…' : 'Photos not added yet') : 'No photos')
         : f.seen ? (f.media || !f.counting ? `${f.media ? plural(f.media, 'photo') : 'No photos'}${f.counting ? ' so far…' : ''}` : '') : '';
       tag.className = `fo-tag${f.label === 'family' ? (tagOf(f) === 'Family' ? '' : ' other') : ' out'}`;
       putTag(tag, f);

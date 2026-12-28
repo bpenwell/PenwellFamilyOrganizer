@@ -237,6 +237,7 @@ class ScanJob:
         self.include_documents = wants_documents(lib) if include_documents is None else include_documents
         self.known_docs: dict[str, int] = {}  # path -> size of the documents in the library
         self._sizes: dict[int, list[str]] = {}  # size -> files it came across (`not_read_yet`)
+        self._same_picture: dict[str, list[str]] = {}  # picture -> photos that are gone from their place (`_follow_moves`)
         self.passed_by: list = []  # new files that may be one of those under another name or in another folder
         self.folders = folders or [""]
         self.skip: set[str] = set()  # folders the family left out, lower case (`picked_folders`)
@@ -285,7 +286,7 @@ class ScanJob:
     def status(self) -> dict:
         return {
             "paused": self.ctl.paused, "eta_seconds": self.ctl.status()["eta_seconds"] if self.state == "reading" else None,
-            "state": self.state, "found": self.found, "done": self.done, "new": self.new,
+            "id": self.started, "state": self.state, "found": self.found, "done": self.done, "new": self.new,
             "updated": self.updated, "errors": self.errors, "current": self.current,
             "elapsed": round((self.finished or time.time()) - self.started, 1), "message": self.message,
             "error_id": getattr(self, "error_id", None), "recent": list(self.recent),
@@ -404,6 +405,7 @@ class ScanJob:
             from . import labels
 
             self.state = "finding"
+            self.ctl.note = "Looking through your folders"  # the bar at the bottom shows a task once there is something to say
             if self.carry_on:
                 _on_drive[lib.lib_dir] = self._sizes
                 rest = unfinished(lib)
@@ -440,7 +442,7 @@ class ScanJob:
             todo = []
             if self.maybe:
                 live_now = {r[0] for r in c.execute("SELECT path FROM photos WHERE live=1 AND status!='archived'")}
-                files = [f for f in files if f[0] not in self.maybe or not self._known_clip(f, known, live_now)]
+                files = [f for f in files if f[0] not in self.maybe or self._cancel.is_set() or not self._known_clip(f, known, live_now)]
                 self.found = len(files)
             for rel, abs_path, size, mtime in files:
                 seen.add(rel)
@@ -503,6 +505,7 @@ class ScanJob:
                     gone += 1
                     self.ctl.progress(self.done + gone - already, len(todo))
                     continue
+                self._same_picture_moved(item, info, known, seen)
                 pid = self._save(rel, size, mtime, info, rel in known)
                 if info.get("tile"):
                     tile_batch.append((info["thumb"], info["tile"]))
@@ -683,7 +686,8 @@ class ScanJob:
         """Files that were moved or renamed keep their tags, stories and dates.
 
         A new path whose fingerprint (size + first/last 64 KB) matches a catalog entry that
-        is no longer at its old path is treated as the same file, just moved.
+        is no longer at its old path is treated as the same file, just moved. Only files as big as one that is gone are
+        opened here. A picture whose date was rewritten elsewhere is known once it was read (`_same_picture_moved`).
         """
         c = self.lib.conn()
         imported = set()  # the import knows these are new: it looked
@@ -691,7 +695,7 @@ class ScanJob:
             imported = {r[0] for r in c.execute("SELECT path FROM to_sort")}
         if all(item[0] in imported or item[0] in known for item in todo):
             return todo
-        gone = [p for p in known if p not in seen]
+        gone = self._gone([p for p in known if p not in seen])
         if not gone:
             return todo
         by_fp: dict[tuple, list[str]] = {}
@@ -702,50 +706,71 @@ class ScanJob:
                 by_fp.setdefault((r["size"], r["quick_hash"]), []).append(p)
             if r and r["content_key"]:  # same picture even if its date was rewritten elsewhere
                 by_ck.setdefault(r["content_key"], []).append(p)
-        if not by_fp and not by_ck:
+        self._same_picture = by_ck
+        if not by_fp:
             return todo
-        from .dupes import content_key
+        sizes = {size for size, _ in by_fp}
         remaining = []
         for item in todo:
             rel, abs_path, size, mtime = item
-            if rel in known or rel in imported:
-                remaining.append(item)
-                continue
-            cands = by_fp.get((size, quick_hash(abs_path, size)))
-            reread = False
-            if not cands and by_ck:
-                cands = by_ck.get(content_key(abs_path) or "")
-                reread = bool(cands)  # its metadata changed too, so read it again after moving the row
-            # a scan of a few folders hasn't seen the rest of the drive: a photo that is still where it was didn't move
-            # and one that was already followed to a new place (its fingerprint and its picture are both listed) is used once
-            while cands and (cands[0] not in known or os.path.exists(self.lib.abs_path(cands[0]))):
-                cands.pop(0)
-            if not cands:
-                remaining.append(item)
-                continue
-            old = cands.pop(0)
-            folder, filename = (rel.rsplit("/", 1) if "/" in rel else ("", rel))
-            from . import lineage
-
-            moved_id = c.execute("SELECT id FROM photos WHERE path=?", (old,)).fetchone()
-            if moved_id:  # moved or renamed outside the app: remember where it was
-                lineage.record(self.lib, moved_id[0], "moved (found by scan)", rel, commit=False)
-                ownfolders.moved_outside(self.lib, old, rel)
-            c.execute(
-                "UPDATE photos SET path=?, folder=?, filename=?, mtime=?, status=CASE WHEN status='missing'"
-                " THEN 'ok' ELSE status END WHERE path=?",
-                (rel, folder, filename, mtime, old),
-            )
-            c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (rel, old))
-            known[rel] = known.pop(old)
-            seen.add(rel)
-            self.moved += 1
-            if reread:
+            if size not in sizes or rel in known or rel in imported or not self.ctl.checkpoint() \
+                    or not self._moved_here(item, by_fp.get((size, quick_hash(abs_path, size))), known, seen):
                 remaining.append(item)
                 continue
             self.done += 1
-        c.commit()
         return remaining
+
+    def _gone(self, paths: list[str]) -> list[str]:
+        """Of these photos, the ones that aren't at their place on the drive any more. A scan of a few folders hasn't seen the rest
+        of the drive, so each folder is listed once: much quicker than asking for every file."""
+        there: dict[str, set[str]] = {}
+        out = []
+        for p in paths:
+            if self._cancel.is_set():
+                return []
+            folder, _, name = p.rpartition("/")
+            if folder not in there:
+                try:
+                    there[folder] = set(os.listdir(self.lib.abs_path(folder) if folder else self.lib.drive_root))
+                except OSError:
+                    there[folder] = set()
+            if name not in there[folder] and not os.path.exists(self.lib.abs_path(p)):  # (written another way it's still there)
+                out.append(p)
+        return out
+
+    def _same_picture_moved(self, item, info: dict, known: dict, seen: set) -> None:
+        """A new file with the very picture of a photo that is gone from its place: it was moved, and its date was rewritten."""
+        if self._same_picture and item[0] not in known and info.get("content_key") and item[0] not in self._just_imported():
+            self._moved_here(item, self._same_picture.get(info["content_key"]), known, seen)
+
+    def _moved_here(self, item, cands: list[str] | None, known: dict, seen: set) -> bool:
+        """This file is one of the photos that were at `cands`: its row follows it."""
+        # one that was already followed to a new place (its fingerprint and its picture are both listed) is used once
+        while cands and (cands[0] not in known or os.path.exists(self.lib.abs_path(cands[0]))):
+            cands.pop(0)
+        if not cands:
+            return False
+        rel, _, _, mtime = item
+        old = cands.pop(0)
+        folder, filename = (rel.rsplit("/", 1) if "/" in rel else ("", rel))
+        from . import lineage
+
+        c = self.lib.conn()
+        moved_id = c.execute("SELECT id FROM photos WHERE path=?", (old,)).fetchone()
+        if moved_id:  # moved or renamed outside the app: remember where it was
+            lineage.record(self.lib, moved_id[0], "moved (found by scan)", rel, commit=False)
+            ownfolders.moved_outside(self.lib, old, rel)
+        c.execute(
+            "UPDATE photos SET path=?, folder=?, filename=?, mtime=?, status=CASE WHEN status='missing'"
+            " THEN 'ok' ELSE status END WHERE path=?",
+            (rel, folder, filename, mtime, old),
+        )
+        c.execute("UPDATE stories SET target_key=? WHERE target='photo' AND target_key=?", (rel, old))
+        c.commit()  # between two files nothing holds up what the family saves
+        known[rel] = known.pop(old)
+        seen.add(rel)
+        self.moved += 1
+        return True
 
     def _save(self, rel: str, size: int, mtime: float, info: dict, existed: bool) -> int:
         c = self.lib.conn()

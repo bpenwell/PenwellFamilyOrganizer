@@ -7,10 +7,15 @@ from .test_ui_organize import page  # noqa: F401
 
 
 def watch_for_scan(page):
-    """Notes that the scan screen came up. On these few photos it can be gone again before a wait would see it."""
+    """Notes that the page that waits for a scan came up: it never may here. On these few photos it can be gone again at once."""
     page.evaluate("""() => new MutationObserver(() => {
       if ([...document.querySelectorAll('h1')].some((e) => e.textContent.startsWith('Looking through'))) window.sawScan = true;
     }).observe(document.body, { childList: true, subtree: true })""")
+
+
+def read_in_the_background(page):
+    page.wait_for_function("async () => { const s = await api('/api/scan'); return s.state === 'done' && !s.waiting && !stillArriving(); }")
+    assert not page.evaluate("window.sawScan") and page.locator(".fo-crumbs").count()
 
 
 def open_folders(page, path=""):
@@ -47,8 +52,26 @@ def test_a_folder_leaves_the_album_and_comes_back(page):  # noqa: F811
     r = page.evaluate("api('/api/folders?volume_id=' + encodeURIComponent(S.drive.volume_id) + '&path=Pictures')")
     assert next(f for f in r["folders"] if f["name"] == "Maine")["label"] == "private"
     watch_for_scan(page)
-    label(page, "Pictures/Maine", "Family")
-    page.wait_for_function("window.sawScan")
+    label(page, "Pictures/Maine", "Work")  # only a label: private stays private, and nothing is read
+    page.wait_for_selector(".fo-row[data-path='Pictures/Maine'] .fo-tag.out:has-text('Work · Private')")
+    assert page.evaluate("api('/api/folder-labels?path=Pictures').then((r) => r.folders.find((f) => f.name === 'Maine').label)") == "private"
+    label(page, "Pictures/Maine", "Add its photos")
+    page.wait_for_selector(".fo-row[data-path='Pictures/Maine'] .fo-tag:not(.out):has-text('Work')")
+    read_in_the_background(page)
+    page.wait_for_selector(".fo-row[data-path='Pictures/Maine'] .fo-n:has-text('photo')")
+    assert not page.errors
+
+
+def test_a_label_on_a_folder_that_was_not_added_yet_never_makes_anybody_wait(page):  # noqa: F811
+    page.evaluate("api('/api/folder-labels', { path: 'Pictures', hold_back: true })")
+    open_folders(page, "Pictures")
+    page.wait_for_selector(".fo-row[data-path='Pictures/Maine'] .fo-tag:has-text('Not added yet')")
+    watch_for_scan(page)
+    label(page, "Pictures/Maine", "Property")
+    page.wait_for_selector("#toast:has-text('Maine is labeled Property now')")
+    page.wait_for_selector(".fo-row[data-path='Pictures/Maine'] .fo-tag.other:has-text('Property')")
+    read_in_the_background(page)
+    page.wait_for_selector(".fo-row[data-path='Pictures/Maine'] .fo-n:has-text('photo')")
     assert not page.errors
 
 
@@ -71,7 +94,8 @@ def test_going_through_the_folders_one_at_a_time(page):  # noqa: F811
     page.wait_for_selector(f"text=1 added, 0 left out, {n - 1} private.")
     watch_for_scan(page)
     page.click("text=Add them to your library")
-    page.wait_for_function("window.sawScan")
+    page.wait_for_selector("#toast:has-text('being added in the background')")
+    read_in_the_background(page)
     assert not page.errors
 
 
