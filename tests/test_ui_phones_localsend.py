@@ -154,14 +154,14 @@ def test_the_next_batch_doesnt_wait_for_the_library(pair, tmp_path, monkeypatch)
         t.join(20)
         page.wait_for_selector(".ph-finale", timeout=5000)
         assert page.inner_text(".ph-done-title") == "3 photos saved to your drive"
-        assert "More to send? Pick them in LocalSend." in page.inner_text(".ph-next-line")
+        assert "Pick more in LocalSend on your phone to continue." in page.inner_text(".ph-next")
         assert "Adding them to your library" in page.inner_text(".ph-adding") and page.locator(".ph-see").is_disabled()
         assert rx.in_library == 0
         _shot(page, "pc-batch-1-saved")
         _, got = app.prepare(_photos(tmp_path, 4, 8300))
         assert app.upload(got, "id0")[0] == 200
         page.wait_for_selector(".ph-phone[data-phase=sending]", timeout=8000)
-        page.wait_for_selector(".ph-behind:has-text('Adding the earlier ones to your library')", timeout=8000)
+        assert "to your library" not in page.inner_text(".tool-body")  # it goes on without a word about it
         assert page.locator(".bar:visible").count() == 1 and not page.is_visible("#workbar.on")
         assert page.locator(".ph-finale").count() == 0
         _shot(page, "pc-batch-2-sending")
@@ -241,6 +241,12 @@ def _two_that_fail(monkeypatch, names):
     return names
 
 
+def _seen(page):  # noqa: F811
+    """What leaving by "See them" does: the page starts fresh, with the import still on."""
+    page.evaluate("document.querySelector('.ph-finale').phAway()")
+    page.wait_for_selector(".ph-finale", state="detached")
+
+
 def _five_of_eight(page, rx, tmp_path, monkeypatch):  # noqa: F811
     """One was on the drive before, five are saved and two don't copy."""
     app = App(rx)
@@ -248,8 +254,7 @@ def _five_of_eight(page, rx, tmp_path, monkeypatch):  # noqa: F811
     _, got = app.prepare(files[:1])
     assert app.upload(got, "id0")[0] == 200
     page.wait_for_selector(".ph-done-title:text('1 photo saved to your drive')", timeout=8000)
-    page.click(".ph-more")  # seen: from here on it's one that was here before
-    page.wait_for_selector(".ph-finale", state="detached")
+    _seen(page)  # from here on it's one that was here before
     bad = _two_that_fail(monkeypatch, {"IMG_8103.JPG", "IMG_8106.JPG"})
     _, got = app.prepare(files)
     for f in got["files"]:
@@ -263,7 +268,7 @@ def _five_of_eight(page, rx, tmp_path, monkeypatch):  # noqa: F811
 def _all_in(page):  # noqa: F811
     page.wait_for_selector(".ph-done-title:text('8 photos checked, 7 new ones saved to your drive')", timeout=8000)
     assert "didn't copy" not in page.inner_text(".ph-finale") and page.locator(".ph-errors, .ph-not-here, .partly").count() == 0
-    assert "More to send?" in page.inner_text(".ph-next-line")
+    assert "Waiting for more photos" in page.inner_text(".ph-next")
     assert not page.errors, page.errors
 
 
@@ -322,8 +327,7 @@ def test_a_group_that_stopped_and_was_sent_again_counts_once(pair, tmp_path):  #
     assert page.inner_text(".ph-saved") == "3 saved to your drive so far"
     assert [app.upload(got, f)[0] for f in got["files"]] == [200, 200]
     page.wait_for_selector(".ph-done-title:text('5 photos saved to your drive')", timeout=8000)
-    page.click(".ph-more")
-    page.wait_for_selector(".ph-finale", state="detached")
+    _seen(page)
     assert app.prepare(files) == (204, None)  # seen before, so now they are the ones that were here
     page.wait_for_selector(".ph-done-title:text('5 photos checked, all already on your drive')", timeout=8000)
     assert not page.errors, page.errors

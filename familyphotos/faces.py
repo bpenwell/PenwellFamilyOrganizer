@@ -45,7 +45,7 @@ import urllib.request
 from PIL import Image, ImageOps
 
 from . import diag, jobs, metadata, paths
-from .catalog import Library, now
+from .catalog import Library, add_column, now
 
 try:  # optional: the app still runs without face support
     import numpy as np
@@ -179,19 +179,19 @@ def ensure_schema(c) -> None:
     c.executescript(SCHEMA)
     cols = {r[1] for r in c.execute("PRAGMA table_info(faces)")}
     if "unknown" not in cols:  # "Don't know them" pile (v2.3)
-        c.execute("ALTER TABLE faces ADD COLUMN unknown INTEGER NOT NULL DEFAULT 0")
+        add_column(c, "faces", "unknown INTEGER NOT NULL DEFAULT 0")
     if "background" not in cols:
-        c.execute("ALTER TABLE faces ADD COLUMN background INTEGER NOT NULL DEFAULT 0")
+        add_column(c, "faces", "background INTEGER NOT NULL DEFAULT 0")
     if "familiar" not in cols:
-        c.execute("ALTER TABLE faces ADD COLUMN familiar INTEGER NOT NULL DEFAULT 0")
+        add_column(c, "faces", "familiar INTEGER NOT NULL DEFAULT 0")
     if "clear" not in cols:
-        c.execute("ALTER TABLE faces ADD COLUMN clear REAL")
+        add_column(c, "faces", "clear REAL")
     if "turns" not in cols:
-        c.execute("ALTER TABLE faces ADD COLUMN turns INTEGER NOT NULL DEFAULT 0")
+        add_column(c, "faces", "turns INTEGER NOT NULL DEFAULT 0")
     if "by_hand" not in cols:
-        c.execute("ALTER TABLE faces ADD COLUMN by_hand INTEGER NOT NULL DEFAULT 0")
+        add_column(c, "faces", "by_hand INTEGER NOT NULL DEFAULT 0")
     if "turned" not in {r[1] for r in c.execute("PRAGMA table_info(face_scans)")}:
-        c.execute("ALTER TABLE face_scans ADD COLUMN turned INTEGER NOT NULL DEFAULT 0")
+        add_column(c, "face_scans", "turned INTEGER NOT NULL DEFAULT 0")
     c.commit()
 
 

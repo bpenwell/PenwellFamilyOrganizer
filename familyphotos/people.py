@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 
 from . import circles
-from .catalog import Library, now
+from .catalog import Library, add_column, now
 
 DETAIL_FIELDS = ("relation", "known_from", "location", "work_school", "description")
 # a link reads "<a> is <b>'s <kind>"; symmetric kinds don't care about the order
@@ -44,7 +44,7 @@ def ensure_schema(c) -> None:
     changed = False
     for col in DETAIL_FIELDS:
         if col not in cols:
-            c.execute(f"ALTER TABLE people ADD COLUMN {col} TEXT")
+            add_column(c, "people", f"{col} TEXT")
             changed = True
     c.execute("CREATE TABLE IF NOT EXISTS person_links (a TEXT NOT NULL, b TEXT NOT NULL, kind TEXT NOT NULL,"
               " note TEXT, PRIMARY KEY (a, b, kind))")

@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from familyphotos import immich, importclock, phones
+from familyphotos import immich, importclock, jobs, phones
 
 from .sample_drive import _img
 from .test_app import env  # noqa: F401
@@ -413,12 +413,12 @@ def test_an_import_that_starts_while_the_last_one_closes_gets_its_address_back(w
     assert p.sign_in()[0] == 201 and p.im.port == home
     keeps = http.client.HTTPConnection(rx.ip, home, timeout=5)  # the app keeps its connection for the next question
     assert p.ask("GET", "/api/users/me", conn=keeps)[0] == 200
+    jobs.forget("phone_wifi")  # a new import ends the last one at once, and on a busy machine it had let go of the port before the new one asked (#361)
     new = phones.WifiReceiver(lib, "From phones", port=0).start()  # the last one still has the port
     try:
         new.use_immich()
         meanwhile = new.immich.port
-        # (seen once on Windows, #361: say whether the first one had let go of the port by itself)
-        assert meanwhile != home, (rx.on, rx.stopped_reason, rx.immich.closed.is_set(), rx.immich.home, rx.immich.port, rx.immich.ports(), new.immich.ports())
+        assert meanwhile != home and rx.on
         rx.stop("finished")
         _until(lambda: new.immich.port == home)
         with pytest.raises((OSError, http.client.HTTPException)):  # not answered by the one that is over
@@ -462,6 +462,21 @@ def test_a_phone_that_knows_an_old_address_has_to_sign_in_again(phone):
     assert phone.im.status()["phones"][0]["state"] == "moved"
     assert phone.ask("GET", "/api/users/me")[0] == 200  # it found the new one
     assert phone.im.status()["phones"][0]["state"] == "here"
+
+
+def test_a_phone_is_called_sending_from_its_first_photo_to_its_last(phone, tmp_path, monkeypatch):
+    """The line on the import page said "Here now" between two photos and "Sending photos" during one."""
+    monkeypatch.setattr(immich.Immich, "QUIET", 3)
+    monkeypatch.setattr(immich.Immich, "_moving", lambda self, device: False)  # never seen in the middle of one
+    state = lambda: phone.im.status()["phones"][0]["state"]  # noqa: E731
+    assert phone.ask("GET", "/api/users/me")[0] == 200 and state() == "here"
+    for f in _photos(tmp_path, 3):
+        assert phone.send(f)[0] == 201 and state() == "sending"
+    monkeypatch.setattr(type(phone.im.rx), "PHONE_STALE", 0.5)
+    _until(lambda: state() == "paused")  # as the page above it says
+    _until(lambda: state() == "here")
+    phone.im.links.phones[phone.im.seen.logins.all()[0]["id"]]["at"] -= immich.Immich.HERE
+    assert state() == "quiet"
 
 
 def test_one_bad_look_does_not_end_the_import(wifi, monkeypatch):  # noqa: F811

@@ -98,13 +98,13 @@ function phBar(pct, still) {
     'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct == null ? null : Math.round(pct) }, h('i', { style: { width: `${(pct || 0).toFixed(1)}%` } }));
 }
 // how far the app is with photos that were saved: reading them into the library, then sorting them (phones.Settling)
-function phSettling(s, what = 'them') {
+function phSettling(s) {
   const known = s && s.step && s.total, sorting = !!s && s.step === 'sorting';
   return { pct: known ? Math.min(100, (s.done / s.total) * 100) : null,
-    line: `${sorting ? 'Sorting' : 'Adding'} ${what} ${sorting ? 'into your folders' : 'to your library'}${known ? `: ${Math.min(s.done, s.total).toLocaleString()} of ${s.total.toLocaleString()}` : '…'}` };
+    line: `${sorting ? 'Sorting' : 'Adding'} them ${sorting ? 'into your folders' : 'to your library'}${known ? `: ${Math.min(s.done, s.total).toLocaleString()} of ${s.total.toLocaleString()}` : '…'}` };
 }
-// the same for what goes on behind the finish screen or the next batch of a phone
-const phBehind = (w, what) => phSettling(w.scanning ? w.settling : null, what);
+// the same for what goes on behind the finish screen of a phone
+const phBehind = (w) => phSettling(w.scanning ? w.settling : null);
 // What an import did, in one line: how many were looked at, then how many of them were new. `there` were on the drive
 // before and `failed` didn't copy; neither is part of `saved`. `going`: it isn't over, so the numbers still grow.
 function phTally(saved, there, failed = 0, { going = false, docs = 0 } = {}) {
@@ -623,7 +623,7 @@ function phFinale(host, box, r) {
   }
   el.phAway = r.away;
   el.querySelectorAll('.ph-see').forEach((b) => { b.disabled = !!r.adding; });
-  phTimes(el.querySelector('.ph-times'), r.w && r.added ? r.w.timing : null);
+  phTimes(el.querySelector('.ph-times'), r.w && r.added ? r.w.timing : null, r.app, (r.batches || []).length);
   const behind = el.querySelector('.ph-adding');
   behind.hidden = !r.adding;
   if (r.adding && r.w) { const go = phBehind(r.w); phUpdate(behind, h('p', { class: 'ph-behind-line' }, go.line), phBar(go.pct)); }
@@ -636,17 +636,36 @@ function phFinale(host, box, r) {
   }
 }
 
-// How long the last batch took (importclock.py): one bar, as long as the time it took, in up to three pieces
+// How long the last batch took (importclock.py), what took most of it, and what makes the next one faster
+const PH_FASTER = {
+  phone: (app) => [app ? `keep ${app} open and the phone's screen on` : 'keep the phone\'s screen on', app === 'Immich'
+    ? 'Phones slow down an app that isn\'t on the screen. Photos kept in iCloud take longest: the phone downloads each one before it sends it.' : 'Phones slow down an app that isn\'t on the screen.'],
+  wifi: () => ['keep the phone close to your Wi-Fi router', 'If your router has a 5 GHz network, use that one. A cable from this computer to the router helps too.'],
+  drive: () => ['plug the drive straight into the computer', 'A USB 3 port, often blue inside, is faster than an older one or a hub. USB sticks are slower than other drives.'],
+};
 const phTook = (s) => s < 60 ? `${s} s` : s < 300 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
-function phTimes(el, t) {
-  const sig = JSON.stringify(t || null);
+function phTimes(el, t, app, batches) {
+  const sig = JSON.stringify([t || null, app, batches]);
   if (el.phSig === sig) return;
   el.phSig = sig;
   el.hidden = !t;
   if (!t) return;
-  put(el, h('b', {}, `Took ${phTook(t.secs)}`),
+  const most = t.parts.find((p) => p.secs > t.secs / 2);  // (else no single thing was slow)
+  const faster = most ? PH_FASTER[most.who](app) : null;
+  put(el, h('b', {}, `${app === 'LocalSend' && batches > 1 ? 'The last batch took' : 'Took'} ${phTook(t.secs)}${most ? `, mostly ${most.label[0].toLowerCase()}${most.label.slice(1)}` : ''}`),
     h('div', { class: 'ph-times-bar', 'aria-hidden': 'true' }, t.parts.map((p) => h('i', { 'data-who': p.who, style: { flexGrow: p.secs } }))),
-    h('div', { class: 'ph-times-key small' }, t.parts.map((p) => h('span', { 'data-who': p.who }, h('i', { 'aria-hidden': 'true' }), `${p.label} `, h('span', { class: 'muted' }, phTook(p.secs))))));
+    h('ul', { class: 'ph-times-key small' }, t.parts.map((p) => h('li', { 'data-who': p.who }, h('i', { 'aria-hidden': 'true' }), h('span', {}, p.label), h('span', { class: 'muted' }, phTook(p.secs))))),
+    faster ? h('p', { class: 'ph-times-tip' }, `For a faster import, ${faster[0]}.`, infoTip(faster[1], 'Why does this help?')) : null);
+}
+
+// The import is still on after a batch: it waits for the phone, and nothing has to be pressed here for more to come in.
+// (Immich never says how many are coming, so nobody knows whether that was all.)
+function phWaitsOn(r) {
+  const im = r.app === 'Immich';
+  return h('div', { class: 'ph-next' }, r.why ? h('b', {}, r.why.title)
+    : h('div', { class: 'ph-next-head' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), h('b', {}, r.cut ? 'Waiting for the rest of your photos' : 'Waiting for more photos')),
+    h('p', {}, r.why ? [r.why.text, infoTip(r.why.tip, 'How can you tell?')]
+      : im ? [`${PH_GO_ON}.`, phStuck()] : ['Pick more in LocalSend on your phone to continue.', infoTip('LocalSend takes up to 999 at a time. Photos you sent before are skipped.')]));
 }
 
 function phDone(r, box) {
@@ -662,28 +681,26 @@ function phDone(r, box) {
   const pics = r.added && ((r.paths || []).length || (r.pics || []).length);
   const el = h('div', { class: 'ph-done ph-finale' + (ok ? '' : ' partly') },
     pics ? h('div', { class: 'ph-fan', 'aria-hidden': 'true' }) : null,
-    h('div', { class: 'ph-check', 'aria-hidden': 'true' }, ok ? icon('check') : '!'),
+    // (a tick says that it's over: it isn't while more can come in)
+    h('div', { class: 'ph-check' + (ok && r.finish ? ' ph-waits' : ''), 'aria-hidden': 'true' }, !ok ? '!' : r.finish ? icon('phone') : icon('check')),
     h('h2', { class: 'ph-done-title', tabindex: '-1' }, title),
     line ? h('p', { class: 'muted ph-done-line' }, line) : null,
     r.removed ? h('p', { class: 'ph-left-out' }, phLeftOut(r.removed, r.card ? r.from || 'the card' : 'your phone')) : null,
     !ok && (r.failed || r.unsent) ? h('p', { class: 'ph-not-here' }, h('b', {}, r.card ? 'Press Import more to try them again.'
       : `Don't delete ${r.failed && !r.unsent ? r.failed === 1 ? 'that one' : `those ${r.failed.toLocaleString()}` : 'the rest'} from your phone. Send ${r.failed === 1 && !r.unsent ? 'it' : 'them'} again.`)) : null,
-    // what a phone may still have: Immich never says how many are coming
-    r.why && r.open ? h('div', { class: 'ph-next' }, h('b', {}, r.why.title), h('p', {}, r.why.text, infoTip(r.why.tip, 'How can you tell?'))) : null,
+    r.open && (r.app || r.why) ? phWaitsOn(r) : null,
     h('div', { class: 'ph-adding', hidden: true }, r.w ? null : [h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), 'Getting them ready to look at…']),
     r.added ? h('div', { class: 'ph-finale-row' },
       h('button', { class: 'primary big ph-see', onclick: () => { el.phAway(); phSee(r.query); } }, 'See them')) : null,
     r.docs ? h('div', { class: 'ph-finale-row' }, h('button', { class: 'big ph-see ph-see-docs' + (r.added ? '' : ' primary'), onclick: () => { el.phAway(); openDocumentsFor('', null, r.docsFolder); } }, 'See the documents')) : null,
     r.added ? h('div', { class: 'ph-years', hidden: true }) : null,
     h('div', { class: 'ph-times', hidden: true }),
-    r.open && r.app && !r.why ? h('p', { class: 'ph-next-line' }, r.app === 'Immich' ? [r.cut ? PH_GO_ON : 'More to send? Open Immich on your phone.', phStuck()]
-      : ['More to send? Pick them in LocalSend.', infoTip('LocalSend takes up to 999 at a time. Photos you sent before are skipped.')]) : null,
     r.drive && typeof window.mergeOffer === 'function' ? window.mergeOffer(r.drive) : null,
     r.added && r.airdrop ? h('p', { class: 'small muted ph-air-left' }, 'The copies in this Mac\'s Downloads folder are still there.') : null,
     r.failed ? h('details', { class: 'ph-errors' }, h('summary', {}, told && r.missed === r.failed ? 'See what didn\'t copy' : `${plural(r.failed, 'file')} didn't copy`),
       r.errors.length ? h('ul', { class: 'small' }, r.errors.slice(0, 30).map((e) => h('li', {}, e.name ? h('b', {}, e.name, ': ') : null, e.error))) : null,
       r.error_id ? copyDetailsButton(r.error_id, 'Copy error details') : null) : null,
-    h('button', { class: 'link ph-more', onclick: async () => {
+    r.finish ? h('button', { class: 'link ph-finish-now', title: 'Turns the import off. What arrived stays in your library.', onclick: (e) => r.finish(e.currentTarget) }, 'Finish import') : h('button', { class: 'link ph-more', onclick: async () => {
       el.phAway();
       await phDraw(box);
       const head = box.querySelector('.ph-head h2');
@@ -793,15 +810,15 @@ const phSecs = (s) => s >= 3600 ? `${Math.floor(Math.round(s / 60) / 60)} h ${Ma
 const PH_BUSY = ['choosing', 'preparing', 'checking', 'held', 'sending'];
 const PH_STEP = { choosing: 1, picker_failed: 1, preparing: 1, checking: 2, held: 2, sending: 2, stopped: 2 };  // which of PH_FLOW each is on
 
-// under the bar: how far it is on the left, the library catching up on the right
-const phFacts = (left, behind) => h('div', { class: 'ph-facts small muted' }, h('span', { class: 'ph-numbers' }, left), behind ? h('span', { class: 'ph-behind' }, behind) : null);
+// under the bar: how far it is. (That the library is catching up behind it isn't said here: the family asked for that line to go)
+const phFacts = (said) => h('div', { class: 'ph-facts small muted' }, h('span', { class: 'ph-numbers' }, said));
 // what became of the photos that a title already counted
 const phOutcome = (r) => !r.already && !r.failed ? '' : [r.added ? `${r.added.toLocaleString()} new` : '',
   r.already ? `${r.already.toLocaleString()} already on your drive` : '', r.failed ? `${r.failed.toLocaleString()} didn't copy` : ''].filter(Boolean).join(' · ');
 // what one phone says it is doing (its page reports it every second or so while it works). A phone whose page may be
 // closed gets the code right on its card (qrSrc): the setup page is gone by then.
 // On another network that code is dead, and the banner above offers a new one.
-// `more`: what came in (`came`, when it's all from this phone) and what goes on in the background (`behind`)
+// `more.came`: what came in, when it's all from this phone
 const PH_GO_ON = 'Open Immich on your phone to continue';
 function phWifiPhone(p, w, qrSrc, more = {}) {
   const who = p.device || 'The phone';
@@ -841,14 +858,14 @@ function phWifiPhone(p, w, qrSrc, more = {}) {
       return card('ph-phone-big' + (still ? ' stale' : ''), h('div', { class: 'ph-line' }, why ? why.title : still ? PH_GO_ON : `${plural(n, 'photo')} from ${who} so far`), phBar(still ? 0 : null, still),
         why ? h('div', { class: 'ph-why' }, why.text, infoTip(why.tip, 'How can you tell?'), h('div', { class: 'small muted ph-numbers' }, `${plural(n, 'photo')} so far`))
           : still ? h('div', { class: 'small muted ph-numbers' }, `${plural(n, 'photo')} from ${who} so far`, phStuck())
-          : phFacts(more.came ? phOutcome(more.came) : '', more.behind));
+          : phFacts(more.came ? phOutcome(more.came) : ''));
     }
     const all = checking && p.batch_done + checking >= p.batch_total;
     const line = all ? `Everything arrived. Checking the last ${checking > 1 ? checking.toLocaleString() : 'one'} on your drive`
       : `Receiving ${Math.min(p.batch_total, p.batch_done + checking + 1).toLocaleString()} of ${p.batch_total.toLocaleString()} from ${who}`;
     const sub = [phNumbers(p.pct, p.batch_bytes_sent, p.batch_bytes, p.stale ? '' : fmtEta(p.secs_left)),
       checking > 1 && !all ? `checking ${checking.toLocaleString()} on your drive` : ''].filter(Boolean).join(' · ');
-    return card('ph-phone-big' + (p.stale ? ' stale' : ''), h('div', { class: 'ph-line' }, line), phBar(p.pct || (p.stale ? 0 : null), p.stale), phFacts(sub, more.behind), quiet);
+    return card('ph-phone-big' + (p.stale ? ' stale' : ''), h('div', { class: 'ph-line' }, line), phBar(p.pct || (p.stale ? 0 : null), p.stale), phFacts(sub), quiet);
   }
   const n = Math.max(0, p.total - p.have - p.skipped);
   const left = Math.max(0, n - p.sent);
@@ -878,8 +895,6 @@ const PH_ROOM = 'check that your phone has free space. Photos kept in iCloud are
 const phKeepOpen = (more) => infoTip(more ? `It shows how many are left. ${more}` : `Phones pause an app that isn't on the screen. Did it stop? Open Immich again. If that doesn't help, ${PH_ROOM}`, 'Why?');
 // nothing came for a while: often the phone is full (Immich fills it with originals from iCloud, and stops)
 const phStuck = () => infoTip(`Is Immich open already? Then ${PH_ROOM}`, 'Still stopped?');
-// what helps when an app hangs on either side (the family asked for this line)
-const phRestart = () => h('p', { class: 'small muted ph-restart', hidden: true }, 'No new photos coming in? Close Hand-Down Drive and Immich, then open both again.');
 function phWifiHelp(w, onCheck, onAddress) {
   const name = phNetName(w);
   const wired = w.network && w.network.wifi === false;
@@ -923,7 +938,7 @@ function phSetup() {
     phImmichBox(ui),
     h('div', { class: 'ph-do' },
       ui.how, ui.tight = h('p', { class: 'ph-tight' }, 'Live Photos arrive as still photos.'),
-      ui.careful = h('p', { class: 'ph-tight', hidden: true }, 'Don\'t use "Free Up Space" in Immich: it deletes photos from your phone.'), ui.restart = phRestart(), ui.status,
+      ui.careful = h('p', { class: 'ph-tight', hidden: true }, 'Don\'t use "Free Up Space" in Immich: it deletes photos from your phone.'), ui.status,
       ui.later = h('p', { class: 'ph-tight ph-later', hidden: true }, 'Next time, open this page and then Immich on your phone. It sends only the new photos. ',
         infoTip('While Immich is closed, an iPhone lets it send only now and then.', 'Does Immich have to be open?')), ui.help));
   phWhichApp(ui, {});
@@ -982,13 +997,13 @@ function phWhichApp(ui, w) {
   ui.card.querySelector('.ph-qr-box').hidden = im;
   ui.immich.hidden = !im;
   ui.tight.hidden = im;
-  ui.careful.hidden = ui.restart.hidden = ui.later.hidden = !im;
+  ui.careful.hidden = ui.later.hidden = !im;
   if (ui.air) ui.air.hidden = im;  // AirDrop is for a few photos too
   const x = w.immich || {};
   const some = !!(x.phones && x.phones.length);
   ui.signIn.el.hidden = some;
   ui.phones.hidden = !some;
-  if (some) phPhoneList(ui.phones, w, (now) => phWhichApp(ui, now)); else ui.signIn.draw(x);
+  if (some) phPhoneList(ui.phones, w, (now) => phWhichApp(ui, now), true); else ui.signIn.draw(x);
 }
 const phWaiting = (what = 'phone') => h('div', { class: 'ph-none' }, h('span', { class: 'ph-pulse', 'aria-hidden': 'true' }), h('span', {}, `Waiting for your ${what}…`));
 
@@ -1049,12 +1064,16 @@ async function phWifi(ui, body, box, info) {
   const flow = h('div', { class: 'ph-focus-view' });
   const prints = phPrints();
   const trouble = h('div', { class: 'ph-trouble', role: 'alert' });  // the photo drive can't take anything: shown whatever else is
-  const finish = h('button', { class: 'primary ph-finish', onclick: async (e) => {
-    const r = await busy(e.currentTarget, 'Finishing…', () => guard(() => api('/api/phones/wifi/stop', { finish: true })));
-    if (!r) return;
-    if (document.activeElement === document.body) finish.focus();  // working buttons lose the focus: hand it to the result
+  let finishing = false;  // (a look meanwhile would draw the screen that is about to go)
+  const finishNow = async (button) => {
+    finishing = true;
+    const r = await busy(button, 'Finishing…', () => guard(() => api('/api/phones/wifi/stop', { finish: true })));
+    finishing = false;
+    if (!r || seq !== PH.seq || !el.isConnected) return;
+    if (document.activeElement === document.body) button.focus();  // working buttons lose the focus: hand it to the result
     phWifiOver(body, box, r);
-  } }, 'Finish');
+  };
+  const finish = h('button', { class: 'primary ph-finish', onclick: (e) => finishNow(e.currentTarget) }, 'Finish');
   const finishRow = h('div', { class: 'row ph-finish-row', hidden: true }, finish);
   // under the workflow, outside the part that is redrawn at every look, so "Cancelling…" stays until it's done
   let cancelling = false;  // the looks meanwhile draw nothing: the old code would flash by
@@ -1073,9 +1092,8 @@ async function phWifi(ui, body, box, info) {
   const keepTip = h('span', {}, phMeanwhile());
   const keep = phStay(keepWords, keepTip);
   keep.hidden = true;
-  const restart = phRestart();
   const aloud = h('div', { class: 'ph-say', role: 'status' });  // the steps without a big title of their own, for screen readers
-  const foot = h('div', { class: 'ph-focus-foot', hidden: true }, keep, restart, cancel, aloud);
+  const foot = h('div', { class: 'ph-focus-foot', hidden: true }, keep, cancel, aloud);
   const askBox = h('div', { class: 'ph-ask-box', role: 'alert' });
   let letIn = 0;  // Let it in was just pressed: the photos start a moment later, and the code doesn't flash by meanwhile
   // a phone waits in LocalSend for a yes; redrawn only when the question changes
@@ -1155,7 +1173,7 @@ async function phWifi(ui, body, box, info) {
   };
 
   const draw = (w) => {
-    if (cancelling) return true;
+    if (cancelling || finishing) return true;
     if (!w.on) {
       if (phHasResult(w)) { phWifiOver(body, box, w); return false; }
       put(el, h('div', { class: 'ph-warn ph-off', role: 'alert' }, h('p', {}, w.stopped_reason === 'idle' ? 'The import turned itself off after 30 minutes without a phone. ' : 'The import is off.'),
@@ -1196,12 +1214,11 @@ async function phWifi(ui, body, box, info) {
     const apps = [...new Set(busyPhones.map(phApp).filter(Boolean))].sort();
     // (a phone that sends from its browser has no app to keep open)
     setText(keepWords, `Keep ${apps.length ? apps.join(' and ') : 'the page'} open on your phone.`);
-    restart.hidden = !apps.includes('Immich');
     const im = String(apps.includes('Immich'));
     if ((keepTip.dataset.immich || 'false') !== im) { keepTip.dataset.immich = im; put(keepTip, im === 'true' ? phKeepOpen(PH_MEANWHILE) : phMeanwhile()); }  // left alone otherwise: an open info bubble stays open
     const tell = going.map((p) => { const who = p.device || 'The phone'; return (p.stale || p.cut) && p.open ? (phWhy(p.device, w) || { title: PH_GO_ON }).title : p.stale ? `${who} went quiet` : { sending: `Receiving photos from ${who}`, held: `${who} is waiting for an answer`, stopped: `${who} stopped`, picker_failed: `${who} couldn't hand over the photos` }[p.phase]; }).filter(Boolean).join('. ');
     if (aloud.textContent !== tell) aloud.textContent = tell;
-    if (over) { phFinale(flow, box, phWifiResult(w)); return true; }
+    if (over) { const r = phWifiResult(w); phFinale(flow, box, r.open && r.app ? { ...r, finish: finishNow } : r); return true; }
     if (!focus) {
       put(flow);
       const met = drawSetup(w);
@@ -1213,10 +1230,9 @@ async function phWifi(ui, body, box, info) {
     const alone = sending.length === 1 && going.length === 1;
     // what came in before this batch isn't in its own count
     const before = !alone || (w.phones || []).length > 1 || sending[0].sent > sending[0].batch_done || came.already || came.failed;
-    phUpdate(flow, going.map((p) => phWifiPhone(p, w, qrSrc, { came: alone ? came : null, behind: behind && p === sending[0] ? phBehind(w, 'the earlier ones').line : '' })),
+    phUpdate(flow, going.map((p) => phWifiPhone(p, w, qrSrc, { came: alone ? came : null })),
       !(alone && sending[0].open) && before && (came.added || came.already || came.failed) ? h('p', { class: 'ph-saved' }, came.failed ? phTally(came.added, came.already, came.failed, { going: true }) : withIcon('check', phTally(came.added, came.already, 0, { going: true }))) : null,
       sending.some((p) => !p.stale && !p.cut) && came.already && !came.added ? h('p', { class: 'ph-none-new muted' }, 'No new photos yet. New ones show up here as they come in.') : null,
-      behind && !sending.length ? h('p', { class: 'ph-behind small muted' }, phBehind(w, 'the earlier ones').line) : null,
       going.length && !going.some((p) => PH_BUSY.includes(p.phase)) ? errorList(w) : null);
     return true;
   };

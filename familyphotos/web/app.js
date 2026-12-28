@@ -1430,13 +1430,35 @@ function runSearch(text) {
   renderView();
   if (fromHero && top && S.q) { top.focus(); top.setSelectionRange(top.value.length, top.value.length); }
 }
-// which drive is open, beside the library's name: only the letter where there is one ("G:"), else its short name
+// Which drive is open, under the library's name: "Seagate (H:)", or "Drive H:" for a drive without a name of its own
+// or with the library's. Pressed, it says what that drive is, how much room is left and how to open another one.
+const isLetter = (d) => /^[A-Z]:$/i.test(d.letter || '');
+function driveName(d) {
+  const label = (d.label || '').trim();
+  if (!isLetter(d)) return [label || d.letter, ''];
+  return label && label.toLowerCase() !== ((S.lib && S.lib.name) || '').trim().toLowerCase() ? [label, `(${d.letter})`] : ['Drive', d.letter];
+}
 function driveChip() {
   const d = S.drive;
   if (!d || !(d.letter || d.label)) return null;
-  const letter = /^[A-Z]:$/i.test(d.letter || '');
-  return h('span', { class: 'drive-chip', title: `You're on ${letter && d.label ? `${d.label} (${d.letter})` : d.label || d.letter}` }, letter ? d.letter : d.label);
+  const [name, letter] = driveName(d);
+  const b = h('button', { class: 'drive-chip', title: `Your photos are on ${name} ${letter}`.trim(), 'aria-haspopup': 'menu', 'aria-expanded': 'false', onclick: () => driveMenu(b) },
+    icon('drive'), h('span', { class: 'drive-label' }, name), letter ? h('span', { class: 'drive-letter' }, `\u00a0${letter}`) : null, h('span', { class: 'drive-more', 'aria-hidden': 'true' }, icon('down')));
+  return b;
 }
+function driveMenu(btn) {
+  const d = S.drive;
+  const room = h('div', { class: 'drive-room' });
+  const show = ({ total, free }) => put(room, total ? [h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round((total - free) / total * 100)}%` } })),
+    h('div', { class: 'small muted' }, `${fmtBytes(free)} free of ${fmtBytes(total)}`)] : null);
+  show(d);
+  api('/api/drive-room').then(show).catch(() => {});  // an import may have filled it since it was opened
+  popMenu(btn, [
+    h('div', { class: 'drive-card' }, h('div', { class: 'drive-card-name' }, icon('drive'), h('b', {}, driveName(d).join(' ').trim())),
+      h('div', { class: 'small' }, d.label === 'Home folder' ? 'Your photos are in this folder on your computer.' : 'Your photos are on this drive. Keep it plugged in while you use the app.'), room),
+    ['Switch drive', switchDrive]]);
+}
+async function switchDrive() { await api('/api/close', {}); showPicker(); }
 function showLibrary() {
   const search = h('input', { type: 'search', placeholder: SEARCH_HINT, value: S.q, 'aria-label': 'Search photos' });
   search.addEventListener('input', debounce(() => runSearch(search.value), 350));
@@ -1446,8 +1468,9 @@ function showLibrary() {
     h('header', { class: 'top' },
       h('button', { class: 'logo-btn', title: 'Search home', 'aria-label': 'Search home', onclick: goHome },
         h('img', { class: 'logo', src: '/favicon.svg', alt: '', width: 24, height: 24 })),
-      h('button', { class: 'title', title: 'Search home', onclick: goHome }, S.lib.name || 'Family Photos'),
-      driveChip(),
+      h('div', { class: 'lib-id' },
+        h('button', { class: 'title', title: 'Search home', onclick: goHome }, S.lib.name || 'Family Photos'),
+        driveChip()),
       h('div', { class: 'search' }, search, searchTip()),
       h('nav', { class: 'tabs', id: 'tabs' }, shownTabs().map(([k, label]) =>
         h('button', { class: (tabOf(S.view) === k ? 'on' : '') + (k === 'manage' && updateReady() ? ' shine' : ''), 'data-tab': k, onclick: () => openTab(k) },

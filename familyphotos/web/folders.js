@@ -27,7 +27,7 @@ async function foldersIn(path, fresh) {
 }
 const forgetFolders = () => FOLD.kids.clear();
 
-// A small menu under a button: [label, what it does, { on, danger, note }], or a string for a heading
+// A small menu under a button: [label, what it does, { on, danger, note }], a string for a heading, or something ready-made
 function popMenu(btn, items) {
   document.querySelectorAll('.pop-menu').forEach((m) => m.remove());
   btn.setAttribute('aria-expanded', 'true');
@@ -40,7 +40,7 @@ function popMenu(btn, items) {
     if (e.key === 'Escape') { e.stopPropagation(); shut(); btn.focus(); }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); all[(at + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus(); }
   };
-  const menu = h('div', { class: 'pop-menu', role: 'menu' }, items.filter(Boolean).map((x) => (typeof x === 'string' ? h('div', { class: 'pop-head small muted' }, x)
+  const menu = h('div', { class: 'pop-menu', role: 'menu' }, items.filter(Boolean).map((x) => (typeof x === 'string' ? h('div', { class: 'pop-head small muted' }, x) : x instanceof Node ? x
     : h('button', { type: 'button', role: 'menuitem', class: (x[2] && x[2].on ? 'on' : ''), onclick: () => { shut(); btn.focus(); x[1](); } }, x[0], x[2] && x[2].note ? h('span', { class: 'small muted' }, x[2].note) : null))));
   document.body.append(menu);
   const b = btn.getBoundingClientRect(), m = menu.getBoundingClientRect();

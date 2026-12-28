@@ -19,7 +19,7 @@ import shutil
 from datetime import datetime
 
 from . import diag, paths, safety, platforms
-from .catalog import Library, now
+from .catalog import Library, add_column, now
 
 EXIF_TYPES = {".jpg", ".jpeg", ".jpe", ".webp"}
 
@@ -35,10 +35,10 @@ def ensure_schema(c) -> None:
               " prev_taken_at TEXT, prev_source TEXT, prev_more TEXT)")
     cols = {r[1] for r in c.execute("PRAGMA table_info(date_fixes)")}
     if "prev_source" not in cols:  # before 2.3 the date a fix replaced wasn't kept
-        c.execute("ALTER TABLE date_fixes ADD COLUMN prev_taken_at TEXT")
-        c.execute("ALTER TABLE date_fixes ADD COLUMN prev_source TEXT")
+        add_column(c, "date_fixes", "prev_taken_at TEXT")
+        add_column(c, "date_fixes", "prev_source TEXT")
     if "prev_more" not in cols:
-        c.execute("ALTER TABLE date_fixes ADD COLUMN prev_more TEXT")
+        add_column(c, "date_fixes", "prev_more TEXT")
     # the other days of a photo with more than one (an album page, a sheet of stills, a tape). Its main date is photos.taken_at
     c.execute("CREATE TABLE IF NOT EXISTS photo_dates (photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,"
               " day TEXT NOT NULL, PRIMARY KEY (photo_id, day)) WITHOUT ROWID")  # YYYY, YYYY-MM or YYYY-MM-DD
