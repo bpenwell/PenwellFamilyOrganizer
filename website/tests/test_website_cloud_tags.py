@@ -3,16 +3,19 @@ nothing about the family is logged, and nothing is sent without the project that
 import base64
 import io
 import json
+import sys
 import threading
-
+from pathlib import Path
 
 import pytest
 
-from kinshelf_web import ai_prompt, cloud_tags, licence
-from kinshelf_web.app import App, Request
-from kinshelf_web.bedrock import WORST, Bedrock, cost
-from kinshelf_web.config import Settings
-from kinshelf_web.store import DynamoStore, FileStore
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+
+from kinshelf_web import ai_prompt, cloud_tags, licence  # noqa: E402
+from kinshelf_web.app import App, Request  # noqa: E402
+from kinshelf_web.bedrock import WORST, Bedrock, cost  # noqa: E402
+from kinshelf_web.config import Settings  # noqa: E402
+from kinshelf_web.store import DynamoStore, FileStore  # noqa: E402
 
 SIGNING = "44" * 32
 ANN, KID = "ann@example.com", "kid@example.com"
@@ -208,6 +211,22 @@ def test_what_goes_to_bedrock():
     assert body["output_config"]["effort"] == "low" and body["max_tokens"] == 6000 and body["system"] == ai_prompt.SYSTEM
     assert spent == 660 + 1375   # about a fifth of a cent
     assert cost({"input_tokens": 200_000}) == 110_000
+
+
+def test_when_bedrock_says_no():
+    class No(Exception):
+        def __init__(self, code):
+            self.response = {"Error": {"Code": code}}
+
+    class Client:
+        def invoke_model(self, **kw):
+            raise self.no
+    c = Client()
+    for no, retry, spent in ((No("AccessDeniedException"), False, 0), (No("ThrottlingException"), True, 0), (TimeoutError(), True, WORST)):
+        c.no = no
+        with pytest.raises(ai_prompt.AIError) as e:
+            Bedrock("m", "proj_1", client=c).ask(cloud_tags.CHECK, [])
+        assert (e.value.retry, e.value.cost) == (retry, spent)
 
 
 def test_the_project_goes_along_for_real(monkeypatch):

@@ -49,7 +49,6 @@ class Bedrock:
 
     def ask(self, ctx, images):
         """(the Messages API answer, what it cost). Raises AIError; its `cost` is what the failed try may have cost."""
-        from botocore.exceptions import BotoCoreError, ClientError
         body = ai_prompt.build_request(ctx, images, model="claude-haiku-5-5", effort=self.effort, max_tokens=MAX_TOKENS)
         body.pop("model")
         body["anthropic_version"] = VERSION
@@ -57,11 +56,12 @@ class Bedrock:
             r = self.client.invoke_model(modelId=self.model, contentType="application/json", accept="application/json",
                                          body=json.dumps(body).encode())
             answer = json.loads(r["body"].read())
-        except ClientError as e:
-            code = e.response.get("Error", {}).get("Code") or "ClientError"
-            raise _error(code, code in BUSY, 0) from e
-        except (BotoCoreError, OSError, ValueError) as e:   # cut off: it may have answered, and then it is on the bill
-            raise _error(type(e).__name__, True, WORST) from e
+        except Exception as e:   # no botocore import, so this runs without it too (tests, dev_server.py)
+            said = getattr(e, "response", None)
+            if said:             # a ClientError: Bedrock said no, and that costs nothing
+                code = said.get("Error", {}).get("Code") or "ClientError"
+                raise _error(code, code in BUSY, 0) from e
+            raise _error(type(e).__name__, True, WORST) from e   # cut off: it may have answered, and then it is on the bill
         return answer, cost(answer.get("usage"))
 
 
