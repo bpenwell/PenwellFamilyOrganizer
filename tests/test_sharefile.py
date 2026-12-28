@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from familyphotos import faces, merge, sharefile
+from familyphotos import faces, merge, ownfolders, people, sharefile
 
 from .test_faces import BASE, face_ids
 from .test_merge_faces import path_of, state, tagged, two  # noqa: F401
@@ -57,7 +57,7 @@ def bring(dad, made, answers=None):
 def test_the_file_names_the_same_photos_as_the_drive_would_and_undo_takes_it_out(files):
     mia, dad = files
     before = state(dad)
-    everyone = [e["name"] for e in sharefile.choices(mia)]
+    everyone = [e["name"] for e in sharefile.choices(mia)["people"]]
     assert sorted(everyone) == ["Alex", "Sam"]
     made = sharefile.make(mia, everyone, True, "Mia")
     assert made["people"] == 2 and made["pictures"] == 2
@@ -260,3 +260,82 @@ def test_the_website_only_hears_that_something_was_shared(monkeypatch):
     assert sharefile.waiting(post) == []
     answers["/api/shares"] = ValueError(licensing._NO_SITE)
     assert "only your email" in sharefile.tell("dad@example.com", 3, "Mia", post)["why"]
+
+
+def test_photos_with_another_label_stay_out(files):
+    mia, _ = files
+    names = lambda: [e["name"] for e in sharefile.choices(mia)["people"]]  # noqa: E731
+    sam = path_of(mia, "IMG_20090704_153012.jpg").rpartition("/")[0]
+    both = {e["name"]: e["photos"] for e in sharefile.choices(mia)["people"]}
+    ownfolders.set_label(mia, sam, "Property")
+    r = sharefile.choices(mia)
+    assert "Sam" not in names() and (r["kept_back"], r["kept_labels"]) == (1, ["Property"])
+    with pytest.raises(sharefile.CantShare):
+        sharefile.collect(mia, ["Sam"], True, "Mia")
+    alex = path_of(mia, "DSC0002.jpg").rpartition("/")[0]
+    ownfolders.set_label(mia, alex, "Work")
+    left = {e["name"]: e["photos"] for e in sharefile.choices(mia)["people"]}
+    assert left.get("Alex", 0) < both["Alex"]
+    ownfolders.set_label(mia, sam, ["Family", "Property"])  # it's a family folder too
+    assert "Sam" in names()
+
+
+def test_a_document_and_a_photos_comment_stay_out(files, monkeypatch):
+    mia, _ = files
+    out = io.BytesIO()
+    Image.new("RGB", (160, 160), (200, 0, 0)).save(out, "JPEG", comment=b"our secret")
+    monkeypatch.setattr(faces, "read_crop", lambda lib, fid: out.getvalue())
+    pics = sharefile.collect(mia, ["Alex"], True, "Mia")["people"][0]["pictures"]
+    assert pics and all(b"our secret" not in base64.b64decode(p) for p in pics)
+    assert b"our secret" not in sharefile._picture(base64.b64encode(out.getvalue()).decode())  # nor from an older app's file
+    n = len(sharefile.collect(mia, ["Alex"], True, "Mia")["photos"])
+    mia.conn().execute("UPDATE photos SET kind='document' WHERE id=(SELECT photo_id FROM faces WHERE person='Alex' AND person_source='user' LIMIT 1)")
+    mia.conn().commit()
+    left = [e for e in sharefile.choices(mia)["people"] if e["name"] == "Alex"]
+    assert not left or len(sharefile.collect(mia, ["Alex"], True, "Mia")["photos"]) < n
+
+
+def test_names_a_relative_sent_say_so(files):
+    mia, dad = files
+    faces.name_faces(dad, [face_ids(dad, path_of(dad, "IMG_20090704_153012.jpg"), 0)], "Sam")  # Dad knows Sam himself
+    bring(dad, sharefile.make(mia, ["Alex", "Sam"], True, "Mia"), {"Sam": {"as": "same"}})
+    assert {e["name"]: e["from"] for e in sharefile.choices(dad)["people"]} == {"Alex": "Mia", "Sam": ""}
+    assert all(not e["from"] for e in sharefile.choices(mia)["people"])
+    # one he names himself makes it his to share
+    c = dad.conn()
+    mine = c.execute("SELECT f.id FROM faces f JOIN photos p ON p.id=f.photo_id WHERE f.status='ok' AND f.person IS NULL AND p.kind='photo' LIMIT 1").fetchone()
+    faces.name_faces(dad, [mine[0]], "Alex")
+    assert {e["name"]: e["from"] for e in sharefile.choices(dad)["people"]}["Alex"] == ""
+
+
+def test_birthdays_and_family_links_go_only_when_ticked(files):
+    mia, dad = files
+    c = mia.conn()
+    people.ensure_schema(c)
+    c.execute("INSERT OR IGNORE INTO people(name) VALUES ('Alex')")
+    c.execute("INSERT OR IGNORE INTO people(name) VALUES ('Sam')")
+    c.execute("UPDATE people SET birth_date='2001-02-03', aliases='Lex', notes='secret note', location='12 Elm Street', relation='my boss' WHERE name='Alex'")
+    c.executemany("INSERT INTO person_links(a, b, kind, note) VALUES (?,?,?,'secret note')", [("Alex", "Sam", "parent"), ("Alex", "Zoe", "partner")])
+    c.commit()
+    assert sharefile.choices(mia)["details"]
+    without = json.dumps(sharefile.collect(mia, ["Alex", "Sam"], False, "Mia"))
+    assert "2001" not in without and "Lex" not in without and "parent" not in without
+    inside = json.dumps(sharefile.collect(mia, ["Alex", "Sam"], False, "Mia", True))
+    assert "secret note" not in inside and "Elm" not in inside and "boss" not in inside and "Zoe" not in inside and "partner" not in inside
+    assert not sharefile.collect(mia, ["Alex"], False, "Mia", True)["links"]  # Sam isn't in it
+    before = state(dad)
+    look, job = bring(dad, sharefile.make(mia, ["Alex", "Sam"], False, "Mia", True))
+    d = dad.conn()
+    assert tuple(d.execute("SELECT birth_date, aliases, notes, location FROM people WHERE name='Alex'").fetchone()) == ("2001-02-03", "Lex", None, None)
+    assert [tuple(r) for r in d.execute("SELECT a, b, kind, note FROM person_links")] == [("Alex", "Sam", "parent", None)]
+    merge.undo(dad, job.run)
+    assert state(dad) == before
+
+
+def test_birthdays_and_links_in_a_file_are_checked():
+    d = {"people": [{"name": "Alex", "born": "2001-02-30", "aka": "x"}, {"name": "Sam", "born": "2001", "aka": ["S\n1", 5, "a,b"]}, {"name": "Theo", "born": "2001-02"}],
+         "photos": [], "links": [[0, 1, "parent"], [0, 0, "parent"], [0, 9, "parent"], [0, 1, "boss"], [0, 1, ["x"]], "x", [0, True, "parent"]]}
+    out = sharefile._checked(d)
+    assert [p["born"] for p in out["people"]] == ["", "2001", "2001-02"] and out["people"][1]["aka"] == ["S 1", "a b"]
+    assert out["links"] == [(0, 1, "parent")]
+    assert sharefile._checked({"people": [{"name": "Alex"}], "photos": []})["links"] == []  # an older app's file

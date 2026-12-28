@@ -16,13 +16,18 @@
     const close = modal('Share people', box, (x) => [h('button', { onclick: x }, 'Cancel'), go], 'sticky');
     const r = await guard(() => api('/api/share'));
     if (!r) return close();
+    // people who are only on photos in a folder labelled Work, Property ... aren't offered
+    const back = r.kept_back ? h('p', { class: 'small muted share-back' }, `${plural(r.kept_back, 'person isn\'t', 'people aren\'t')} listed, because they're only in photos labelled ${r.kept_labels.join(' or ')}. `,
+      infoTip('Only photos in Family folders count here. You can change what a folder is for in Your folders.')) : null;
     if (!r.people.length) {
       go.remove();
-      return put(box, h('p', {}, 'Nobody has a name you gave yet. Name a few faces first, then share them here.'));
+      return put(box, h('p', {}, 'Nobody has a name you gave yet. Name a few faces first, then share them here.'), back);
     }
-    const picked = new Set(r.people.map((p) => p.name));
+    const mine = r.people.filter((p) => !p.from);  // names a relative sent are theirs to share: not ticked by themselves
+    const picked = new Set(mine.map((p) => p.name));
     const agreed = h('input', { type: 'checkbox', class: 'share-agreed' });
     const pictures = h('input', { type: 'checkbox', class: 'share-pictures', checked: true });
+    const details = h('input', { type: 'checkbox', class: 'share-details' });
     const from = h('input', { type: 'text', class: 'share-from', value: r.from, maxlength: 80 });
     const all = h('button', { class: 'link small', onclick: () => {
       const on = picked.size < r.people.length;
@@ -40,17 +45,20 @@
       h('p', {}, 'Send the names you gave to someone in your family. They don\'t need your drive. ', infoTip('The app makes one locked file for you to email. In it are the names, small pictures of their faces, and which photos they are in. None of your photos go along, and nothing is sent to Hand-Down Drive.')),
       h('div', { class: 'row' }, h('b', {}, 'Who do you want to share?'), all),
       h('div', { class: 'share-who' }, r.people.map((p) => {
-        const b = h('input', { type: 'checkbox', value: p.name, checked: true, onchange: () => { if (b.checked) picked.add(p.name); else picked.delete(p.name); says(); } });
+        const b = h('input', { type: 'checkbox', value: p.name, checked: !p.from, onchange: () => { if (b.checked) picked.add(p.name); else picked.delete(p.name); says(); } });
         boxes.push(b);
         return h('label', {}, b, p.face_id ? h('img', { src: `/face/${p.face_id}`, alt: '', loading: 'lazy' }) : h('span', { class: 'noface', 'aria-hidden': 'true' }, p.name.slice(0, 1).toUpperCase()),
-          h('span', {}, p.name, ' ', h('span', { class: 'small muted' }, plural(p.photos, 'photo'))));
+          h('span', {}, p.name, ' ', h('span', { class: 'small muted' }, plural(p.photos, 'photo'), p.from ? h('span', { class: 'share-whose' }, ` · from ${p.from}`) : null)));
       })),
+      mine.length < r.people.length ? h('p', { class: 'small muted share-theirs' }, 'Names someone sent you aren\'t ticked. Ask them before you pass those on.') : null,
+      back,
       h('label', { class: 'share-line' }, pictures, h('span', {}, 'Include up to 8 small face pictures of each person ', infoTip('With them, their app can also look for these people in photos only they have.'))),
+      r.details ? h('label', { class: 'share-line' }, details, h('span', {}, 'Include birthdays, nicknames and how they\'re related ', infoTip('Only for the people you picked, and only what you entered in the app. Notes, addresses, work and school never go along.'))) : null,
       h('label', { class: 'share-line' }, 'Your name, so they know who it\'s from ', from),
       h('label', { class: 'share-line' }, agreed, h('span', {}, 'The people I picked are fine with this. For a child, a parent is.')));
     says();
     go.addEventListener('click', async () => {
-      const made = await busy(go, 'Making the file…', () => guard(() => api('/api/share/make', { people: [...picked], pictures: pictures.checked, from: from.value, agreed: true })));
+      const made = await busy(go, 'Making the file…', () => guard(() => api('/api/share/make', { people: [...picked], pictures: pictures.checked, details: details.checked, from: from.value, agreed: true })));
       if (!made) return;
       close();
       shareMade(made);

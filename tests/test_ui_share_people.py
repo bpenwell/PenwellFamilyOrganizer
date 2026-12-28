@@ -22,11 +22,21 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
     lib = Library(srv_mod.STATE.lib.drive_root, srv_mod.STATE.lib.lib_dir)
     run_faces(lib, FakeEngine())
     name(lib, "old print.png", 0, "Grandma Jo")
+    lib.conn().execute("UPDATE people SET birth_date='1941-05-06' WHERE name='Grandma Jo'")
+    lib.conn().commit()
+    real = sharefile.choices  # somebody a relative named, and somebody who is only in work photos
+    monkeypatch.setattr(sharefile, "choices", lambda lib: {**real(lib), "people": real(lib)["people"] + [{"name": "Theo", "photos": 3, "faces": 0, "face_id": None, "from": "Mia"}],
+                                                           "kept_back": 1, "kept_labels": ["Work"]})
 
     open_tool(page, "people")
     page.click(".share-people-btn")
     page.wait_for_selector(".share-who label")
     assert page.is_disabled(".share-make")  # not before they say the people are fine with it
+    assert not page.is_checked(".share-who input[value='Theo']") and "from Mia" in page.inner_text(".share-whose")
+    assert "only in photos labelled Work" in page.inner_text(".share-back") and not page.is_checked(".share-details")
+    page.check(".share-details")
+    page.screenshot(path=shots + "/s0-share.png")
+    page.click(".share-people .link:has-text('Pick everyone')")
     page.click(".share-people .link:has-text('Pick nobody')")
     page.check(".share-who input[value='Grandma Jo']")
     page.fill(".share-from", "Theo")
@@ -52,7 +62,7 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
     page.wait_for_function("true")
     made = sharefile.found()[0]["file"]
     data = sharefile.open_file(sharefile.read_file(made), code)
-    assert data["from"] == "Theo" and [p["name"] for p in data["people"]] == ["Grandma Jo"]
+    assert data["from"] == "Theo" and [(p["name"], p["born"]) for p in data["people"]] == [("Grandma Jo", "1941-05-06")]
     page.click(".modal button:has-text('Done')")
     assert shown == [made]
     os.unlink(tmp_path / "Downloads" / made)
