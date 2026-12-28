@@ -5,9 +5,8 @@
                                ├─ DynamoDB table (on-demand)                  orders, licence keys, family invites
                                ├─ DynamoDB table (on-demand)                  waitlists: launch, iPhone, Android       
                                ├─ SES                                         key and invite emails
-                               ├─ SSM Parameter Store (SecureString)          licence signing key, Stripe secrets,
-                               │                                              Anthropic API key (cloud tagging)
-                               └─ Anthropic Messages API                      POST /api/tag: AI tags for the app
+                               ├─ SSM Parameter Store (SecureString)          licence signing key, Stripe secrets
+                               └─ Amazon Bedrock (Claude Haiku)               POST /api/tag: AI tags for the app
 
 No API Gateway, NAT, load balancer, VPC or always-on server: every piece is pay-per-use, and most
 of it sits inside the AWS always-free allowances. See infra/README.md for the cost estimate.
@@ -54,7 +53,7 @@ ORIGIN_READ_TIMEOUT = 60
 API_TIMEOUT = 70
 # lines in the API's log that mean somebody has to look (app.handle turns every error into a 500 answer, so Lambda's own
 # "Errors" count stays at 0). The last two are Lambda's words for a function that ran out of time or memory.
-TROUBLE = ("wasn't sent", "NOBODY WAS TOLD", "CHECKOUT FAILED", "Traceback", "Task timed out", "Runtime.ExitError")
+TROUBLE = ("wasn't sent", "AI TAGS STOPPED", "NOBODY WAS TOLD", "CHECKOUT FAILED", "Traceback", "Task timed out", "Runtime.ExitError")
 # x-viewer-ip is always who really connected: whatever a visitor put in it, or first in X-Forwarded-For, is made up
 VIEWER_IP_JS = """function handler(event) {
   var request = event.request;
@@ -131,7 +130,7 @@ class HandDownDriveSiteStack(cdk.Stack):
             partition_key=ddb.Attribute(name="pk", type=ddb.AttributeType.STRING),
             sort_key=ddb.Attribute(name="sk", type=ddb.AttributeType.STRING),
             billing=ddb.Billing.on_demand(),
-            time_to_live_attribute="expires",   # only on SHARES items (store.py): nothing else has it
+            time_to_live_attribute="expires",   # only on SHARES and the by-the-minute AIUSE items (store.py): nothing else has it
             point_in_time_recovery_specification=ddb.PointInTimeRecoverySpecification(
                 point_in_time_recovery_enabled=True),
             deletion_protection=True,   # restoring one: website/PRODUCTION.md, When something breaks
@@ -166,6 +165,7 @@ class HandDownDriveSiteStack(cdk.Stack):
         origin_secret = cdk.Fn.select(2, cdk.Fn.split("/", self.stack_id))
 
         # ---- API ----
+        ai_model = ctx("aiModel", "us.anthropic.claude-haiku-5-5")
         log_group = logs.LogGroup(self, "ApiLogs", retention=logs.RetentionDays.ONE_MONTH,
                                   removal_policy=cdk.RemovalPolicy.DESTROY)
         fn = lambda_.Function(
@@ -175,7 +175,7 @@ class HandDownDriveSiteStack(cdk.Stack):
             handler="kinshelf_web.lambda_entry.handler",
             code=lambda_.Code.from_asset(str(WEBSITE / "backend"), exclude=["**/__pycache__", "*.pyc"]),
             memory_size=256,   # signing a licence key takes a few milliseconds of plain Python
-            # cloud tagging (POST /api/tag) waits on the Anthropic API for one event's previews; the rest is quick
+            # cloud tagging (POST /api/tag) waits for the AI to look at up to 12 previews; the rest is quick
             timeout=cdk.Duration.seconds(API_TIMEOUT),
             log_group=log_group,
             environment={
@@ -194,10 +194,11 @@ class HandDownDriveSiteStack(cdk.Stack):
                 "POSTHOG_KEY": ctx("posthogKey"),
                 "POSTHOG_HOST": ctx("posthogHost", "https://us.i.posthog.com"),
                 "KINSHELF_SSM_PREFIX": prefix,
-                # cloud tagging: which Claude model and effort (the Anthropic key is SSM <prefix>/anthropic-api-key)
-                "KINSHELF_AI_MODEL": ctx("aiModel", "claude-opus-5-5"),
+                # cloud tagging: the model, and the most all of it may cost in a day and in a month (_ai adds the project)
+                "KINSHELF_AI_MODEL": ai_model,
                 "KINSHELF_AI_EFFORT": ctx("aiEffort", "low"),
-                "KINSHELF_AI_MONTHLY_REQUESTS": str(ctx("aiMonthlyRequests", 3000)),
+                "KINSHELF_AI_DAILY_USD": str(ctx("aiDailyUsd", 5)),
+                "KINSHELF_AI_MONTHLY_USD": str(ctx("aiMonthlyUsd", 25)),
                 "KINSHELF_ORIGIN_SECRET": origin_secret,
                 **({"KINSHELF_SITE_URL": f"https://{domain}"} if domain and (cert_arn or zone) else {}),
             },
@@ -223,6 +224,7 @@ class HandDownDriveSiteStack(cdk.Stack):
             resources=[self.format_arn(service="ses", resource="identity", resource_name="*")]))
         fn.add_to_role_policy(iam.PolicyStatement(   # GET /api/ready: may SES email everyone yet
             actions=["ses:GetAccount"], resources=["*"]))
+        self._ai(fn, ai_model)
         fn_url = fn.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
 
         # ---- CDN ----
@@ -326,7 +328,7 @@ class HandDownDriveSiteStack(cdk.Stack):
 
         # ---- cost alarm (AWS Budgets: the first two budgets are free) ----
         if alert_email:
-            limit = float(ctx("monthlyBudgetUsd", 1))
+            limit = float(ctx("monthlyBudgetUsd", 10))
             budgets.CfnBudget(
                 self, "Budget",
                 budget=budgets.CfnBudget.BudgetDataProperty(
@@ -348,6 +350,35 @@ class HandDownDriveSiteStack(cdk.Stack):
         cdk.CfnOutput(self, "TableName", value=table.table_name)
         cdk.CfnOutput(self, "WaitlistTableName", value=waitlist_table.table_name)
 
+    def _ai(self, fn, model):
+        """The AI behind POST /api/tag: a Bedrock project that keeps nothing (ai_setup/setup.py makes it), and permission for the site to ask
+        this one model through it. No key. SETUP goes up to have a deploy try again when the first one couldn't finish."""
+        SETUP = "1"
+        us = model.startswith("us.")
+        bedrock = lambda kind, name, **kw: self.format_arn(service="bedrock", resource=kind, resource_name=name, **kw)  # noqa: E731
+        # the US profile sends a request to whichever of these three has room
+        may_ask = [bedrock("foundation-model", model.removeprefix("us."), region=r, account="")
+                   for r in (("us-east-1", "us-east-2", "us-west-2") if us else (self.region,))]
+        if us:
+            may_ask.append(bedrock("inference-profile", model))
+        setup = lambda_.Function(
+            self, "AiSetup", runtime=lambda_.Runtime.PYTHON_3_13, architecture=lambda_.Architecture.ARM_64, handler="setup.handler",
+            code=lambda_.Code.from_asset(str(Path(__file__).resolve().parent / "ai_setup"), exclude=["__pycache__", "*.pyc"]),
+            timeout=cdk.Duration.minutes(4), log_group=logs.LogGroup(
+                self, "AiSetupLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY))
+        setup.add_to_role_policy(iam.PolicyStatement(
+            actions=["bedrock:ListProjects", "bedrock:CreateProject", "bedrock:GetProject", "bedrock:UpdateProject"], resources=["*"]))
+        setup.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[*may_ask, bedrock("project", "*")]))
+        # the first call to a model signs the account up for it. Only this function may, and nobody outside can reach it
+        setup.add_to_role_policy(iam.PolicyStatement(
+            actions=["aws-marketplace:Subscribe", "aws-marketplace:ViewSubscriptions"], resources=["*"]))
+        project = cdk.CustomResource(
+            self, "AiProject", resource_type="Custom::AiProject", properties={"Model": model, "Setup": SETUP},
+            service_token=cr.Provider(self, "AiSetupProvider", on_event_handler=setup).service_token)
+        project.node.add_dependency(setup.role)
+        fn.add_environment("KINSHELF_AI_PROJECT", project.get_att_string("ProjectId"))
+        fn.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[*may_ask, bedrock("project", "*")]))
+
     def _alerts(self, alert_email, fn, log_group):
         """The topic that emails the owner, and two alarms on it. All inside the always-free allowances: 10 alarms,
         10 custom metrics, 1,000 SNS emails a month."""
@@ -365,7 +396,7 @@ class HandDownDriveSiteStack(cdk.Stack):
         for cid, metric, threshold, text in (
             ("TroubleAlarm", cw.Metric(namespace="HandDownDrive", metric_name="Trouble", statistic="Sum",
                                        period=cdk.Duration.minutes(5)), 1,
-             "The site hit an error, or an email to a buyer or to who ships drives didn't go out."),
+             "The site hit an error, an email to a buyer or to who ships drives didn't go out, or AI tags reached a spending limit."),
             # a few at once: cloud tagging answers one 503 by itself whenever the AI service is busy
             ("ServerErrorAlarm", cw.Metric(namespace="AWS/Lambda", metric_name="Url5xxCount", statistic="Sum",
                                            dimensions_map={"FunctionName": fn.function_name},

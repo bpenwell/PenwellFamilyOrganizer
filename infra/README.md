@@ -31,8 +31,7 @@ side, roles from [`github-deploy-access.yaml`](github-deploy-access.yaml), `cdk 
 is in **[DEPLOY-SETUP.md](DEPLOY-SETUP.md)**.
 
 Secrets live in SSM Parameter Store (SecureString, free) under `/handdowndrive/`: `licence-signing-key`,
-`session-key`, `stripe-secret-key`, `stripe-webhook-secret`, and (optional, for Hand-Down Drive cloud tagging)
-`anthropic-api-key` (`python3 infra/deploy.py ai`). The stack writes `/handdowndrive/site-url`. Cloud tagging
+`session-key`, `stripe-secret-key` and `stripe-webhook-secret`. The stack writes `/handdowndrive/site-url`. Cloud tagging
 (`POST /api/tag`, docs/ai-tags.md) is why the function may run 70 s and CloudFront waits 60 s for it; its model,
 effort and monthly requests per key come from the cdk.json context `aiModel`, `aiEffort`, `aiMonthlyRequests`.
 

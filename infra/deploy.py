@@ -7,7 +7,9 @@
     python3 infra/deploy.py stripe    after the first deploy: Stripe products + webhook, saves its signing secret,
                                       restarts the API. Run it again to switch Stripe from test mode to live.
     python3 infra/deploy.py check     what's still left before taking real orders; changes nothing
-    python3 infra/deploy.py ai        saves the Anthropic API key for Hand-Down Drive cloud tagging (optional)
+    python3 infra/deploy.py ai        Hand-Down Drive cloud (AI tags): does it answer, and what did it cost
+    python3 infra/deploy.py ai off    stops it for everyone at once; `ai on` starts it again
+    python3 infra/deploy.py ai add ann@example.com 5000     gives a buyer's plan 5,000 more photos
     python3 infra/deploy.py numbers   a private link to your numbers page: visits, sign-ups, orders, what's left
 
 Each step is safe to run again: it only does what isn't done yet (`stripe` asks before replacing anything).
@@ -335,22 +337,46 @@ def cmd_stripe(a):
           "test mode. The live site won't sell in test mode; run this again with live keys to open sales."))
 
 
-def save_ai_key(s, prefix, key):
-    """Cloud tagging's Anthropic API key, kept as SSM <prefix>/anthropic-api-key (docs/ai-tags.md)."""
-    key = "".join((key or "").split())
-    if not key.startswith("sk-ant-"):
-        die("That isn't an Anthropic API key (they start with sk-ant-).")
-    put_secret(s.client("ssm"), prefix, "anthropic-api-key", key)
+def ai_words(store, site_answer=None):
+    """Hand-Down Drive cloud in a few lines: on or off, whether the AI answers, and what it cost."""
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    lines = ["AI tags are " + ("OFF for everyone" if store.counters("AICLOUD", "SWITCH").get("off") else "on")]
+    if site_answer is not None:
+        lines.append("The AI answers" if site_answer.get("works") else f"The AI does not answer: {site_answer.get('why') or 'not tried yet'}")
+    for name, sk in (("Today", day), ("This month", day[:7])):
+        row = store.counters("AICLOUD", sk)
+        lines.append(f"{name}: {row.get('photos', 0):,} photos, ${row.get('micros', 0) / 1e6:.2f}")
+    return lines
+
+
+def ai_do(store, what, email="", photos=0):
+    """`on`, `off`, or `add`: more photos for the plan somebody bought."""
+    if what in ("on", "off"):
+        store.put_counters("AICLOUD", "SWITCH", {"off": what == "off"})
+    elif what == "add":
+        email = email.strip().lower()
+        if not photos or not store.get_user(email):
+            die("Say who bought the key and how many photos: python3 infra/deploy.py ai add ann@example.com 5000")
+        print(f"{email} has {store.count('AIUSE#' + email, 'TOTAL', extra=photos)['extra']:,} photos more than the plan comes with.")
 
 
 def cmd_ai(a):
+    from kinshelf_web.store import DynamoStore
     s = aws_session()
-    prefix = prefix_of(load_context())
-    print("Hand-Down Drive cloud tagging calls the Anthropic API with a key of yours (console.anthropic.com ›\n"
-          "API keys; set a monthly spend limit there). It is kept in SSM, never in the repo or the template.")
-    save_ai_key(s, prefix, getpass.getpass("  sk-ant-…: "))
-    print(f"  Saved {prefix}/anthropic-api-key.")
-    restart_api(s, stack_outputs(s).get("ApiFunctionName"))
+    out = stack_outputs(s)
+    if not out.get("TableName"):
+        die("The site isn't set up yet: run `python3 infra/deploy.py check` to see what's left.")
+    os.environ.setdefault("AWS_DEFAULT_REGION", s.region_name)
+    store = DynamoStore(out["TableName"])
+    if a.rest:
+        ai_do(store, a.rest[0], *(a.rest[1:2] or [""]), photos=int(a.rest[2]) if len(a.rest) > 2 else 0)
+    try:
+        req = urllib.request.Request(out["SiteUrlOut"] + "/api/tag/check", headers={"User-Agent": "HandDownDrive-check"})
+        with urllib.request.urlopen(req, timeout=70) as r:
+            answer = json.loads(r.read())
+    except (OSError, ValueError) as e:
+        answer = {"why": f"the site didn't say ({e})"}
+    print("\n".join(ai_words(store, answer)))
 
 
 def cmd_numbers(a):
@@ -382,8 +408,6 @@ def cmd_check(a):
                     todo.append(f"secret {prefix}/{n}: python3 infra/deploy.py secrets")
             if have.get("stripe-webhook-secret", PLACEHOLDER_WEBHOOK) == PLACEHOLDER_WEBHOOK:
                 todo.append("Stripe webhook: python3 infra/deploy.py stripe (after the first deploy)")
-            if "anthropic-api-key" not in parameters(s.client("ssm"), prefix, ["anthropic-api-key"]):
-                print(f"Note: cloud tagging is off until {prefix}/anthropic-api-key is set: python3 infra/deploy.py ai")
             if have.get("stripe-secret-key", "").startswith(("rk_test_", "sk_test_")):
                 todo.append("Stripe is in test mode: python3 infra/deploy.py stripe with live keys to take real money")
         except Exception as e:
@@ -412,6 +436,7 @@ def cmd_check(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("command", choices=["setup", "secrets", "stripe", "check", "ai", "numbers"])
+    ap.add_argument("rest", nargs="*", help="only for ai: on, off, or add <email> <photos>")
     a = ap.parse_args(argv)
     return {"setup": cmd_setup, "secrets": cmd_secrets, "stripe": cmd_stripe, "check": cmd_check,
             "ai": cmd_ai, "numbers": cmd_numbers}[a.command](a)

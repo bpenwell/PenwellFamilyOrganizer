@@ -189,13 +189,25 @@ def test_api_function_name_is_an_output():
     make().has_output("ApiFunctionName", {})
 
 
+def test_the_site_may_ask_one_model_and_nothing_else_of_bedrock():
+    policies = make().find_resources("AWS::IAM::Policy")
+    mine = {name: [st for st in p["Properties"]["PolicyDocument"]["Statement"] if "bedrock" in str(st) or "marketplace" in str(st)]
+            for name, p in policies.items()}
+    api = next(v for k, v in mine.items() if k.startswith("ApiServiceRole"))
+    assert [st["Action"] for st in api] == ["bedrock:InvokeModel"]   # it can't make projects, change retention or sign up for models
+    words = str(api[0]["Resource"])
+    assert words.count("foundation-model/anthropic.claude-haiku-5-5") == 3 and "inference-profile/us.anthropic.claude-haiku-5-5" in words
+    assert "foundation-model/*" not in words and all(r in words for r in ("us-east-1", "us-east-2", "us-west-2"))
+    setup = next(v for k, v in mine.items() if k.startswith("AiSetupServiceRole"))
+    assert any("aws-marketplace:Subscribe" in st["Action"] for st in setup)
+
+
 def test_cloud_tagging_settings_and_time():
-    t = make(aiModel="claude-sonnet-5-5")
+    t = make()
     t.has_resource_properties("AWS::Lambda::Function", {
         "Timeout": 70, "Environment": {"Variables": Match.object_like({
-            "KINSHELF_AI_MODEL": "claude-sonnet-5-5", "KINSHELF_AI_EFFORT": "low",
-            "KINSHELF_AI_MONTHLY_REQUESTS": "3000"})}})
-    assert "ANTHROPIC_API_KEY" not in str(t.to_json())   # the key stays in SSM (<prefix>/anthropic-api-key)
+            "KINSHELF_AI_MODEL": "us.anthropic.claude-haiku-5-5", "KINSHELF_AI_EFFORT": "low", "KINSHELF_AI_DAILY_USD": "5",
+            "KINSHELF_AI_MONTHLY_USD": "25", "KINSHELF_AI_PROJECT": {"Fn::GetAtt": ["AiProject", "ProjectId"]}})}})
     dist = list(t.find_resources("AWS::CloudFront::Distribution").values())[0]["Properties"]["DistributionConfig"]
     api = [o for o in dist["Origins"] if o.get("CustomOriginConfig") and o.get("OriginCustomHeaders")][0]
     assert api["CustomOriginConfig"]["OriginReadTimeout"] == 60
