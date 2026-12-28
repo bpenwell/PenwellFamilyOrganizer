@@ -168,3 +168,17 @@ jobs:
           done
           echo "$tag never came out, so nothing was added"
           exit 1
+
+  # Were there jobs that GitHub found no Mac for? Then mac-again.yml has those done again when this run has ended
+  mac_again:
+    needs: [mac_tests, mac_app]
+    # always(): GitHub counts a job it gave up as cancelled, and !cancelled() is false then
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.publish && (needs.mac_tests.result != 'success' || needs.mac_app.result != 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write   # starts that workflow
+    steps:
+      - run: gh workflow run mac-again.yml --repo "$GITHUB_REPOSITORY" --ref main -f "run=$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
