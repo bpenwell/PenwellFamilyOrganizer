@@ -19,7 +19,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
+from . import (__version__, agent_prompt, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
                metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress, ready
 from .catalog import Library, now
@@ -1754,7 +1754,7 @@ def share_post(path: str, body: dict) -> dict:
         if path == "/api/share/make":
             if body.get("agreed") is not True:
                 raise ApiError(400, "Tick the box first: the people in it should be fine with being shared.")
-            return sharefile.make(lib, body.get("people") if isinstance(body.get("people"), list) else [], body.get("pictures") is not False, str(body.get("from") or ""))
+            return sharefile.make(lib, body.get("people") if isinstance(body.get("people"), list) else [], body.get("pictures") is not False, str(body.get("from") or ""), body.get("details") is True)
         if path == "/api/share/show":
             sharefile.show(body.get("file"))
             return {"ok": True}
@@ -3438,6 +3438,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(ai_tags.settings_view())
         if path == "/api/ai/preview":
             return self._json(ai_tags.preview(STATE.require_lib()))
+        if path == "/api/ai/agent":  # their own agent: the prompt to copy, and how far it is
+            return self._json(agent_prompt.status(STATE.require_lib()))
         if path == "/api/diagnostics":
             lib = STATE.lib
             text = diag.report(lib, STATE.drive, (params.get("error") or [None])[0])
@@ -3601,7 +3603,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(reorganize_info())
         if path == "/api/share":
             lib = STATE.require_lib()
-            return self._json({"people": sharefile.choices(lib), "from": (lib.info or {}).get("name") or ""})
+            return self._json({**sharefile.choices(lib), "from": (lib.info or {}).get("name") or ""})
         if path == "/api/share/waiting":
             return self._json({"shares": sharefile.waiting()})
         if path == "/api/share/found":
@@ -4415,6 +4417,7 @@ class Handler(BaseHTTPRequestHandler):
             claude_tags.import_pending(lib)  # count anything already finished as done first
             path_written = claude_tags.write_work_list(lib, body.get("max_events"))
             data = paths.read_json(path_written, {}) or {}
+            agent_prompt.asked(lib, data.get("event_count", 0))
             return self._json({"written": path_written, "events": data.get("event_count", 0),
                                "photos": data.get("photo_count", 0)})
         raise ApiError(404, "Unknown API.")

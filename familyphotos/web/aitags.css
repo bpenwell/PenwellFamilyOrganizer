@@ -13,3 +13,13 @@
 .ait-job { margin: 10px 0; }
 .ait-privacy { margin-top: 12px; }
 .ait-consent ul { margin: 4px 0 10px 1.2em; padding: 0; }
+.ait-steps { list-style: none; counter-reset: ait; margin: 0; padding: 0; display: grid; gap: 10px; max-width: 720px; }
+.ait-steps > li { counter-increment: ait; position: relative; padding: 14px 16px 14px 56px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.ait-steps > li::before { content: counter(ait); position: absolute; left: 16px; top: 13px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; background: var(--line); color: var(--ink); }
+.ait-steps > li.now { border-color: var(--accent); }
+.ait-steps > li.now::before { background: var(--accent); color: var(--accent-ink, #fff); }
+.ait-steps p { margin: 4px 0 8px; }
+.ait-steps p:last-child { margin-bottom: 0; }
+.ait-steps .bar { margin: 8px 0 6px; }
+.ait-steps .ait-advanced { margin-top: 6px; }
+.ait-prompt { width: 100%; box-sizing: border-box; margin-top: 8px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.45; resize: vertical; }

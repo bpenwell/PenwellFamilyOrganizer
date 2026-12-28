@@ -5,7 +5,12 @@ Drive's website never gets it.
 * **What is in it** (`collect`): each person's name; up to PICTURES small face pictures of them, unless those are left out; and which
   photos they are in, as fingerprints with the place of the face. No photo, no file name, no date and no face code: whoever opens it
   has their own app measure the pictures, on their computer, and only when they said yes to looking for faces (`faces.agreed`).
+  Birthdays, nicknames and who is whose parent go in only when that is ticked (`_details`), a link only between two people who are both
+  in the file. Never notes, home, work or how somebody is related to the sender.
 * **Only what a person said** goes in: faces named by hand and names put on photos by hand, never a guess of the app.
+* **Only family photos** (`_by_hand`): nothing in a folder that has another label (Property, Work ...), like on a copy of the drive, and no
+  documents. Whoever is only in those isn't offered (`kept_back`).
+* **Names a relative sent** were given by that relative (`_from_others`): they are offered with who they came from, and not ticked.
 * **Locked** with a code the app makes (`new_code`), shown once and never saved: scrypt and AES-256-GCM, like hidden photos.
 * **The invitation** (`tell`, `waiting`, `answer`): when both are on one family plan, the website tells the other person's app that somebody shared
   people. It gets both emails (from the keys), the name typed, how many people and when; never the file, its code or who is in it.
@@ -27,12 +32,13 @@ import threading
 import time
 import uuid
 import zlib
+from datetime import date
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from PIL import Image
 
-from . import desktopicon, faces, licensing, lineage, merge, people, transcribe, vault
+from . import desktopicon, faces, labels, licensing, lineage, merge, ownfolders, people, transcribe, vault
 from .catalog import Library, now
 
 ENDING = ".hdpeople"
@@ -42,7 +48,8 @@ MAX_FILE = 60_000_000   # bytes, locked
 MAX_OPEN = 200_000_000  # and unpacked
 MAX_PICTURE = 60_000
 LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I to mix up
-LIVE = "p.status NOT IN ('missing','archived')"
+LIVE = "p.status NOT IN ('missing','archived') AND p.kind IN ('photo','video')"
+BORN = re.compile(r"\d{4}(-\d\d(-\d\d)?)?")
 
 
 class CantShare(Exception):
@@ -58,31 +65,94 @@ def _plain_code(code: str) -> bytes:
 
 
 # --------------------------------------------------------------------------- making one
-def _by_hand(lib: Library) -> dict[str, dict]:
-    """Everyone somebody named by hand: {lower name: {"name", "faces": rows, "photos": ids}}."""
+def _by_hand(lib: Library, back: dict[str, set[str]] | None = None) -> dict[str, dict]:
+    """Everyone somebody named by hand on a family photo: {lower name: {"name", "faces": rows, "photos": ids}}. `back` gets who is
+    on photos that stay out for the label of their folder: {lower name: labels}."""
     c = lib.conn()
     out: dict[str, dict] = {}
+    places, is_private = ownfolders.Places(lib), labels.private_check(lib)
 
-    def who(name: str) -> dict:
+    def who(r, name: str) -> dict | None:
+        if is_private(r["path"]):
+            return None
+        if not places.goes(r["photo_id"], r["folder"], None, {ownfolders.FAMILY}):
+            if back is not None:
+                back.setdefault(name.lower(), set()).update(x for f in (places.of_photo(r["photo_id"], r["folder"]), places.label(r["folder"]))
+                                                            for x in ownfolders.parts(f) if x != ownfolders.FAMILY)
+            return None
         return out.setdefault(name.lower(), {"name": name, "faces": [], "photos": set()})
 
-    for r in c.execute("SELECT f.id, f.photo_id, f.x, f.y, f.w, f.h, f.person, f.embedding FROM faces f JOIN photos p ON p.id=f.photo_id"
+    for r in c.execute("SELECT f.id, f.photo_id, f.x, f.y, f.w, f.h, f.person, f.embedding, p.path, p.folder FROM faces f JOIN photos p ON p.id=f.photo_id"
                        f" WHERE f.person_source='user' AND f.status='ok' AND {LIVE} ORDER BY p.taken_at, f.id"):
-        e = who(r["person"])
-        e["faces"].append(r)
-        e["photos"].add(r["photo_id"])
-    for r in c.execute("SELECT pt.photo_id, t.name FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
+        e = who(r, r["person"])
+        if e is not None:
+            e["faces"].append(r)
+            e["photos"].add(r["photo_id"])
+    for r in c.execute("SELECT pt.photo_id, t.name, p.path, p.folder FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
                        f" WHERE t.grp='People' AND pt.source='user' AND pt.status='ok' AND {LIVE}"):
-        who(r["name"])["photos"].add(r["photo_id"])
+        e = who(r, r["name"])
+        if e is not None:
+            e["photos"].add(r["photo_id"])
     return out
 
 
-def choices(lib: Library) -> list[dict]:
-    """Who can be shared, most photos first."""
+def _from_others(lib: Library, everyone: dict[str, dict]) -> dict[str, str]:
+    """Whose names these are, for the people nobody here named: {lower name: "Mia"}. `merge_undo` knows what came in from a relative's
+    file or drive."""
+    c = lib.conn()
+    merge.ensure_schema(c)
+    came: dict[int, tuple[str, str]] = {}               # face -> (name it came with, who sent it)
+    tags: dict[tuple[int, int], str] = {}               # (photo, tag) -> who sent it
+    for r in c.execute("SELECT u.photo_id, u.op, u.data, r.name FROM merge_undo u JOIN merge_runs r ON r.run=u.run WHERE u.op IN ('face','new_face','tag') ORDER BY u.id"):
+        x = json.loads(r["data"])
+        if r["op"] == "tag":
+            if x["after"][0] == "user":
+                tags[r["photo_id"], x["tag"]] = r["name"]
+        elif x["after"][1] == "user":
+            came[x["face"]] = (str(x["after"][0]).lower(), r["name"])
+    if not came and not tags:
+        return {}
+    ids = {r["name"].lower(): r["id"] for r in c.execute("SELECT id, name FROM tags WHERE grp='People'")}
+    out = {}
+    for k, e in everyone.items():
+        senders = [came[f["id"]][1] if came.get(f["id"], ("",))[0] == k else None for f in e["faces"]]
+        senders += [tags.get((pid, ids.get(k))) for pid in e["photos"] - {f["photo_id"] for f in e["faces"]}]
+        if senders and all(senders):
+            out[k] = max(set(senders), key=senders.count)
+    return out
+
+
+def _details(lib: Library, everyone: dict[str, dict]) -> tuple[dict[str, dict], list[tuple[str, str, str]]]:
+    """Birthdays and nicknames ({lower name: {"born", "aka"}}), and who is whose parent, partner ..., between these people."""
+    c = lib.conn()
+    people.ensure_schema(c)
+    about = {}
+    for r in c.execute("SELECT name, birth_date, aliases FROM people"):
+        aka = [x.strip() for x in (r["aliases"] or "").split(",") if x.strip()]
+        if r["name"].lower() in everyone and (r["birth_date"] or aka):
+            about[r["name"].lower()] = {"born": r["birth_date"] or "", "aka": aka}
+    links = [(r["a"].lower(), r["b"].lower(), r["kind"]) for r in c.execute("SELECT a, b, kind FROM person_links ORDER BY a, b, kind")
+             if r["a"].lower() in everyone and r["b"].lower() in everyone]
+    return about, links
+
+
+def choices(lib: Library) -> dict:
+    """Who can be shared, most photos first; how many are only on photos that stay out (`kept_back`) and those photos' labels; and whether
+    there are birthdays, nicknames or family links to offer (`details`)."""
     shown = faces.people_faces(lib)
-    out = [{"name": e["name"], "photos": len(e["photos"]), "faces": len(e["faces"]), "face_id": (shown.get(k) or {}).get("face_id")}
-           for k, e in _by_hand(lib).items()]
-    return sorted(out, key=lambda e: (-e["photos"], e["name"].lower()))
+    back: dict[str, set[str]] = {}
+    everyone = _by_hand(lib, back)
+    theirs = _from_others(lib, everyone)
+
+    def face(k: str, e: dict) -> int | None:
+        mine = {r["id"] for r in e["faces"]}
+        best = (shown.get(k) or {}).get("face_id")
+        return best if best in mine else next(iter(mine), None)
+    out = [{"name": e["name"], "photos": len(e["photos"]), "faces": len(e["faces"]), "face_id": face(k, e), "from": theirs.get(k) or ""}
+           for k, e in everyone.items()]
+    only = {k: v for k, v in back.items() if k not in everyone}
+    return {"people": sorted(out, key=lambda e: (-e["photos"], e["name"].lower())), "details": any(_details(lib, everyone)),
+            "kept_back": len(only), "kept_labels": sorted({x for v in only.values() for x in v}, key=str.lower)}
 
 
 def _best(rows: list) -> list:
@@ -104,14 +174,29 @@ def _best(rows: list) -> list:
     return [rows[i] for i in picked]
 
 
-def collect(lib: Library, names: list[str], pictures: bool, sender: str) -> dict:
+def _clean(jpeg: bytes) -> bytes | None:
+    """The same picture made again from its pixels alone. A comment somebody typed into the photo stays with a JPEG when it's cut and saved."""
+    try:
+        with Image.open(io.BytesIO(jpeg), formats=["JPEG"]) as im:
+            if max(im.size) > 400:
+                return None
+            im = im.convert("RGB")
+            bare, out = Image.new("RGB", im.size), io.BytesIO()
+            bare.paste(im)
+            bare.save(out, "JPEG", quality=90)
+            return out.getvalue()
+    except (ValueError, OSError, Image.DecompressionBombError):
+        return None
+
+
+def collect(lib: Library, names: list[str], pictures: bool, sender: str, details: bool = False) -> dict:
     everyone = _by_hand(lib)
     want = [everyone[k] for k in dict.fromkeys(str(n).lower() for n in names) if k in everyone]
     if not want:
         raise CantShare("Pick at least one person.")
     who, photos = [], {}
     for i, e in enumerate(want):
-        pics = [p for p in (faces.read_crop(lib, r["id"]) for r in _best(e["faces"])) if p] if pictures else []
+        pics = [p for p in (_clean(p) for p in (faces.read_crop(lib, r["id"]) for r in _best(e["faces"])) if p) if p] if pictures else []
         who.append({"name": e["name"], "pictures": [base64.b64encode(p).decode("ascii") for p in pics]})
         for r in e["faces"]:
             photos.setdefault(r["photo_id"], []).append([i, *(round(r[k], 5) for k in "xywh")])
@@ -123,7 +208,15 @@ def collect(lib: Library, names: list[str], pictures: bool, sender: str) -> dict
         m = marks.get(pid)
         if m is not None and (m["quick_hash"] or m["content_key"]):
             rows.append([m["quick_hash"], m["content_key"], inside])
-    return {"v": 1, "id": (lib.info or {}).get("id") or "", "from": sender, "people": who, "photos": rows}
+    rows.sort(key=lambda r: (r[0] or "", r[1] or ""))  # not in the order they were taken
+    out = {"v": 1, "id": (lib.info or {}).get("id") or "", "from": sender, "people": who, "photos": rows}
+    if details:  # an older app that opens the file passes over these
+        at = {e["name"].lower(): i for i, e in enumerate(want)}
+        about, links = _details(lib, at)
+        for k, i in at.items():
+            who[i].update(about.get(k) or {})
+        out["links"] = [[at[a], at[b], kind] for a, b, kind in links]
+    return out
 
 
 def seal(data: dict, code: str) -> bytes:
@@ -138,10 +231,10 @@ def downloads() -> str:
     return os.environ.get("FAMILYPHOTOS_DOWNLOADS") or desktopicon.known_folder(desktopicon.DOWNLOADS) or os.path.expanduser("~/Downloads")
 
 
-def make(lib: Library, names: list[str], pictures: bool, sender: str) -> dict:
+def make(lib: Library, names: list[str], pictures: bool, sender: str, details: bool = False) -> dict:
     """Write the file into Downloads, under a name nothing there has."""
     sender = _name(sender) or _name((lib.info or {}).get("name")) or "Your family"
-    data = collect(lib, names, pictures, sender)
+    data = collect(lib, names, pictures, sender, details)
     code = new_code()
     sealed = seal(data, code)
     if len(sealed) > MAX_FILE:
@@ -265,16 +358,19 @@ def _picture(x) -> bytes | None:
     """A small JPEG, made again from its pixels: nothing else that was in the file comes along."""
     try:
         raw = base64.b64decode(x, validate=True)
-        if not raw or len(raw) > MAX_PICTURE:
-            return None
-        with Image.open(io.BytesIO(raw), formats=["JPEG"]) as im:
-            if max(im.size) > 400:
-                return None
-            out = io.BytesIO()
-            im.convert("RGB").save(out, "JPEG", quality=90)
-            return out.getvalue()
-    except (ValueError, TypeError, OSError, binascii.Error, Image.DecompressionBombError):
+    except (ValueError, TypeError, binascii.Error):
         return None
+    return _clean(raw) if raw and len(raw) <= MAX_PICTURE else None
+
+
+def _born(x) -> str:
+    if not isinstance(x, str) or not BORN.fullmatch(x):
+        return ""
+    try:
+        date.fromisoformat(x + "-01-01"[len(x) - 4:])
+    except ValueError:
+        return ""
+    return x
 
 
 def _mark(x) -> str | None:
@@ -326,8 +422,12 @@ def _checked(d: dict) -> dict:
         k = people._key(name)
         if k not in seen:
             seen[k] = len(who)
-            who.append({"name": name, "pictures": []})
+            who.append({"name": name, "pictures": [], "born": "", "aka": []})
         at[i] = seen[k]
+        one = who[seen[k]]
+        one["born"] = one["born"] or _born(p.get("born"))
+        aka = p.get("aka")
+        one["aka"] += [x for x in (_name(x).replace(",", " ") for x in (aka if isinstance(aka, list) else [])[:20]) if x and x not in one["aka"]]
         mine = who[seen[k]]["pictures"]
         mine += [x for x in map(_picture, (p.get("pictures") or [])[:PICTURES]) if x][:PICTURES - len(mine)]
     photos = []
@@ -345,7 +445,12 @@ def _checked(d: dict) -> dict:
             photos.append((q, key, good))
     if not who:
         raise ValueError("nobody in it")
-    return {"id": _name(d.get("id")), "from": _name(d.get("from")) or "Your family", "people": who, "photos": photos}
+    links = []
+    for x in (d.get("links") if isinstance(d.get("links"), list) else [])[:20000]:
+        if isinstance(x, list) and len(x) == 3 and type(x[0]) is int and type(x[1]) is int and x[2] in list(people.LINK_KINDS) \
+                and x[0] in at and x[1] in at and at[x[0]] != at[x[1]]:
+            links.append((at[x[0]], at[x[1]], x[2]))
+    return {"id": _name(d.get("id")), "from": _name(d.get("from")) or "Your family", "people": who, "photos": photos, "links": links}
 
 
 class Shared(merge.Source):
@@ -370,8 +475,10 @@ class Shared(merge.Source):
             faces.ensure_schema(c)
             self.names = [p["name"] for p in data["people"]]
             tags = [lib.tag_id("People", n) for n in self.names]
-            for n in self.names:
-                c.execute("INSERT OR IGNORE INTO people(name) VALUES (?)", (n,))
+            people.ensure_schema(c)
+            for p in data["people"]:
+                c.execute("INSERT OR IGNORE INTO people(name, birth_date, aliases) VALUES (?,?,?)", (p["name"], p["born"] or None, ",".join(p["aka"]) or None))
+            c.executemany("INSERT OR IGNORE INTO person_links(a, b, kind) VALUES (?,?,?)", [(self.names[a], self.names[b], kind) for a, b, kind in data["links"]])
             self.face_of: dict[int, int] = {}
             for n, (q, key, inside) in enumerate(data["photos"]):
                 pid = c.execute("INSERT INTO photos(path, folder, filename, ext, kind, status, quick_hash, content_key) VALUES (?,'','','','photo','ok',?,?)",

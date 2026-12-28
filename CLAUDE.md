@@ -48,6 +48,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     an outside agent and the claude-tags exchange); the `AITagger` job (one event at a time, answer written to
     `claude-tags/ai-*.json` and imported with `claude_tags.import_batch`, resumable via `answered_event_ids`, live
     photos only), consent before the first run; `web/aitags.js` the panel
+  * `agent_prompt.py` the `files` way: one prompt to copy that says everything (the family asked for this), and how far the agent is (`status`, asked every 10 seconds by the page)
   * `ai_prompt.py` the AI tags prompt, structured-output schema, Messages API call (stdlib) and answer → tag file;
     an identical copy is `website/backend/kinshelf_web/ai_prompt.py` (a test keeps them the same)
   * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`);
@@ -113,6 +114,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     back whole and compares; `left` names what stays behind (unticked, closed and never-scanned folders); `finish_without` accepts files that can't be read;
     The copy goes to the top of the drive or into a folder there (`into`; `in_folder` in library.json): `drives.folder_libraries` lists such a folder like a drive of its own, and a scan of the drive around it leaves it out.
     The page never waits for the `Survey`: what it finds comes in when it's ready (the family asked for this)
+    A copy tells nothing about photos that aren't on it, deleted ones too (`_forget_gone`, `_forget_people`, `_tag_files`; `tests/test_clone_privacy.py` looks for leaks): a new table that
+    names a photo, person, pet or place belongs there
     `library.json` `name`/`note` greet whoever opens it (`homeNotes` in home.js); `web/clone.js`
   * `clone_update.py` the same page, for a copy made earlier: what's new since goes onto it (`whats_new`, `Updater`, a `clone.Cloner`), and what they did there
     stays (`carry` compares here, there and the day of the copy). Only adds files; folders private here or left out there stay out; a folder that joined here since
@@ -122,7 +125,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `people_plan` asks when a name may be someone else ("Dad"); every change is saved together with its undo row (`merge_undo`, goes with its photo), so it can be
     stopped, cut off and undone. Where both said something else by hand, this drive's stays and `merge_differs` keeps the other for "Compare them" (`differences`, `settle_difference`). Only photos `something_to_add` finds are gone through (keep it in step with what `_Writer.photo` brings). "How they're related" stays behind: that depends on whose drive it is. `web/merge.js`; an import from such a drive offers it (`mergeOffer`)
   * `sharefile.py` People › Share people and Open shared people (`web/sharepeople.js`): a locked file (code shown once) the family emails itself; never through the
-    website, which only passes on "Mia shared 12 people with you" inside a family plan (`tell`, `waiting`; `POST /api/shares`, never names, code or file). Names set by hand, up to 8 face pictures each and photo fingerprints, never face codes, file names or dates. Opening checks every value and makes a small library of it (`Shared`, a
+    website, which only passes on "Mia shared 12 people with you" inside a family plan (`tell`, `waiting`; `POST /api/shares`, never names, code or file). Names set by hand, up to 8 face pictures each and photo fingerprints, never face codes, file names or dates.
+    Only from photos in Family folders (`_by_hand`), no documents. Birthdays, nicknames and links only when ticked (`_details`). A name that came from a relative (`_from_others`) starts unticked. Opening checks every value and makes a small library of it (`Shared`, a
     `merge.Source`), so Names and tags brings it in with the same questions and undo. The receiver's app measures the pictures (`person_refs`), only after a yes to faces, and
     uses them only for people with fewer than `faces.OWN_ENOUGH` faces named there; where it knows somebody well, another name goes to "Compare them" (`careful`)
   * `ownfolders.py` Manage › Folders › Your folders (`web/folders.js`, the tool key is `labels`; it was Family folders): the drive's folders like in File Explorer, what each
