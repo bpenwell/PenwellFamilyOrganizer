@@ -637,7 +637,9 @@ def test_ui_three_ways_consent_and_a_run(lib, monkeypatch):
             errors = []
             pg.on("pageerror", lambda e: errors.append(str(e)))
             pg.goto(url + "#/manage")
-            open_tool(pg, "tagging")
+            pg.wait_for_selector("#tabs button[data-tab=manage]")
+            pg.evaluate("openTab('review')")  # no AI has looked yet: the page leads there instead of "All caught up"
+            pg.click("button:has-text('Get AI tags')")
             pg.wait_for_selector(".ait-others")
             assert pg.locator(".ait-way").count() == 3 and not pg.is_visible(".ait-way")  # the cloud first, the others folded away
             assert pg.is_checked(".ait-way[data-way=cloud] input")

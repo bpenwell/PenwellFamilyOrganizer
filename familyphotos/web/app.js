@@ -3505,6 +3505,10 @@ function reviewDone(r, showAll) {
     return add(box, h('h3', {}, withIcon('check', `${reviewFilter} is done`)),
       h('button', { class: 'primary', onclick: showAll }, `Check the other ${plural(r.total, 'tag')} ›`));
   }
+  if (S.lib.stats.events_untagged && stepIdle(stepOf('review'))) {  // no AI has looked at this library yet: nothing somebody finished
+    return add(box, h('h3', {}, 'No suggestions yet'), h('p', { class: 'muted' }, 'AI tags suggest places, events and things to search for.'),
+      h('button', { class: 'primary', onclick: () => { S.view = 'manage'; S.tool = 'tagging'; renderView(); } }, 'Get AI tags ›'));
+  }
   const next = h('span', {});
   add(box, h('h3', {}, withIcon('check', 'All caught up')),
     h('div', { class: 'rv-done-go' }, next,
