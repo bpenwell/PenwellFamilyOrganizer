@@ -13,6 +13,7 @@ of it sits inside the AWS always-free allowances. See infra/README.md for the co
 """
 import json
 import os
+import re
 from pathlib import Path
 
 import aws_cdk as cdk
@@ -227,6 +228,8 @@ class HandDownDriveSiteStack(cdk.Stack):
         fn.add_to_role_policy(iam.PolicyStatement(   # GET /api/ready: may SES email everyone yet
             actions=["ses:GetAccount"], resources=["*"]))
         self._ai(fn, ai_model)
+        if ctx("aiCompare", ""):
+            self._compare_ais(ctx("aiCompare").split())
         fn_url = fn.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
 
         # ---- CDN ----
@@ -392,6 +395,29 @@ class HandDownDriveSiteStack(cdk.Stack):
         cdk.CfnOutput(self, "AiOthers", value=project.get_att_string("Others"))
         cdk.CfnOutput(self, "AiSetupSays", value=project.get_att_string("Says"))   # why not, when the AI doesn't answer
         fn.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[*may_ask, bedrock("project", "*")]))
+
+    def _compare_ais(self, models):
+        """Other AIs on Bedrock that can look at photos, each asked once about the same public photos when a deploy first names it, or when RUN
+        goes up (website/backend/kinshelf_web/ai_compare.py). Their tags, time and cost are in the deploy's outputs."""
+        RUN = "1"
+        log = logs.LogGroup(self, "AiCompareLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY)
+        ask = lambda_.Function(
+            self, "AiCompare", runtime=lambda_.Runtime.PYTHON_3_13, architecture=lambda_.Architecture.ARM_64,
+            handler="kinshelf_web.ai_compare.handler", memory_size=512, timeout=cdk.Duration.minutes(6), log_group=log,
+            code=lambda_.Code.from_asset(str(WEBSITE / "backend"), exclude=["**/__pycache__", "*.pyc"]))
+        names = [m.removeprefix("us.") for m in models]
+        ask.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[
+            *(f"arn:{self.partition}:bedrock:*::foundation-model/{m}" for m in names),
+            *(f"arn:{self.partition}:bedrock:*:{self.account}:inference-profile/us.{m}" for m in names),
+            f"arn:{self.partition}:bedrock:*:{self.account}:project/default"]))
+        ask.add_to_role_policy(iam.PolicyStatement(
+            actions=["bedrock-mantle:CreateInference"], resources=[f"arn:{self.partition}:bedrock-mantle:{self.region}:{self.account}:project/*"]))
+        token = cr.Provider(self, "AiCompareProvider", on_event_handler=ask).service_token
+        for m in models:
+            name = "".join(w.capitalize() for w in re.split(r"\W+", m))
+            said = cdk.CustomResource(self, "Compare" + name, resource_type="Custom::AiCompare", service_token=token, properties={"Model": m, "Run": RUN})
+            said.node.add_dependency(ask.role)
+            cdk.CfnOutput(self, "Says" + name, value=said.get_att_string("Says"))
 
     def _alerts(self, alert_email, fn, log_group):
         """The topic that emails the owner, and two alarms on it. All inside the always-free allowances: 10 alarms,
