@@ -2,7 +2,6 @@
 and changing how folders look reaches every photo, not only new ones."""
 import json
 import os
-import time
 from datetime import datetime
 
 from familyphotos import filing, phones, reorganize
@@ -11,6 +10,7 @@ from familyphotos.catalog import Library
 from .sample_drive import _img
 from .test_app import call, env, scan  # noqa: F401  (fixture and helpers)
 from .test_phones import _files, _get, _req, base, setup  # noqa: F401  (fixtures and helpers)
+from .waiting import wait_for
 
 
 def _state():
@@ -19,13 +19,8 @@ def _state():
     return srv_mod.STATE
 
 
-def _until(check, secs=30):
-    end = time.time() + secs
-    while time.time() < end:
-        if check():
-            return
-        time.sleep(0.05)
-    raise AssertionError("it took too long")
+def _until(check):
+    wait_for(check, "what comes after an import")
 
 
 def _start(url):

@@ -2,7 +2,6 @@
 import json
 import os
 import threading
-import time
 
 import pytest
 
@@ -11,6 +10,7 @@ from familyphotos import server as srv_mod
 
 from .test_app import call as _call, env, lib, server  # noqa: F401
 from .test_ui import app_url, page, settle  # noqa: F401
+from .waiting import wait_for
 
 
 def call(url, path, body=None):
@@ -19,13 +19,8 @@ def call(url, path, body=None):
     return json.loads(text)
 
 
-def _until(ok, seconds=30):
-    end = time.time() + seconds
-    while time.time() < end:
-        if ok():
-            return
-        time.sleep(0.05)
-    raise AssertionError("it never happened")
+def _until(ok):
+    wait_for(ok, "going on")
 
 
 def _reopen(url):

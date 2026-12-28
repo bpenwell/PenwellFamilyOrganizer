@@ -12,6 +12,7 @@ from familyphotos import lineage, screenshots, search, tones, toolpics
 from familyphotos.metadata import HEIF_OK
 
 from .test_app import call, env, lib, scan, server  # noqa: F401
+from .waiting import wait_for
 
 
 def pic(root, rel, size=(300, 400), fmt=None, note=None, make=None, gps=False, xmp=None):
@@ -212,10 +213,7 @@ def test_the_page_search_and_put_back(server, env):  # noqa: F811
     def job(action):
         st, body, _ = call(server, "/api/delete", {"action": action, "confirm": True, "sets": [{"ids": ids, "keep_id": None}]})
         assert st == 200, body
-        for _ in range(200):
-            if get("/api/delete")["state"] not in ("working", "waiting", "starting"):
-                return
-            time.sleep(0.05)
+        wait_for(lambda: get("/api/delete")["state"] not in ("working", "waiting", "starting"), action)
     job("archive")
     assert get("/api/screenshots")["total"] == 0 and not os.path.exists(os.path.join(env, "A", "Screenshot_1.png"))
     job("restore")

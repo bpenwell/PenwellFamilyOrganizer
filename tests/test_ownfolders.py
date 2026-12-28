@@ -11,6 +11,7 @@ from familyphotos.catalog import Library
 from .test_app import call, env, scan  # noqa: F401
 from .test_manage import base  # noqa: F401
 from .test_reorganize import _files, _ids, _post, _preview, _wait
+from .waiting import wait_for
 
 
 def _get(base, path):  # noqa: F811
@@ -20,12 +21,10 @@ def _get(base, path):  # noqa: F811
 
 
 def _moved(base, r):  # noqa: F811
-    for _ in range(400):
+    def over():
         st = _get(base, "/api/folders/move?run=" + r["run"])
-        if st["state"] not in ("waiting", "moving"):
-            return st
-        time.sleep(0.03)
-    raise AssertionError(st)
+        return st if st["state"] not in ("waiting", "moving") else None
+    return wait_for(over, "the move")
 
 
 def _move(base, **body):  # noqa: F811
@@ -176,10 +175,7 @@ def test_a_move_that_was_cut_off_is_finished(base, env, lib):  # noqa: F811
     ownfolders.set_label(lib, "House", "Property")
     assert paths(lib, label="Property") == [LAKE]  # it counts at once, before the file has followed
     server._finish_moves(lib)
-    for _ in range(200):
-        if not ownfolders.Places(lib).going:
-            break
-        time.sleep(0.05)
+    wait_for(lambda: not ownfolders.Places(lib).going, "the move")
     assert "House/DSC0001.jpg" in _files(env)
 
 
@@ -236,10 +232,7 @@ def test_a_second_move_wins(base, env, lib):  # noqa: F811
     time.sleep(0.5)
     assert ownfolders.Places(lib).going == {i: "Trips"} and LAKE in _files(env)
     server._finish_moves(lib)
-    for _ in range(200):
-        if not ownfolders.Places(lib).going:
-            break
-        time.sleep(0.05)
+    wait_for(lambda: not ownfolders.Places(lib).going, "the move")
     assert "Trips/DSC0001.jpg" in _files(env)
 
 
@@ -319,10 +312,7 @@ def test_a_move_by_hand_cut_off_at_any_step_is_finished_with_all_that_belongs_to
     monkeypatch.setattr(reorganize, "_move", real)
     assert not lib.conn().in_transaction or lib.conn().rollback() is None
     server._finish_moves(lib)
-    for _ in range(200):
-        if not ownfolders.Places(lib).going:
-            break
-        time.sleep(0.05)
+    wait_for(lambda: not ownfolders.Places(lib).going, "the move")
     now = _files(env)
     assert {"House/DSC0001.jpg", "House/DSC0001.xmp"} <= set(now) and len(now) == len(before)
     assert _ids(base)["House/DSC0001.jpg"] == i

@@ -15,6 +15,7 @@ from .test_app import call, env, scan  # noqa: F401  (fixture and helpers)
 from .test_archive import _run
 from .test_manage import _start, _stop
 from .test_vault import PASS, _post, _wait
+from .waiting import wait_for
 
 imageio_ffmpeg = pytest.importorskip("imageio_ffmpeg")
 FF = imageio_ffmpeg.get_ffmpeg_exe()
@@ -341,8 +342,7 @@ def test_clip_cataloged_by_an_older_version_is_folded_into_its_photo(phone, monk
 
 
 def test_organize_folders_moves_the_clip_with_its_photo_and_leaves_real_videos(base, phone):
-    import time
-
+    
     from familyphotos import reorganize
 
     st, raw, _ = call(base, "/api/reorganize/preview", {"options": {"layout": "year_month", "dest": "Photos", "scope": "all"}})
@@ -350,11 +350,8 @@ def test_organize_folders_moves_the_clip_with_its_photo_and_leaves_real_videos(b
     p = json.loads(raw)
     assert p["sidecars"] == 3  # IMG_0001.MOV and .AAE, and IMG_0002.MOV (with one of its two copies)
     assert call(base, "/api/reorganize/apply", {"run": p["run"], "confirm": True})[0] == 200
-    for _ in range(200):
-        s = json.loads(call(base, "/api/reorganize/job")[1])
-        if s["state"] not in reorganize.ACTIVE:
-            break
-        time.sleep(0.05)
+    wait_for(lambda: json.loads(call(base, "/api/reorganize/job")[1])["state"] not in reorganize.ACTIVE, "the sort")
+    s = json.loads(call(base, "/api/reorganize/job")[1])
     assert s["state"] == "done" and not s["errors"], s
     new = os.path.join(phone, "Photos", "2022", "May")
     names = set(os.listdir(new))

@@ -145,7 +145,11 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt pytest pytest-xdist
       - run: python tools/get_face_models.py
+      # The made-up drives go to D:, where the code is too: C: of these computers can stand still for half a minute
       - run: python -m pytest -q -n auto --dist worksteal --shard ${{ matrix.part }} --durations 15 -o faulthandler_timeout=300
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
 
   # The exe. Built while the tests run: nothing is published before all of them pass
   windows:

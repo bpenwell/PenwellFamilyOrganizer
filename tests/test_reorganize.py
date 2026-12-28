@@ -2,7 +2,6 @@
 sidecars, archived photos left alone, new photos filed later, and Undo."""
 import json
 import os
-import time
 
 import pytest
 
@@ -12,6 +11,7 @@ from familyphotos.catalog import Library
 from .sample_drive import _img
 from .test_app import call, env, scan  # noqa: F401
 from .test_manage import base  # noqa: F401
+from .waiting import wait_for
 
 
 def _ids(base):  # noqa: F811
@@ -26,12 +26,10 @@ def _post(base, path, body, status=200):  # noqa: F811
 
 
 def _wait(base):  # noqa: F811
-    for _ in range(200):
+    def over():
         st = json.loads(call(base, "/api/reorganize/job")[1])
-        if st["state"] not in reorganize.ACTIVE:
-            return st
-        time.sleep(0.05)
-    raise AssertionError("reorganize did not finish")
+        return st if st["state"] not in reorganize.ACTIVE else None
+    return wait_for(over, "the sort")
 
 
 def _files(root):
