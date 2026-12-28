@@ -109,6 +109,12 @@ keeps nothing (`dataRetention` mode `none`), and says hello to the model. When t
 AI tags stay closed. `https://handdowndrive.com/api/tag/check` says whether the AI answers, and why not. To run the setup
 again, raise `SETUP` in `site_stack.py`.
 
+**When Bedrock says the model "is not available for this account"** (`AiSetupSays` in the deploy's outputs has its words), the site can ask
+Anthropic itself. Make a key in the [Claude Console](https://platform.claude.com/settings/keys) with a monthly spend limit, then in CloudShell
+`python3 infra/deploy.py ai key`, or by hand: Systems Manager › Parameter Store › Create, name `/handdowndrive/anthropic-api-key`, type SecureString.
+It is used within a minute, and Bedrock again once it's deleted. Anthropic may keep previews and answers for up to 30 days, Bedrock keeps nothing, so
+`website/site/privacy.html` has to say which one it is.
+
 What keeps the cost down, from the inside out:
 
 * each plan has a number of photos (`ai_photos` in `website/backend/tiers.json`: 20,000 Personal, 40,000 Family) and an amount of money behind it ($5 for 20,000);

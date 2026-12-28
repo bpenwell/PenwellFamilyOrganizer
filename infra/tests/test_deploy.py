@@ -157,3 +157,14 @@ def test_every_payment_page_is_opened_and_closed_unpaid(capsys):
     with pytest.raises(SystemExit):
         deploy.try_checkouts("rk_live_x", "https://k.example", {}, http=refuse)
     assert "required permissions" in capsys.readouterr().out
+
+
+def test_an_anthropic_key_is_checked_and_kept_as_a_secret():
+    class SSM:
+        def put_parameter(self, **kw):
+            self.put = kw
+    ssm = SSM()
+    deploy.save_ai_key(ssm, "/handdowndrive", " sk-ant-abc ")
+    assert ssm.put["Name"] == "/handdowndrive/anthropic-api-key" and ssm.put["Value"] == "sk-ant-abc" and ssm.put["Type"] == "SecureString"
+    with pytest.raises(SystemExit):
+        deploy.save_ai_key(ssm, "/handdowndrive", "nope")

@@ -87,7 +87,7 @@ The POSTs change settings or the library, so the free Viewer gets 402 (`licensin
 ## The website's side of the cloud
 
 `website/backend/kinshelf_web/cloud_tags.py`. The AI is Claude Haiku 5.5 on Amazon Bedrock (`bedrock.py`), asked with the
-function's own AWS role, so there is no AI key anywhere. The rules it gets are `ai_prompt.SYSTEM`, the same words as in the
+function's own AWS role, or by Anthropic itself (`anthropic_api.py`) once the SSM parameter `anthropic-api-key` holds a key of ours. The rules it gets are `ai_prompt.SYSTEM`, the same words as in the
 prompt for your own AI agent.
 
 | | |
@@ -102,7 +102,7 @@ prompt for your own AI agent.
 * **Behind it, money**: what the AI really used is added up for each plan, for the day and for the month, failed tries too. Over the plan's amount: 402.
   Over the day's or month's: 423, and the log says `AI TAGS STOPPED`, which sends the alarm email.
 * **Nothing is kept**: no previews, names or answers are saved or logged. Bedrock is asked through a project of its own whose
-  retention mode is `none`; without that project the cloud stays closed.
+  retention mode is `none`; without that project the cloud stays closed. Asked straight, Anthropic may keep them for up to 30 days.
 * **What the app gets**: 401 no key, 403 taken back or not in the plan, 402 used up, 413 too big, 422 the AI answered without tags (skip these photos),
   423 switched off or full for today, 429 too fast or busy (try again), 503 something is wrong.
 

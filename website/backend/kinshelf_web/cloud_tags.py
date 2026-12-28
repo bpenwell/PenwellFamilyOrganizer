@@ -12,6 +12,7 @@ import json
 import time
 
 from . import ai_prompt, licence
+from .anthropic_api import Anthropic, KeyInSSM
 from .bedrock import Bedrock
 
 MAX_BODY = 4_500_000        # Lambda refuses 6 MB
@@ -56,7 +57,18 @@ def _day(now=None):
 class CloudTags:
     def __init__(self, app, ai=None):
         self.app, self.s, self.store = app, app.s, app.store
-        self.ai = ai or (Bedrock(app.s.ai_model, app.s.ai_project, app.s.ai_effort) if app.s.ai_project else None)
+        self._ai = ai or (Bedrock(app.s.ai_model, app.s.ai_project, app.s.ai_effort) if app.s.ai_project else None)
+        self._key = KeyInSSM(app.s.ssm_prefix) if app.s.ssm_prefix and not ai else lambda: ""
+
+    @property
+    def ai(self):
+        """Who is asked: Anthropic itself once there is a key of ours for it, else Bedrock, else nobody."""
+        key = self._key()
+        return Anthropic(key, self.s.ai_effort) if key else self._ai
+
+    @ai.setter
+    def ai(self, ai):
+        self._ai = ai
 
     def routes(self):
         return {("POST", "/api/tag"): self.tag, ("POST", "/api/tag/left"): self.left, ("GET", "/api/tag/check"): self.check}
@@ -146,9 +158,10 @@ class CloudTags:
 
     def _ask(self, ctx, images):
         """(tag file, cost). An AIError carries what the try cost, and a status when the AI did answer."""
-        if self.ai is None:   # local testing only: _open() says no anywhere else
+        ai = self.ai
+        if ai is None:   # local testing only: _open() says no anywhere else
             return ai_prompt.to_tag_file(ai_prompt.fake_answer(ctx, images), ctx, written_by="ai-cloud"), 0
-        answer, spent = self.ai.ask(ctx, images)
+        answer, spent = ai.ask(ctx, images)
         try:
             return ai_prompt.to_tag_file(ai_prompt.read_reply(answer), ctx, written_by="ai-cloud"), spent
         except ai_prompt.AIError as e:
