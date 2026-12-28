@@ -104,8 +104,9 @@ def test_a_phone_that_fell_asleep_is_noticed(phone, monkeypatch):  # noqa: F811
 def test_a_line_is_open_from_its_first_moment(phone, monkeypatch):  # noqa: F811
     at = time.time()
     monkeypatch.setattr(immichlive.time, "time", lambda: at)  # Windows' clock goes in steps of 16 ms
-    Line(phone).hello()
+    ln = Line(phone).hello()
     assert phone.im.live.any(_login(phone)) and not phone.im.live.any("somebody else")
+    ln.close()
 
 
 def test_an_import_that_ends_closes_the_line(phone):  # noqa: F811
@@ -233,8 +234,9 @@ def test_a_phone_that_hangs_up_leaves_no_page_in_the_log(phone, capsys):  # noqa
 def test_what_happened_is_in_report_a_problem(phone, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(immich.Immich, "QUIET", 0.5)
     phone.im.rename(_login(phone), "Mom")
-    Line(phone).hello()
+    ln = Line(phone).hello()
     phone.send(_photos(tmp_path, 1)[0])
     said = _until(lambda: next((s for s in [diag.report(phone.rx.lib)] if "stopped sending after 1 photos" in s), None))
     part = said[said.index("== Phones with Immich"):].split("\n==")[0]
     assert "signed in" in part and "Immich is open" in part and "Mom" not in part and "IMG_" not in part
+    ln.close()
