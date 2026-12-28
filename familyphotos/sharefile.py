@@ -233,6 +233,13 @@ def waiting(post=None) -> list[dict]:
         return list(_told["rows"])
 
 
+def check_email(email: str) -> None:
+    """Before somebody accepts: is it the email this computer's key was sent to? The website isn't asked, so the note stays there until the file has opened."""
+    claims = licensing.read_key(_key()) or {}
+    if str(email or "").strip().lower() != str(claims.get("email") or "").strip().lower() or not claims.get("email"):
+        raise CantShare("That isn't the email your key was sent to. Type that one.")
+
+
 def answer(share_id: str, yes: bool, email: str = "", post=None) -> None:
     key = _key()
     if not key:
