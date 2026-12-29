@@ -168,7 +168,7 @@ class HandDownDriveSiteStack(cdk.Stack):
         origin_secret = cdk.Fn.select(2, cdk.Fn.split("/", self.stack_id))
 
         # ---- API ----
-        ai_model = ctx("aiModel", "us.anthropic.claude-haiku-5-5")
+        ai_model = ctx("aiModel", "google.gemma-4-31b")   # the one setting for who is asked: docs/ai-tags.md, "Which AI"
         log_group = logs.LogGroup(self, "ApiLogs", retention=logs.RetentionDays.ONE_MONTH,
                                   removal_policy=cdk.RemovalPolicy.DESTROY)
         fn = lambda_.Function(
@@ -227,7 +227,8 @@ class HandDownDriveSiteStack(cdk.Stack):
             resources=[self.format_arn(service="ses", resource="identity", resource_name="*")]))
         fn.add_to_role_policy(iam.PolicyStatement(   # GET /api/ready: may SES email everyone yet
             actions=["ses:GetAccount"], resources=["*"]))
-        self._ai(fn, ai_model)
+        if not ai_model.startswith("claude-"):   # that is Anthropic's own name: asked there with a key, nothing to set up here
+            self._ai(fn, ai_model)
         if ctx("aiCompare", ""):
             self._compare_ais(ctx("aiCompare").split())
         fn_url = fn.add_function_url(auth_type=lambda_.FunctionUrlAuthType.NONE)
@@ -358,54 +359,56 @@ class HandDownDriveSiteStack(cdk.Stack):
     def _ai(self, fn, model):
         """The AI behind POST /api/tag: a Bedrock project that keeps nothing (ai_setup/setup.py makes it), and permission for the site to ask
         this one model through it. No key. SETUP goes up to have a deploy try again when the first one couldn't finish."""
-        SETUP = "3"
-        us = model.startswith("us.")
+        SETUP = "4"
+        us, claude, mantle = model.startswith("us."), "anthropic." in model, model.startswith("google.")   # Gemma is only on bedrock-mantle
         bedrock = lambda kind, name, **kw: self.format_arn(service="bedrock", resource=kind, resource_name=name, **kw)  # noqa: E731
-        # the US profile sends a request to whichever of these three has room
-        may_ask = [bedrock("foundation-model", model.removeprefix("us."), region=r, account="")
-                   for r in (("us-east-1", "us-east-2", "us-west-2") if us else (self.region,))]
-        if us:
-            may_ask.append(bedrock("inference-profile", model))
         setup = lambda_.Function(
             self, "AiSetup", runtime=lambda_.Runtime.PYTHON_3_13, architecture=lambda_.Architecture.ARM_64, handler="setup.handler",
             code=lambda_.Code.from_asset(str(Path(__file__).resolve().parent / "ai_setup"), exclude=["__pycache__", "*.pyc"]),
             timeout=cdk.Duration.minutes(4), log_group=logs.LogGroup(
                 self, "AiSetupLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY))
-        setup.add_to_role_policy(iam.PolicyStatement(
-            actions=["bedrock:ListProjects", "bedrock:CreateProject", "bedrock:GetProject", "bedrock:UpdateProject",
-                     "bedrock:GetFoundationModelAvailability", "servicequotas:ListServiceQuotas"], resources=["*"]))
-        setup.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[*may_ask, bedrock("project", "*")]))
-        # says hello to a few others when this one doesn't answer (OTHERS in setup.py)
-        setup.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[
-            f"arn:{self.partition}:bedrock:*:{who}/{name}" for who, name in (
-                (":foundation-model", "anthropic.claude-haiku-*"), (":foundation-model", "amazon.nova-2-lite-*"),
-                (f"{self.account}:inference-profile", "*.anthropic.claude-haiku-*"),
-                (f"{self.account}:inference-profile", "us.amazon.nova-2-lite-*"))]))
-        # the first call to a model signs the account up for it. Only this function may, and nobody outside can reach it
-        setup.add_to_role_policy(iam.PolicyStatement(
-            actions=["aws-marketplace:Subscribe", "aws-marketplace:Unsubscribe", "aws-marketplace:ViewSubscriptions"], resources=["*"]))
+        if mantle:
+            projects = self.format_arn(service="bedrock-mantle", resource="project", resource_name="*")
+            setup.add_to_role_policy(iam.PolicyStatement(resources=[projects], actions=[
+                "bedrock-mantle:" + a for a in ("ListProjects", "CreateProject", "GetProject", "UpdateProject", "CreateInference")]))
+        else:
+            # the US profile sends a request to whichever of these three has room
+            may_ask = [bedrock("foundation-model", model.removeprefix("us."), region=r, account="")
+                       for r in (("us-east-1", "us-east-2", "us-west-2") if us else (self.region,))]
+            if us:
+                may_ask.append(bedrock("inference-profile", model))
+            ask = iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[*may_ask, bedrock("project", "*")])
+            setup.add_to_role_policy(iam.PolicyStatement(
+                actions=["bedrock:ListProjects", "bedrock:CreateProject", "bedrock:GetProject", "bedrock:UpdateProject",
+                         "bedrock:GetFoundationModelAvailability"], resources=["*"]))
+            setup.add_to_role_policy(ask)
+        if claude:
+            # the first call to a model signs the account up for it. Only this function may, and nobody outside can reach it
+            setup.add_to_role_policy(iam.PolicyStatement(
+                actions=["aws-marketplace:Subscribe", "aws-marketplace:Unsubscribe", "aws-marketplace:ViewSubscriptions"], resources=["*"]))
+            # one small hello an hour (under a cent a month): the day AWS offers the model to this account, it opens by itself
+            events.Rule(self, "AiTryAgain", schedule=events.Schedule.rate(cdk.Duration.hours(1)), targets=[
+                targets.LambdaFunction(setup, event=events.RuleTargetInput.from_object({"TryAgain": model}), retry_attempts=0)])
         project = cdk.CustomResource(
             self, "AiProject", resource_type="Custom::AiProject", properties={"Model": model, "Setup": SETUP},
             service_token=cr.Provider(self, "AiSetupProvider", on_event_handler=setup).service_token)
         project.node.add_dependency(setup.role)
-        # one small hello an hour (under a cent a month): the day AWS offers the model to this account, it opens by itself
-        events.Rule(self, "AiTryAgain", schedule=events.Schedule.rate(cdk.Duration.hours(1)), targets=[
-            targets.LambdaFunction(setup, event=events.RuleTargetInput.from_object({"TryAgain": model}), retry_attempts=0)])
         fn.add_environment("KINSHELF_AI_PROJECT", project.get_att_string("ProjectId"))
-        cdk.CfnOutput(self, "AiOthers", value=project.get_att_string("Others"))
         cdk.CfnOutput(self, "AiSetupSays", value=project.get_att_string("Says"))   # why not, when the AI doesn't answer
-        fn.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[*may_ask, bedrock("project", "*")]))
+        # only through a project of ours; the site can't make one or change what it keeps
+        fn.add_to_role_policy(iam.PolicyStatement(actions=["bedrock-mantle:CreateInference"], resources=[self.format_arn(
+            service="bedrock-mantle", resource="project", resource_name=project.get_att_string("ProjectId"))]) if mantle else ask)
 
     def _compare_ais(self, models):
         """Other AIs on Bedrock that can look at photos, each asked once about the same public photos when a deploy first names it, or when RUN
-        goes up (website/backend/kinshelf_web/ai_compare.py). Their tags, time and cost are in the deploy's outputs."""
-        RUN = "1"
+        goes up (website/backend/kinshelf_web/ai_compare.py). "name=8" asks 8 times and says how many answers were good. Their tags, time and cost are in the deploy's outputs."""
+        RUN = "2"
         log = logs.LogGroup(self, "AiCompareLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY)
         ask = lambda_.Function(
             self, "AiCompare", runtime=lambda_.Runtime.PYTHON_3_13, architecture=lambda_.Architecture.ARM_64,
             handler="kinshelf_web.ai_compare.handler", memory_size=512, timeout=cdk.Duration.minutes(6), log_group=log,
             code=lambda_.Code.from_asset(str(WEBSITE / "backend"), exclude=["**/__pycache__", "*.pyc"]))
-        names = [m.removeprefix("us.") for m in models]
+        names = [m.split("=")[0].removeprefix("us.") for m in models]
         ask.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=[
             *(f"arn:{self.partition}:bedrock:*::foundation-model/{m}" for m in names),
             *(f"arn:{self.partition}:bedrock:*:{self.account}:inference-profile/us.{m}" for m in names),
@@ -414,8 +417,9 @@ class HandDownDriveSiteStack(cdk.Stack):
             actions=["bedrock-mantle:CreateInference"], resources=[f"arn:{self.partition}:bedrock-mantle:{self.region}:{self.account}:project/*"]))
         token = cr.Provider(self, "AiCompareProvider", on_event_handler=ask).service_token
         for m in models:
+            m, _, times = m.partition("=")
             name = "".join(w.capitalize() for w in re.split(r"\W+", m))
-            said = cdk.CustomResource(self, "Compare" + name, resource_type="Custom::AiCompare", service_token=token, properties={"Model": m, "Run": RUN})
+            said = cdk.CustomResource(self, "Compare" + name, resource_type="Custom::AiCompare", service_token=token, properties={"Model": m, "Run": RUN, **({"Times": times} if times else {})})
             said.node.add_dependency(ask.role)
             cdk.CfnOutput(self, "Says" + name, value=said.get_att_string("Says"))
 
