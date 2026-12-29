@@ -12,6 +12,7 @@ One DynamoDB table, keys pk/sk:
   SHARES#<email> / SHARES   who in the family told this person that they shared people (never what): gone once answered, or after
                             30 days (`expires`, which DynamoDB deletes by itself)
   SHAREMAIL#<email> / <day> how many shared files this person had us email that day: gone after two days (`expires`)
+  SHAREMAIL#<email> / TO#<hash>#<minute> somebody was sent one just now: gone after a day
   STATS         / <day>     how many visits, price list views... that day (numbers.py): totals only, nobody's details
   NOTES         / <id>      lines the owner logged on the numbers page
   ONCE          / <name>    when something that may only happen now and then last happened

@@ -1259,7 +1259,7 @@ def send_shared(app, sender, to, raw=None, **kw):
     return call(app, "POST", "/api/shares/send", body)
 
 
-def test_a_shared_file_is_emailed_to_the_family_plan_and_not_kept(app):
+def test_a_shared_file_is_emailed_to_the_family_plan_and_not_kept(app, monkeypatch):
     tok, owner, mia, dad = family(app)
     who = lambda key: call(app, "POST", "/api/shares/relatives", {"key": key})  # noqa: E731
     assert who(owner)[1]["emails"] == ["mia@example.com", "dad@example.com"]
@@ -1276,6 +1276,10 @@ def test_a_shared_file_is_emailed_to_the_family_plan_and_not_kept(app):
     assert "c2FsdA" not in json.dumps([app.store.shares, app.store.users, app.store._counters, app.store._once])
     st, d = send_shared(app, owner, ["mia@example.com"])   # pressed twice
     assert st == 200 and not d["sent"] and "a moment ago" in d["failed"][0]["why"] and len(app.mail.sent) == before + 2
+    assert not any("share" in k for k in app.store._once)   # those stay for good; who was written to doesn't
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 121)
+    assert send_shared(app, owner, ["mia@example.com"])[1]["sent"] == ["mia@example.com"]
 
 
 def test_sharing_by_email_reaches_nobody_outside_the_family_and_carries_nothing_else(app):
@@ -1298,7 +1302,7 @@ def test_sharing_by_email_reaches_nobody_outside_the_family_and_carries_nothing_
 def test_shared_file_emails_have_a_daily_limit_and_a_failed_one_can_be_tried_again(app, monkeypatch):
     from kinshelf_web import app as mod
     tok, owner, mia, dad = family(app)
-    monkeypatch.setattr(mod, "SHARE_GAP", 0)
+    monkeypatch.setattr(mod, "SHARE_GAP", 1e-6)
     monkeypatch.setattr(mod, "SHARES_A_DAY", 3)
     app.mail = FlakyMail(lambda to: to.startswith("mia"))
     st, d = send_shared(app, owner, ["mia@example.com", "dad@example.com"])

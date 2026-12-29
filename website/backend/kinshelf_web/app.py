@@ -76,7 +76,7 @@ SHARE_FILE = 4_000_000    # bytes of a shared file we pass on: AWS takes request
 SHARE_NAME = "Shared people.hdpeople"
 SHARE_APP = "hand-down-drive-people"   # how the app marks the file (sharefile.APP); a test keeps them the same
 SHARES_A_DAY = 20         # emails with a shared file, for each sender
-SHARE_GAP = 60            # seconds between two to the same person
+SHARE_GAP = 60            # seconds: at least this long between two to the same person
 INVITES_A_DAY = 20        # family key emails per buyer per day: giving and taking back in a loop can't send endless mail
 GIFT_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # none that look alike on paper
 GIFT_LENGTH = 12
@@ -1085,6 +1085,12 @@ class App:
             raise bad
         return raw
 
+    def _just_shared(self, name, pair):
+        """Was this pair here in this minute or the one before? Kept so that it goes by itself (`store.once_every` stays for good)."""
+        now = int(time.time() // SHARE_GAP)
+        again = self.store.count(name, f"TO#{pair}#{now}", expires=int(time.time()) + 86400, n=1)["n"] > 1
+        return again or bool(self.store.counters(name, f"TO#{pair}#{now - 1}"))
+
     def share_send(self, req):
         """Email the locked file to people on the sender's own family plan, one email each. Nobody else can be written to from here."""
         body = req.json()
@@ -1100,8 +1106,8 @@ class App:
         day, sent, failed = time.strftime("%Y-%m-%d", time.gmtime()), [], []
         for email in to:
             pair = hashlib.sha256(f"{user['email']} {email}".encode()).hexdigest()[:32]
-            if not self.store.once_every("sharemail:" + pair, SHARE_GAP):
-                failed.append({"email": email, "why": "An email went to them a moment ago. Wait a minute, then try again."})
+            if self._just_shared("SHAREMAIL#" + user["email"], pair):
+                failed.append({"email": email, "why": "An email went to them a moment ago. Wait two minutes, then try again."})
                 continue
             if self.store.count("SHAREMAIL#" + user["email"], day, expires=int(time.time()) + 2 * 86400, n=1)["n"] > SHARES_A_DAY:
                 failed.append({"email": email, "why": "That's a lot of emails for one day. Try again tomorrow."})
@@ -1110,7 +1116,7 @@ class App:
                 self.mail.send(email, *emails.shared_people(self.s, name, people, user["email"], SHARE_NAME), attach=(SHARE_NAME, raw), reply_to=user["email"])
             except Exception as e:
                 print(f"a shared file wasn't sent: {type(e).__name__}", flush=True)
-                failed.append({"email": email, "why": "The email didn't go out. Wait a minute, then try again."})
+                failed.append({"email": email, "why": "The email didn't go out. Wait two minutes, then try again."})
                 continue
             sent.append(email)
             try:
