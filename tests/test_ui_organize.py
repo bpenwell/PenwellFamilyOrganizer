@@ -56,7 +56,7 @@ def test_organize_preview_move_and_undo(page, env):  # noqa: F811
     card = page.locator(".box-row[data-tool=organize]")
     card.wait_for()
     assert "Sort photos" in card.inner_text()
-    assert "Pick how folders look" in card.inner_text()
+    assert "Select how folders look" in card.inner_text()
     card.click()
     page.wait_for_selector(".org-layout")
     assert page.locator(".org-layout").count() == 7

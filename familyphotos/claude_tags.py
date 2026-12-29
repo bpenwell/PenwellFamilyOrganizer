@@ -322,7 +322,7 @@ def this_is(lib: Library, photo_ids: list[int], name: str, location: str = "", c
     name = name.strip()
     location = location.strip().strip("/")
     if not name or not photo_ids:
-        raise ValueError("Pick some photos and type a name.")
+        raise ValueError("Select some photos and type a name.")
     c = lib.conn()
     tag_name = f"{location}/{name}" if location and kind == "place" else name
     grp = {"place": "Places", "event": "Events", "person": "People"}.get(kind, "Places")
@@ -548,11 +548,11 @@ def rename_suggestion(lib: Library, tag_id: int, new_group: str, new_name: str,
     grp = _clean_group(new_group)
     name = (new_name or "").strip().strip("/").strip()
     if not grp:
-        raise ValueError("Pick a kind of tag.")
+        raise ValueError("Select a kind of tag.")
     if not name:
         raise ValueError("Type the new name.")
     if not all and not photo_ids:
-        raise ValueError("Pick some photos first.")
+        raise ValueError("Select some photos first.")
     c = lib.conn()
     old = c.execute("SELECT id, grp, name FROM tags WHERE id=?", (int(tag_id),)).fetchone()
     if not old:

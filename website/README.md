@@ -87,7 +87,7 @@ post on the home page into `site/`; commit them too. The sitemap reads `posts.js
 
 ## Waitlists
 
-Until sales open, `windows` is the launch list, and it remembers which plans or drives each person picked (`wants`). iPhone
+Until sales open, `windows` is the launch list, and it remembers which plans or drives each person selected (`wants`). iPhone
 and iPad, and Android have their own at the end of the home page, before and after launch. The Mac and Linux lists closed when those versions came
 out: nobody can join them, and the export still has them.
 `POST /api/waitlist {platform, email, consent: true, wants: ["family"]}` saves the email in its own DynamoDB table

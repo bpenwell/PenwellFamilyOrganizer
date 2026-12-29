@@ -100,7 +100,7 @@ Only on a **new** drive, on Windows, in PowerShell opened with *Run as administr
 powershell -ExecutionPolicy Bypass -File tools\prepare_drive.ps1 -Order ord_abc123
 ```
 
-It downloads the newest app and checks it against GitHub's SHA-256, shows the USB drives, and erases the one you pick only after
+It downloads the newest app and checks it against GitHub's SHA-256, shows the USB drives, and erases the one you select only after
 you type `ERASE` and its number. It refuses drives that aren't USB, that Windows runs from, or with a photo library on them.
 Then it formats the drive exFAT with the name `HANDDOWN` (exFAT names have at most 11 characters), copies the app, `START HERE.txt` and the
 notices file if the release has one, asks you to unplug the drive and plug it back in, reads everything back, and checks nothing else is on it.
@@ -128,7 +128,7 @@ Prices from May 2026: check usps.com before the first parcel, and look for holid
 > **Your Hand-Down Drive**
 >
 > 1. Plug it into your computer.
-> 2. **On a Mac or Linux**, get the app free at **handdowndrive.com/download** and pick the drive in it.
+> 2. **On a Mac or Linux**, get the app free at **handdowndrive.com/download** and select the drive in it.
 >    **On Windows**, open the drive **HANDDOWN** and double-click **HandDownDrive**.
 >    Windows says "Windows protected your PC"? Click **More info**, then **Run anyway**.
 > 3. New here? Copy your photo folders onto the drive. Already use it? On your old drive: **Manage**, **Share and back up**, then **Copy drive**.

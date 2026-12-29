@@ -35,7 +35,7 @@ const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Lo
   [/^\/api\/screenshots/, 'Loading screenshots'], [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
   [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
   [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Counting what there is to tidy'],
-  [/^\/api\/videos/, 'Loading videos'], [/^\/api\/archive/, 'Opening the Archive'], [/^\/api\/places/, 'Loading places'], [/^\/api\/progress/, 'Counting what was done'], [/^\/api\/(growing|lucky|onthisday)/, 'Picking photos'],
+  [/^\/api\/videos/, 'Loading videos'], [/^\/api\/archive/, 'Opening the Archive'], [/^\/api\/places/, 'Loading places'], [/^\/api\/progress/, 'Counting what was done'], [/^\/api\/(growing|lucky|onthisday)/, 'Selecting photos'],
   [/^\/api\/(folders|labels|reorganize)/, 'Reading the folders'], [/^\/api\/clone/, 'Measuring your library'], [/^\/api\/drives/, 'Looking for drives'], [/^\/api\/date/, 'Looking up dates'],
   [/^\/api\/transcript/, 'Loading what was said'], [/^\/api\/(licence|ai)/, 'Checking your settings'], [/^\/api\/(diagnostics|notices|changelog|plans)/, 'Opening the list'], [/^\/api\/second-copy/, 'Looking at your second copy']];
 const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job|phones|phones\/preview|phones\/job|phones\/shown|phones\/wifi|second-copy)(\?|$)/; // polling: never flashes the strip
@@ -576,8 +576,8 @@ async function showPicker(fromRoute) {
       // a library was open here before: its drive is unplugged, and scanning another drive isn't what they want
       : data.last_volume_id && !data.drives.some((d) => d.volume_id === data.last_volume_id)
         ? h('div', {}, h('p', {}, h('b', {}, 'The drive with your photos isn\'t plugged in.'), ' Plug it in, wait a few seconds, then press ', refresh, '.'),
-          others.length ? h('p', { class: 'muted small' }, 'Starting with a new drive? Pick it below.') : null)
-        : h('div', { class: 'muted' }, others.length ? 'Pick the drive with your photos. '
+          others.length ? h('p', { class: 'muted small' }, 'Starting with a new drive? Select it below.') : null)
+        : h('div', { class: 'muted' }, others.length ? 'Select the drive with your photos. '
           : 'No drives found. Plug in the drive with your photos, then press ', refresh, others.length ? null : '.'),
     others.length ? [
       libs.length + fresh.length ? h('div', { class: 'row', style: { marginTop: '22px' } }, toggle,
@@ -928,7 +928,7 @@ async function scanDialog(d, rescan = false) {
     h('label', {}, 'Folders to look in'),
     tree.el,
     h('p', { class: 'small muted' }, inside ? 'Tick a folder to add it. The app also looks for new photos in the folders you already have.'
-      : 'Untick a folder to leave it out, or open it to pick the ones inside.'),
+      : 'Untick a folder to leave it out, or open it to select the ones inside.'),
     inside ? h('p', { class: 'small muted' }, 'To take a folder out, go to ', h('button', { class: 'link', onclick: () => { shut(); openTool('labels'); } }, 'Your folders')) : null,
     h('label', { style: { fontWeight: 400 } }, docs, ' Include documents, such as PDF and Word files', rescan ? infoTip('Documents that are already in your library stay in it.') : null),
     rescan ? null : h('p', { class: 'small muted' }, 'A big drive can take a while the first time.'));
@@ -936,7 +936,7 @@ async function scanDialog(d, rescan = false) {
     h('button', { onclick: close }, 'Cancel'),
     h('button', { class: 'primary', onclick: async () => {
       const p = tree.picked();
-      if (!p.take.length) return toast('Pick at least one folder.');
+      if (!p.take.length) return toast('Select at least one folder.');
       const r = await guard(() => api('/api/scan', { volume_id: d.volume_id, name: nameIn.value, store: onPc.checked ? 'computer' : 'drive', folders: p.take.length === 1 && !p.take[0] ? [] : p.take, skip: p.skip, include_documents: docs.checked }));
       if (!r) return;
       close();
@@ -1967,7 +1967,7 @@ async function lookForPeople(start) {
 const PHOTO_SORTS = [
   ['desc', 'Newest first', 'By the date taken, newest first'],
   ['asc', 'Oldest first', 'By the date taken, oldest first'],
-  ['shuffle', 'Shuffle', 'A random order, a new one each time you pick it'],
+  ['shuffle', 'Shuffle', 'A random order, a new one each time you select it'],
   ['favorites', 'Favorites first', 'Your favorite photos first, then the rest, newest first'],
   ['season', 'This time of year', "Photos taken around today's date, from every year, closest days first"],
   ['people', 'Most people first', 'Photos with the most people named in them first'],
@@ -2181,7 +2181,7 @@ function priorityDialog(ids, after) {
 // Everything this search found, also the photos further down that aren't loaded yet
 async function pickAllShown(btn) {
   if (!S.someOf && S.items.length < S.total) {
-    const was = photoSeq, r = await busy(btn, 'Picking…', () => guard(() => api('/api/photos?' + photoQuery({ ids: '1' }))));
+    const was = photoSeq, r = await busy(btn, 'Selecting…', () => guard(() => api('/api/photos?' + photoQuery({ ids: '1' }))));
     if (!r || was !== photoSeq) return;
     r.ids.forEach((i) => S.selected.add(i));
   }
@@ -2198,7 +2198,7 @@ function renderActionBar() {
   const ids = [...S.selected];
   const needOrg = (fn) => () => organizeOn() ? fn() : toast('Open your photo library first.');
   add(document.body, h('div', { class: 'actionbar' },
-    h('b', {}, `${ids.length} picked`),
+    h('b', {}, `${ids.length} selected`),
     h('button', { onclick: needOrg(() => thisIsDialog(ids)) }, 'This is…'),
     h('button', { onclick: needOrg(() => addTagDialog(ids)) }, 'Add tag'),
     h('button', { onclick: needOrg(() => fixDateDialog(ids, () => refreshPhotos())) }, 'Fix date'),
@@ -2207,8 +2207,8 @@ function renderActionBar() {
       S.selected.clear(); refreshSelection(); refreshPhotos();
     }) }, withIcon('star', 'Priority…')),
     typeof window.hideFlow === 'function' ? h('button', { title: 'Lock these photos so only you can open them', onclick: () => window.hideFlow(ids, gridDrop, { done: gridBack() }) }, withIcon('lock', 'Hide…')) : null,
-    h('button', { class: 'danger', title: 'Set the picked photos aside, or delete them for good', onclick: () => deleteFlow([{ ids, keep_id: null }], () => gridDrop(ids), { done: gridBack() }) }, 'Archive or delete…'),
-    h('button', { onclick: (e) => pickAllShown(e.currentTarget) }, S.someOf || S.items.length >= S.total ? 'Pick all shown' : `Pick all ${S.total.toLocaleString()}`),
+    h('button', { class: 'danger', title: 'Set the selected photos aside, or delete them for good', onclick: () => deleteFlow([{ ids, keep_id: null }], () => gridDrop(ids), { done: gridBack() }) }, 'Archive or delete…'),
+    h('button', { onclick: (e) => pickAllShown(e.currentTarget) }, S.someOf || S.items.length >= S.total ? 'Select all shown' : `Select all ${S.total.toLocaleString()}`),
     h('button', { class: 'link', onclick: () => { S.selected.clear(); refreshSelection(); } }, 'Clear')));
   bottomSizes.observe($('.actionbar'));
   stackBottom();
@@ -2782,7 +2782,7 @@ async function similarPanel(it, info) {
 function pickSimilar(it, list) {
   const all = [it, ...list.filter((x) => !x.archived && x.kind !== 'document')], on = new Set(all.filter((x) => x === it || x.together).map((x) => x.id));
   let go;
-  const say = () => { go.textContent = `Pick a folder for ${on.size}…`; go.disabled = !on.size; };
+  const say = () => { go.textContent = `Select a folder for ${on.size}…`; go.disabled = !on.size; };
   modal('Which of these belong together?', h('div', { class: 'similar-pick' }, all.map((x) => h('label', {}, h('input', { type: 'checkbox', checked: on.has(x.id), 'aria-label': x.filename, onchange: (e) => { if (e.target.checked) on.add(x.id); else on.delete(x.id); say(); } }),
     x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: '' }) : h('span', {}, x.filename),
     h('span', { class: 'small muted' }, x === it ? 'This photo' : similarWhy(x))))),
@@ -3196,7 +3196,7 @@ async function viewReview(v) {
     const selected = new Set();
     let lastPick = null;
     let followUp = null; // after a decision on the picked photos: {accept, n} offers the opposite for the rest
-    const selBar = h('div', { class: 'rv-selbar', role: 'toolbar', 'aria-label': `Pick photos on the "${g.name}" card` });
+    const selBar = h('div', { class: 'rv-selbar', role: 'toolbar', 'aria-label': `Select photos on the "${g.name}" card` });
     const picked = () => shownItems().filter((x) => selected.has(x));
     const sync = () => {
       const n = shownItems().length;
@@ -3230,23 +3230,23 @@ async function viewReview(v) {
       card.classList.toggle('rv-picking', k > 0);
       const what = isEvent ? `"${g.name}"` : `"${short}"`;
       const sel = (label, fn, cls, title) => h('button', { class: cls || 'link small', title, onclick: (e) => fn(e.currentTarget) }, label);
-      const renameBtn = sel(k ? `Rename for the ${k.toLocaleString()} picked…` : 'Rename…', () => renameDialog(), 'small',
-        `Change the suggestion ${what} to another name or kind of tag, on ${k ? 'the picked photos' : 'every photo it\'s waiting on'}`);
+      const renameBtn = sel(k ? `Rename for the ${k.toLocaleString()} selected…` : 'Rename…', () => renameDialog(), 'small',
+        `Change the suggestion ${what} to another name or kind of tag, on ${k ? 'the selected photos' : 'every photo it\'s waiting on'}`);
       if (!shown.length) { put(selBar); return; }
       if (k) {
         followUp = null;
         put(selBar,
-          h('b', { class: 'rv-selcount', 'aria-live': 'polite' }, `${k.toLocaleString()} of ${shown.length.toLocaleString()} picked`),
-          sel(withIcon('check', isEvent ? 'Picked ones belong' : 'Keep picked'), (b) => batch(true, b, picked()), 'rv-yes small',
-            isEvent ? `Keep the picked photos in "${g.name}"` : `Keep "${short}" on the picked photos`),
-          sel(withIcon('close', isEvent ? 'Picked ones don\'t belong' : 'Remove picked'), (b) => batch(false, b, picked()), 'rv-no small',
-            isEvent ? `Take the picked photos out of "${g.name}" (Delete key)` : `Remove "${short}" from the picked photos (Delete key)`),
+          h('b', { class: 'rv-selcount', 'aria-live': 'polite' }, `${k.toLocaleString()} of ${shown.length.toLocaleString()} selected`),
+          sel(withIcon('check', isEvent ? 'Selected ones belong' : 'Keep selected'), (b) => batch(true, b, picked()), 'rv-yes small',
+            isEvent ? `Keep the selected photos in "${g.name}"` : `Keep "${short}" on the selected photos`),
+          sel(withIcon('close', isEvent ? 'Selected ones don\'t belong' : 'Remove selected'), (b) => batch(false, b, picked()), 'rv-no small',
+            isEvent ? `Take the selected photos out of "${g.name}" (Delete key)` : `Remove "${short}" from the selected photos (Delete key)`),
           renameBtn,
           h('span', { class: 'spacer' }),
-          sel('Pick all', () => { shown.forEach((x) => selected.add(x)); syncSel(); }, null, 'Pick every photo on this card (Ctrl+A)'),
-          sel('Pick the others instead', () => { shown.forEach((x) => (selected.has(x) ? selected.delete(x) : selected.add(x))); syncSel(); }, null,
-            'Pick the ones that aren\'t picked, and the other way round'),
-          sel('Unpick all', () => { selected.clear(); syncSel(); }, null, 'Unpick them all (Esc)'));
+          sel('Select all', () => { shown.forEach((x) => selected.add(x)); syncSel(); }, null, 'Select every photo on this card (Ctrl+A)'),
+          sel('Select the others instead', () => { shown.forEach((x) => (selected.has(x) ? selected.delete(x) : selected.add(x))); syncSel(); }, null,
+            'Select the ones that aren\'t selected, and the other way round'),
+          sel('Unselect all', () => { selected.clear(); syncSel(); }, null, 'Unselect them all (Esc)'));
         return;
       }
       if (followUp) {
@@ -3262,9 +3262,9 @@ async function viewReview(v) {
         return;
       }
       put(selBar,
-        h('span', { class: 'small muted' }, 'Some right, some wrong? Tick the wrong ones, then press Remove picked.'),
+        h('span', { class: 'small muted' }, 'Some right, some wrong? Tick the wrong ones, then press Remove selected.'),
         h('span', { class: 'spacer' }),
-        sel('Pick all', () => { shown.forEach((x) => selected.add(x)); syncSel(); }, null, 'Pick every photo on this card (Ctrl+A)'),
+        sel('Select all', () => { shown.forEach((x) => selected.add(x)); syncSel(); }, null, 'Select every photo on this card (Ctrl+A)'),
         renameBtn);
     };
     // Shift picks every photo between the last one picked and this one
@@ -3354,11 +3354,11 @@ async function viewReview(v) {
       const el = h('div', { class: 'rv-tile' });
       tileOf.set(it, el);
       const pct = Math.round(it.confidence * 100);
-      const box = h('input', { type: 'checkbox', 'aria-label': `Pick ${it.path.split('/').pop()}` });
+      const box = h('input', { type: 'checkbox', 'aria-label': `Select ${it.path.split('/').pop()}` });
       box.addEventListener('click', (e) => pick(it, box.checked, e.shiftKey));
       add(el,
-        h('label', { class: 'rv-pick', title: 'Pick this photo (hold Shift to pick a row of them)' }, box),
-        h('button', { class: 'rv-img', title: 'See it bigger (then K keeps, X removes, arrows move on). While photos are picked, a click picks more.',
+        h('label', { class: 'rv-pick', title: 'Select this photo (hold Shift to select a row of them)' }, box),
+        h('button', { class: 'rv-img', title: 'See it bigger (then K keeps, X removes, arrows move on). While photos are selected, a click selects more.',
           onclick: (e) => {
             // once picking has started, a click on a photo picks it (the ⤢ corner still shows it bigger)
             if (selected.size && !e.target.closest('.rv-zoom')) pick(it, !selected.has(it), e.shiftKey);
@@ -3417,9 +3417,9 @@ async function viewReview(v) {
       const everyOne = h('input', { type: 'radio', name: scopeName, value: 'all', checked: !pickedNow.length });
       const scope = pickedNow.length
         ? h('div', { class: 'rv-scope' },
-          h('label', {}, onlyPicked, ` Only the ${plural(pickedNow.length, 'picked photo')}`),
+          h('label', {}, onlyPicked, ` Only the ${plural(pickedNow.length, 'selected photo')}`),
           h('label', {}, everyOne, ` All ${plural(left, 'photo')} waiting with "${short}"`))
-        : h('p', { class: 'small' }, `This renames it on all ${plural(left, 'photo')} still waiting. To rename only some, pick them on the card first.`);
+        : h('p', { class: 'small' }, `This renames it on all ${plural(left, 'photo')} still waiting. To rename only some, select them on the card first.`);
       const go = async (btn, close) => {
         const typed = name.value.trim();
         if (!typed) { toast('Type the new name.'); name.focus(); return; }
@@ -3537,7 +3537,7 @@ async function viewPlaces(v, sub) {
     sub,
     h('h2', {}, 'Known places ', infoTip('AI tags use this list to look for the same place in your other photos. The list is kept on your drive.')),
     h('p', { class: 'muted' }, 'Places your family has named, like Grandma\'s lake cabin.'),
-    !r.places.length ? h('div', { class: 'empty' }, 'No places yet. Pick some photos and press "This is…" to name one.') : null,
+    !r.places.length ? h('div', { class: 'empty' }, 'No places yet. Select some photos and press "This is…" to name one.') : null,
     r.places.map((p) => h('div', { class: 'panel' },
       h('div', { class: 'row' }, h('b', {}, p.name), p.location ? h('span', { class: 'muted' }, p.location.split('/').join(' › ')) : null, h('span', { class: 'spacer' }),
         h('span', { class: 'small muted' }, p.years && p.years.length ? p.years.join('–') : ''),
@@ -3797,7 +3797,7 @@ async function fixDateDialog(ids, after) {
   };
   const saveTyped = async () => {
     const v = typed.value.trim();
-    if (!v) { bad('Type a date here, or pick a photo below to copy its date.'); typed.focus(); return; }
+    if (!v) { bad('Type a date here, or select a photo below to copy its date.'); typed.focus(); return; }
     const d = await parse();
     if (!d) { if (!typed.classList.contains('fd-bad-input')) bad('That date couldn\'t be read. Try "July 1987" or "7/4/1987".'); typed.focus(); return; }
     save({ date: v });
@@ -3827,7 +3827,7 @@ const MANY_AT_ONCE = 20;
 function deleteFlow(sets, after, opts = {}) {
   sets = sets.filter((s) => s.ids.length);
   const n = sets.reduce((a, s) => a + s.ids.length, 0);
-  if (!n) { toast('Pick at least one file.'); return; }
+  if (!n) { toast('Select at least one file.'); return; }
   if (opts.archived) { deleteForGood(sets, n, after, opts); return; }
   const kept = sets.some((s) => s.keep_id);
   const files = plural(n, 'file');
@@ -4082,7 +4082,7 @@ function swipeDupes(groups, keep, after) {
       g.people ? 'people in it' : g.maybe ? 'maybe people' : '', g.burst ? 'burst' : ''].filter(Boolean).join(' · ') })), { onDone: after });
 }
 
-// Pages of 60 sets (the family asked for this in 2.3): "Pick this page" never reaches photos on another
+// Pages of 60 sets (the family asked for this in 2.3): "Select this page" never reaches photos on another
 // page, and picks are cleared when the page changes, so nothing out of sight is archived or deleted.
 const DUP_PER = 60;
 const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), page: 0, keep: {}, data: null, gone: new Set(), looks: null, who: null, reload: null };
@@ -4207,16 +4207,16 @@ async function viewDuplicates(v, again) {
     const can = onPage.filter((g) => dupExtras(g, keep[g.key]).length);  // a whole DVD goes with its own button
     const allOn = can.length && can.every((g) => DUP.picked.has(g.key));
     put(bar,
-      h('span', {}, files ? h('b', {}, `${plural(files, 'photo')} picked to remove`) : !can.length ? null : h('span', { class: 'muted small' }, 'Tick the sets to clean up. The photo marked Keep always stays.')),
+      h('span', {}, files ? h('b', {}, `${plural(files, 'photo')} selected to remove`) : !can.length ? null : h('span', { class: 'muted small' }, 'Tick the sets to clean up. The photo marked Keep always stays.')),
       h('span', { class: 'spacer' }),
       safe.length && !allOn ? h('button', { title: DUP.tier === 'similar'
         ? 'Ticks the sets on this page where the others are only smaller copies, with no people in them.'
         : 'Ticks everything on this page that has no people in it.',
       onclick: () => { for (const g of safe) DUP.picked.add(g.key); syncTicks(); } },
-      DUP.tier === 'similar' ? 'Pick the smaller copies without people' : 'Pick the ones without people') : null,
+      DUP.tier === 'similar' ? 'Select the smaller copies without people' : 'Select the ones without people') : null,
       can.length > 1 ? h('button', { title: 'Ticks everything shown on this page, and nothing on other pages.',
         onclick: () => { for (const g of can) { if (allOn) DUP.picked.delete(g.key); else DUP.picked.add(g.key); } syncTicks(); } },
-      allOn ? 'Unpick this page' : 'Pick this page') : null,
+      allOn ? 'Unselect this page' : 'Select this page') : null,
       picked.length ? h('button', { class: 'link', onclick: () => { DUP.picked.clear(); syncTicks(); } }, 'Clear') : null,
       reviewSizer(),
       pager(),
@@ -4294,12 +4294,12 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
     const parts = g.items.filter((x) => x.part_of && x.id !== keep);
     const pairs = g.disc_pairs || [];
     const disc = parts.find((x) => pairs.some(([go, stay]) => go === x.id && stay === keep));
-    const tick = h('input', { type: 'checkbox', class: 'pick', checked: DUP.picked.has(g.key), 'aria-label': 'Pick this set' });
+    const tick = h('input', { type: 'checkbox', class: 'pick', checked: DUP.picked.has(g.key), 'aria-label': 'Select this set' });
     tick.addEventListener('change', () => { if (tick.checked) DUP.picked.add(g.key); else DUP.picked.delete(g.key); card.classList.toggle('picked', tick.checked); onPick(); });
     const view = card.closest('.tool-body') || card.parentElement;
     put(card,
       h('div', { class: 'row' },
-        others.length ? h('label', { class: 'pick-label' }, tick, ' Pick') : null,
+        others.length ? h('label', { class: 'pick-label' }, tick, ' Select') : null,
         g.stays ? h('span', { class: 'badge warnb' }, 'Not quite the same') : h('span', { class: 'badge' + (g.kind === 'similar' ? '' : ' ok') }, g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`),
         g.burst ? h('span', { class: 'badge grey', title: 'Taken moments apart' }, 'Burst') : null,
         g.people ? h('span', { class: 'badge warnb', title: 'There are people in these photos, so look before you choose.' }, 'People in it')
@@ -4372,7 +4372,7 @@ function reviewTiles(items, st, { open, changed, badge = () => null, notes = () 
     changed();
   };
   const tiles = h('div', { class: 'blur-grid' }, items.map((x, i) => {
-    const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Pick ${x.filename}` });
+    const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Select ${x.filename}` });
     const toggle = (on, shift) => {
       const a = shift && st.last != null ? items.findIndex((y) => y.id === st.last) : -1;
       for (const y of a >= 0 ? items.slice(Math.min(a, i), Math.max(a, i) + 1) : [x]) { if (on) st.picked.add(y.id); else st.picked.delete(y.id); }
@@ -4384,7 +4384,7 @@ function reviewTiles(items, st, { open, changed, badge = () => null, notes = () 
       h('div', { class: 'blur-img' },
         x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb, true), alt: x.filename, loading: 'lazy', onclick: () => open(i) }) : h('div', { class: 'fd-noimg' }),
         badge(x),
-        h('label', { class: 'blur-check', title: 'Pick (Shift picks a range)' }, box)),
+        h('label', { class: 'blur-check', title: 'Select (Shift selects a range)' }, box)),
       h('div', { class: 'blur-foot', onclick: (e) => { if (e.target.closest('button')) return; box.checked = !box.checked; toggle(box.checked, e.shiftKey); } },
         h('div', { class: 'small' }, fmtDate(x.taken_at, true), UNCERTAIN.has(x.date_source) ? h('span', { class: 'warn' }, ' (approx.)') : null, notes(x)),
         h('div', { class: 'small muted dup-path', title: x.path }, x.filename, x.width ? ` · ${x.width}×${x.height}` : ''),
@@ -4437,8 +4437,8 @@ async function viewBlurry(v, again) {
     const onPage = r.items.length && r.items.every((x) => picked.has(x.id));
     put(bar,
       h('div', { class: 'row' },
-        h('b', {}, ids.length ? `${ids.length.toLocaleString()} picked` : 'Nothing picked'),
-        h('button', { onclick: () => { for (const x of r.items) { if (onPage) picked.delete(x.id); else picked.add(x.id); } syncTicks(); } }, onPage ? 'Unpick this page' : 'Pick this page'),
+        h('b', {}, ids.length ? `${ids.length.toLocaleString()} selected` : 'Nothing selected'),
+        h('button', { onclick: () => { for (const x of r.items) { if (onPage) picked.delete(x.id); else picked.add(x.id); } syncTicks(); } }, onPage ? 'Unselect this page' : 'Select this page'),
         ids.length ? h('button', { class: 'link', onclick: () => { picked.clear(); syncTicks(); } }, 'Clear') : null,
         h('span', { class: 'spacer' }),
         !BL.fine && r.items.length ? h('button', { class: 'primary swipe-go', title: 'Go through this page one photo at a time, on the whole screen',
@@ -4515,12 +4515,12 @@ async function viewArchive(v, again) {
     const onPage = r.items.length && r.items.every((x) => picked.has(x.id));
     put(bar,
       h('div', { class: 'row' },
-        h('b', {}, ids.length ? `${ids.length.toLocaleString()} picked` : 'Nothing picked'),
-        r.items.length ? h('button', { onclick: () => { for (const x of r.items) { if (onPage) picked.delete(x.id); else picked.add(x.id); } syncTicks(); } }, onPage ? 'Unpick this page' : 'Pick this page') : null,
+        h('b', {}, ids.length ? `${ids.length.toLocaleString()} selected` : 'Nothing selected'),
+        r.items.length ? h('button', { onclick: () => { for (const x of r.items) { if (onPage) picked.delete(x.id); else picked.add(x.id); } syncTicks(); } }, onPage ? 'Unselect this page' : 'Select this page') : null,
         r.total > r.items.length ? h('button', { onclick: async (e) => {
-          const x = await busy(e.currentTarget, 'Picking…', () => guard(() => api('/api/archive?ids=1')));
+          const x = await busy(e.currentTarget, 'Selecting…', () => guard(() => api('/api/archive?ids=1')));
           if (x) { x.ids.forEach((i) => picked.add(i)); syncTicks(); }
-        } }, `Pick all ${r.total.toLocaleString()}`) : null,
+        } }, `Select all ${r.total.toLocaleString()}`) : null,
         ids.length ? h('button', { class: 'link', onclick: () => { picked.clear(); syncTicks(); } }, 'Clear') : null,
         h('span', { class: 'spacer' }),
         h('button', { disabled: !ids.length || !r.can_change, onclick: () => archiveJob('restore', [{ ids, keep_id: null }], ids.length, after, null, false, { done: reload }) },
@@ -4531,7 +4531,7 @@ async function viewArchive(v, again) {
   };
   const syncTicks = () => { boxes.forEach(([b, x, t]) => { b.checked = picked.has(x.id); t.classList.toggle('picked', b.checked); }); renderBar(); };
   r.items.forEach((x, i) => {
-    const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Pick ${x.filename}` });
+    const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Select ${x.filename}` });
     const tile = h('div', { class: 'blur-tile archive-tile', 'data-id': x.id });
     const toggle = (on, shift) => {
       if (shift && AR.last != null) {

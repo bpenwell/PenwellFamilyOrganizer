@@ -62,7 +62,7 @@ function keyNote(st) {
   return h('p', { class: 'small ait-note' }, st.unlocked ? 'Hand-Down Drive cloud comes with a product key. ' : 'AI tags need a product key. ',
     h('button', { class: 'link', onclick: () => { S.tool = 'licence'; renderView(); } }, 'Add your key'),
     st.buy_url ? [' · ', h('a', { href: st.buy_url, target: '_blank', rel: 'noopener' }, 'Get a key')] : null,
-    st.unlocked ? '. Or pick another way above.' : null);
+    st.unlocked ? '. Or select another way above.' : null);
 }
 
 function runPart(st, redraw) {

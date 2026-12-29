@@ -335,7 +335,7 @@ def _full(claims: dict) -> bool:
 def _full_words(claims: dict) -> str:
     n = claims.get("pcs") or 2
     return (f"Your key is already used on {n} computer{'' if n == 1 else 's'}. To use it here, type your email "
-            "and pick the computer it should replace.")
+            "and select the computer it should replace.")
 
 
 def count_computer(key: str, post=None) -> bool | None:
@@ -692,7 +692,7 @@ def remove_key() -> dict:
 
 def set_override(mode: str) -> dict:
     if mode not in ("auto", "off"):
-        raise ValueError("Pick on or off.")
+        raise ValueError("Select on or off.")
     with _lock:
         s = paths.settings()
         s["licence_override"] = mode

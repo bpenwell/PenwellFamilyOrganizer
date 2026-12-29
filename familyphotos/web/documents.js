@@ -101,7 +101,7 @@ async function loadDocuments(reset) {
   if (!DOC.items.length) {
     put(list, h('div', { class: 'empty' }, DOC.q || documentFilters().length
       ? 'No documents match that. Try fewer words, or clear the filters.'
-      : 'No documents yet. To add PDF, Word and text files, press Import, then Drive photos, pick This drive, and tick "Include documents".'));
+      : 'No documents yet. To add PDF, Word and text files, press Import, then Drive photos, select This drive, and tick "Include documents".'));
   }
   for (let i = from; i < DOC.items.length; i++) add(list, documentCard(DOC.items[i], i));
   documentLooks();

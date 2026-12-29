@@ -210,7 +210,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `foldernames.py` (a doubt or a range in one, "1970-1980 Farm", stays as written: `metadata.vague_date`, shown by the viewer as `date_said`) old folder names ("Fargo trip") stay on photos as tags (closest folder Events, outer ones Keywords, source `file`) when they're first sorted or come
     from another drive; `also_in` keeps the folder a photo that was here already had there (`file_changes` reason `also in`); `catch_up` once for older sorting
   * `phones.py` Import (was Import from phone, then Import photos). Another drive: `DriveSource`, folders ticked in the tree (`folderTree` in app.js, `/api/folders?path=`,
-    `/api/phones/pick`), kept as they were under `From other drives/<drive>/` until they're sorted. A phone, over the home Wi-Fi: "Whole albums" with the Immich app comes first (`immich.py`; the family asked for this), "Hand-picked" with the LocalSend app (`localsend.py`) is beside it; no cable
+    `/api/phones/pick`), kept as they were under `From other drives/<drive>/` until they're sorted. A phone, over the home Wi-Fi: "Whole albums" with the Immich app comes first (`immich.py`; the family asked for this), "Selected photos" with the LocalSend app (`localsend.py`) is beside it; no cable
     and no shortcut (the family asked for both to go). A camera or memory card with a drive letter (`FolderSource`, DCIM) is
     offered in one line on Drive photos only while it is plugged in: the page for phones never offers another way in (the family asked for this). "This drive" there is Refresh.
     Every file is written into its month folder as it arrives and read back whole first (`check_saved`); sorting is only suggested. "Already here" needs the
@@ -289,7 +289,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     full-size photo each one has, so the page stays quick while others are being deleted. `dates`: a thumbnail's date for its undated full-size photo, saved like one fixed by hand
   * `tones.py` pictures that are almost one color (black, white, any other; also black and white photos), measured on the grid tiles while the page is open
     (`Measurer`, table `thumb_tones`): the thumbnails first, every other photo when its tab "Plain photos" is opened. `flat`: nothing at all on it, so it can't show a
-    printed date and "Clear all" needn't wait for one. "Pick all" is never offered for black and white photos, and leaves out what was used or may show a date
+    printed date and "Clear all" needn't wait for one. "Select all" is never offered for black and white photos, and leaves out what was used or may show a date
   * `longtasks.py` Manage › Clean up › Long tasks (`web/longtasks.js`): every task that can take long, how it stands and how long it takes before anybody starts it (the family asked
     for this), ticked and started together (`server.start_tasks`). Times come from what `jobs.Job` tells about its own speed (`task-speeds.json`, app data folder), else a range from `GUESS`; videos
     count by length. A new task that can take long gets a line there (`BY_ITSELF` or `ASKED_FOR`, and `server._start_task`), with a short title as its name ("Finding Faces", docs/wording.md; the family asked for this).

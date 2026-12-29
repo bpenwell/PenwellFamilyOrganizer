@@ -1,6 +1,6 @@
 'use strict';
 /* Manage › Thumbnails: small pictures other programs made from the family's photos and videos (toolpics.py says why each is
-   listed). "Clear all" takes the sure ones on every page; the rest is only ever picked by hand, also with "Pick all" for pictures
+   listed). "Clear all" takes the sure ones on every page; the rest is only ever picked by hand, also with "Select all" for pictures
    that are almost one color (tones.py measures them while the page is open). */
 const TH = { group: 'sure', show: '', sort: '', again: false, kept: false, printed: false, page: 0, per: 60, picked: new Set(), last: null, seq: 0 };
 
@@ -102,9 +102,9 @@ window.viewThumbs = async function viewThumbs(v, again) {
     const ids = [...picked], onPage = r.items.length && r.items.every((x) => picked.has(x.id));
     put(bar,
       h('div', { class: 'row' },
-        h('b', {}, ids.length ? `${ids.length.toLocaleString()} picked` : 'Nothing picked'),
-        h('button', { disabled: !r.items.length, onclick: () => { for (const x of r.items) { if (onPage) picked.delete(x.id); else picked.add(x.id); } syncTicks(); } }, onPage ? 'Unpick this page' : 'Pick this page'),
-        !TH.kept && (['one', 'black', 'white'].includes(TH.show) || TH.group === 'plain') && r.total > r.items.length ? h('button', { class: 'thumbs-pick-all', onclick: (e) => pickAll(e.currentTarget) }, `Pick all ${r.total.toLocaleString()}`) : null,
+        h('b', {}, ids.length ? `${ids.length.toLocaleString()} selected` : 'Nothing selected'),
+        h('button', { disabled: !r.items.length, onclick: () => { for (const x of r.items) { if (onPage) picked.delete(x.id); else picked.add(x.id); } syncTicks(); } }, onPage ? 'Unselect this page' : 'Select this page'),
+        !TH.kept && (['one', 'black', 'white'].includes(TH.show) || TH.group === 'plain') && r.total > r.items.length ? h('button', { class: 'thumbs-pick-all', onclick: (e) => pickAll(e.currentTarget) }, `Select all ${r.total.toLocaleString()}`) : null,
         ids.length ? h('button', { class: 'link', onclick: () => { picked.clear(); syncTicks(); } }, 'Clear') : null,
         h('span', { class: 'spacer' }),
         TH.kept ? h('button', { disabled: !ids.length, onclick: () => keep(ids, false) }, 'Put back on the list')
@@ -125,7 +125,7 @@ window.viewThumbs = async function viewThumbs(v, again) {
   };
   const syncTicks = () => { boxes.forEach(([b, x, t]) => { b.checked = picked.has(x.id); t.classList.toggle('picked', b.checked); }); renderBar(); };
   const tiles = h('div', { class: 'blur-grid' }, r.items.map((x) => {
-    const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Pick ${x.filename}` });
+    const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Select ${x.filename}` });
     const toggle = (on, shift) => {
       const i = r.items.indexOf(x);
       const a = shift && TH.last != null ? r.items.findIndex((y) => y.id === TH.last) : -1;
@@ -136,7 +136,7 @@ window.viewThumbs = async function viewThumbs(v, again) {
     const tile = h('div', { class: 'blur-tile' },
       h('div', { class: 'blur-img' },
         x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb, true), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(r.items, r.items.indexOf(x), () => reload()) }) : h('div', { class: 'fd-noimg' }),
-        h('label', { class: 'blur-check', title: 'Pick (Shift picks a range)' }, box)),
+        h('label', { class: 'blur-check', title: 'Select (Shift selects a range)' }, box)),
       h('div', { class: 'blur-foot', onclick: (e) => { box.checked = !box.checked; toggle(box.checked, e.shiftKey); } },
         h('div', { class: 'small thumbs-why' }, x.why),
         x.held || x.alone || x.printed ? h('div', { class: 'small' },

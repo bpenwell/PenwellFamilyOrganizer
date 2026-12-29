@@ -438,7 +438,7 @@ class Numbers:
         body = req.json()
         kind, cents = body.get("kind"), body.get("cents")
         if kind not in NOTES:
-            self._refuse(400, "Pick one of the buttons")
+            self._refuse(400, "Select one of the buttons")
         note = {"id": f"{int(time.time() * 1000):013d}-{uuid.uuid4().hex[:6]}", "at": int(time.time()), "kind": kind}
         if kind in MONEY_NOTES:
             if type(cents) is not int or not 0 <= cents <= 10_000_000:
@@ -454,7 +454,7 @@ class Numbers:
         body = req.json()
         tier, pcs = body.get("tier"), body.get("pcs")
         if tier not in [t["id"] for t in self.app.s.tiers["tiers"]]:
-            self._refuse(400, "Pick a plan")
+            self._refuse(400, "Select a plan")
         if type(pcs) is not int or not 1 <= pcs <= 100:
             self._refuse(400, "Type how many computers, from 1 to 100")
         email = auth.careful_email(body.get("email"), "The key goes to this address.")
@@ -465,7 +465,7 @@ class Numbers:
         self._owner(req)
         body = req.json()
         if body.get("tier") not in [t["id"] for t in self.app.s.tiers["tiers"]]:
-            self._refuse(400, "Pick a plan")
+            self._refuse(400, "Select a plan")
         return self.app.start_checkout(self.app._tier(body["tier"]), None, auth.careful_email(body.get("email")), OWN, owner=True)
 
     def undo(self, req):

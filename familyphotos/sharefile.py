@@ -193,7 +193,7 @@ def collect(lib: Library, names: list[str], pictures: bool, sender: str, details
     everyone = _by_hand(lib)
     want = [everyone[k] for k in dict.fromkeys(str(n).lower() for n in names) if k in everyone]
     if not want:
-        raise CantShare("Pick at least one person.")
+        raise CantShare("Select at least one person.")
     who, photos = [], {}
     for i, e in enumerate(want):
         pics = [p for p in (_clean(p) for p in (faces.read_crop(lib, r["id"]) for r in _best(e["faces"])) if p) if p] if pictures else []
@@ -238,7 +238,7 @@ def make(lib: Library, names: list[str], pictures: bool, sender: str, details: b
     code = new_code()
     sealed = seal(data, code)
     if len(sealed) > MAX_FILE:
-        raise CantShare("That's too much for one file. Pick fewer people.")
+        raise CantShare("That's too much for one file. Select fewer people.")
     folder = downloads()
     os.makedirs(folder, exist_ok=True)
     n = 1

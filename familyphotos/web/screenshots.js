@@ -50,8 +50,8 @@ window.screenshotsPage = async function screenshotsPage(v, again) {
     const ids = [...picked], onPage = r.items.length && r.items.every((x) => picked.has(x.id));
     put(bar,
       h('div', { class: 'row' },
-        h('b', {}, ids.length ? `${ids.length.toLocaleString()} picked` : 'Nothing picked'),
-        h('button', { disabled: !r.items.length, onclick: () => { for (const x of r.items) { if (onPage) picked.delete(x.id); else picked.add(x.id); } syncTicks(); } }, onPage ? 'Unpick this page' : 'Pick this page'),
+        h('b', {}, ids.length ? `${ids.length.toLocaleString()} selected` : 'Nothing selected'),
+        h('button', { disabled: !r.items.length, onclick: () => { for (const x of r.items) { if (onPage) picked.delete(x.id); else picked.add(x.id); } syncTicks(); } }, onPage ? 'Unselect this page' : 'Select this page'),
         ids.length ? h('button', { class: 'link', onclick: () => { picked.clear(); syncTicks(); } }, 'Clear') : null,
         h('span', { class: 'spacer' }),
         SHOTS.kept ? h('button', { disabled: !ids.length, onclick: () => keep(ids, false) }, 'Put back on the list')

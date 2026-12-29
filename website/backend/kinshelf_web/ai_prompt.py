@@ -214,7 +214,7 @@ def _http_message(code, detail):
     if code == 403:
         return "This API key isn't allowed to use that model."
     if code == 404:
-        return "Anthropic doesn't know that model. Pick another model in the settings."
+        return "Anthropic doesn't know that model. Select another model in the settings."
     if code == 429:
         return "Too many requests for this API key right now. It tries again in a little while."
     if code in (529, 503):

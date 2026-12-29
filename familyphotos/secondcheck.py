@@ -542,7 +542,7 @@ class Check:
     def _words(self) -> str:
         r = self.result
         n = sum(r[k] for k in BAD)
-        return f"Your second copy on {self.name} has everything{' you picked' if r.get('apart') else ''}." if not n else f"{diag.n_of(n, 'file')} on {self.name} {'needs' if n == 1 else 'need'} a look."
+        return f"Your second copy on {self.name} has everything{' you selected' if r.get('apart') else ''}." if not n else f"{diag.n_of(n, 'file')} on {self.name} {'needs' if n == 1 else 'need'} a look."
 
     # ---- copying over what is missing
     def _fill(self) -> None:

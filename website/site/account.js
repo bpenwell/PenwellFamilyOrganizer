@@ -81,7 +81,7 @@ function render(a) {
     const me = asking.who === a.email, left = (a.invites_allowed || 0) - (a.members || []).length;
     const when = asking.ago < 90 ? "just now" : `${Math.round(asking.ago / 60)} minutes ago`;
     $("#as-title").textContent = me ? "Unlock Hand-Down Drive?" : `Unlock Hand-Down Drive for ${asking.who}?`;
-    $("#as-text").textContent = me ? `Someone typed ${a.email} in the app ${when}. If that was you, ${asking.full ? "pick a computer below" : "press Approve"}.`
+    $("#as-text").textContent = me ? `Someone typed ${a.email} in the app ${when}. If that was you, ${asking.full ? "select a computer below" : "press Approve"}.`
       : `They asked ${when}. ` + (asking.seat ? "They already have a key from you, so this uses no new one."
         : left > 0 ? `This gives them one of your ${left} remaining family keys.`
           : a.invites_allowed ? "All your family keys are in use. Take one back below first."
@@ -90,7 +90,7 @@ function render(a) {
     $("#as-yes").disabled = noSeat;
     $("#as-yes").classList.toggle("hidden", !!asking.full);
     $("#as-full").innerHTML = asking.full ? `
-      <p>${me ? "Your" : "Their"} key is already on ${asking.full.length} computer${asking.full.length === 1 ? "" : "s"}. Pick the one to replace; it goes back to the free version.</p>
+      <p>${me ? "Your" : "Their"} key is already on ${asking.full.length} computer${asking.full.length === 1 ? "" : "s"}. Select the one to replace; it goes back to the free version.</p>
       <ul class="members">${asking.full.map((c, i) => `<li><span>${computer(c, i)}</span>
         <button type="button" class="btn small" data-replace="${esc(c.id)}" aria-label="Replace computer ${i + 1}">Replace</button></li>`).join("")}</ul>
       ${owner && a.plan && !a.invites_allowed ? '<p class="fine">Is it for someone else in your family? The Family plan has a key for each person.</p>' : ""}` : "";

@@ -282,7 +282,7 @@ def look(lib: Library) -> dict:
 def listing(lib: Library, seen: dict, params: dict) -> dict:
     """One page of the list. `seen`: from `look`. ?group=sure|check|plain (every other photo that is almost one color), ?kept=1, ?all=1 answers every id "all at once" would take, and with
     &printed=1 also the ones that may show a date nobody has read yet.
-    ?show= only these colors (`tones.SHOWS`), ?sort=small|plain, and ?ids=1 answers every id of that list for "Pick all": without what
+    ?show= only these colors (`tones.SHOWS`), ?sort=small|plain, and ?ids=1 answers every id of that list for "Select all": without what
     somebody used, and without the ones that may show a date."""
     one = lambda k, d="": (params.get(k) or [d])[0]  # noqa: E731
     leaving = params.get("leaving") or set()

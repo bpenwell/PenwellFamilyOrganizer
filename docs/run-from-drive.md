@@ -65,4 +65,4 @@ searches and plays for free, and adds their own key to organize. Anyone holding 
 * **SmartScreen and antivirus.** The exe is unsigned until signing is turned on (`signing.md`). Do that before
   selling preloaded drives, so Windows shows the publisher instead of "unknown publisher".
 * **Two copies.** Only one copy runs at a time. Starting the drive's copy while a computer copy is open brings
-  the open one forward; pick the drive there.
+  the open one forward; select the drive there.

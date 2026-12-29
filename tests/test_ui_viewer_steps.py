@@ -208,7 +208,7 @@ def test_similar_photos_say_why_and_only_what_belongs_is_ticked(page):  # noqa: 
     boxes = pg.locator(".similar-pick input")
     assert [boxes.nth(i).is_checked() for i in range(4)] == [True, True, False, True]  # the open photo comes first
     assert pg.locator(".similar-pick label span.small").all_inner_texts() == ["This photo", "Same day · Same place", "Nearby", "Looks alike"]
-    assert pg.is_visible("button:text-is('Pick a folder for 3…')")
+    assert pg.is_visible("button:text-is('Select a folder for 3…')")
     pg.wait_for_timeout(400)
     if shot := os.environ.get("SHOT"):
         pg.screenshot(path=shot)

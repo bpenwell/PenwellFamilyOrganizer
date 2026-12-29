@@ -133,7 +133,7 @@ def test_the_other_drive_is_only_asked_about_for_a_whole_tab(page, env, monkeypa
 
 
 def test_a_whole_page_takes_a_second_question(page, env):  # noqa: F811
-    page.click("button:text-is('Pick this page')")
+    page.click("button:text-is('Select this page')")
     page.click(".sticky-bar button.danger:has-text('Archive or delete')")
     page.click(".modal button.danger:text-is('Delete for good…')")
     page.wait_for_selector(".modal:has-text('for good?')")

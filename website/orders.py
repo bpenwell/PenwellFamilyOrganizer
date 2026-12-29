@@ -446,7 +446,7 @@ It can take a day before the first scan shows up. It's going to:
 When it arrives:
   1. Plug it into your computer.
   2. On Windows, open the drive and double-click HandDownDrive. On a Mac or Linux, get the app free at
-     {app.s.site_url}/download and pick the drive in it. START HERE on the drive says the same.
+     {app.s.site_url}/download and select the drive in it. START HERE on the drive says the same.
   3. Copy your photos onto it, and keep your originals until you've looked through the copy.
 
 Not there within 10 business days, or something wrong with it? Please {emails._contact(app.s)}: we send another
@@ -526,7 +526,7 @@ def backup(store, path):
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
-        raise Stop("That file exists already. Pick a new name: a backup never replaces another.") from None
+        raise Stop("That file exists already. Select a new name: a backup never replaces another.") from None
     except OSError as e:
         raise Stop(f"Couldn't write there: {e.strerror}.") from None
     with os.fdopen(fd, "w", encoding="utf-8") as f:

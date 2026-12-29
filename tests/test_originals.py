@@ -85,7 +85,7 @@ def test_phone_page_holds_copies_until_asked(page):  # noqa: F811
     assert "smaller copies" in phone.locator("#copies-title").inner_text()
     assert not phone.is_visible("#pick") and not phone.is_visible("#progress")
     page.wait_for_selector(".ph-phone[data-phase=held]", timeout=10000)
-    assert "picked 2" in page.locator(".ph-phone").inner_text()
+    assert "selected 2" in page.locator(".ph-phone").inner_text()
     rx._sync_job()  # with the import page closed, a phone waiting for an answer keeps the import on
     assert not rx._background_over(time.time()) and "waiting for an answer" in rx.ctl.note
     assert rx.added == 0

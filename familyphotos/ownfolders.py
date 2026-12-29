@@ -151,7 +151,7 @@ def check_name(lib: Library, name: str) -> str:
     if not name:
         raise CantMove("Type a label, like Property.")
     if name.lower() in TAKEN:
-        raise CantMove(f"“{name}” already means that a folder isn't in your library. Pick another word.")
+        raise CantMove(f"“{name}” already means that a folder isn't in your library. Select another word.")
     return next((n for n in names(lib) if n.lower() == name.lower()), name)
 
 
@@ -170,7 +170,7 @@ def set_label(lib: Library, path: str, name: str | list[str], inside: bool = Fal
     ensure_schema(c)
     said = {check_name(lib, n) for n in ([name] if isinstance(name, str) else name)}
     if not said:
-        raise CantMove("Pick at least one label.")
+        raise CantMove("Select at least one label.")
     new = [n for n in said if n not in names(lib)]
     if new:
         lib.meta_set(NAMES, json.dumps([*json.loads(lib.meta_get(NAMES) or "[]"), *new]))
@@ -257,13 +257,13 @@ def check_place(lib: Library, path: str, private: bool = False) -> str:
 
     parts = [p for p in re.split(r"[\\/]+", str(path or "")) if p.strip()]
     if not parts:
-        raise CantMove("Pick a folder. Photos can't be put at the top of the drive.")
+        raise CantMove("Select a folder. Photos can't be put at the top of the drive.")
     if any(p in (".", "..") or ":" in p for p in parts):
         raise CantMove("That folder isn't on the drive.")
     rel = "/".join(parts)
     lib_rel = (reorganize._lib_rel(lib) or "").lower()
     if any(p.lower() in SKIP_DIRS or p.startswith((".", "$")) for p in parts) or (lib_rel and (rel.lower() + "/").startswith(lib_rel + "/")):
-        raise CantMove("That folder is kept for the computer or for Hand-Down Drive. Pick another one.")
+        raise CantMove("That folder is kept for the computer or for Hand-Down Drive. Select another one.")
     if not os.path.isdir(lib.abs_path(rel)):
         raise CantMove("That folder isn't on the drive any more.")
     if not all(safety.real_folder(lib.abs_path("/".join(parts[:i]))) for i in range(1, len(parts) + 1)):
@@ -272,7 +272,7 @@ def check_place(lib: Library, path: str, private: bool = False) -> str:
     if said:
         raise CantMove(f"That folder belongs to {said}, so photos can't be put into it.")
     if not private and labels.private_check(lib)(rel):
-        raise CantMove("That folder is private. Pick another one, or change it in Manage › Folders › Your folders.")
+        raise CantMove("That folder is private. Select another one, or change it in Manage › Folders › Your folders.")
     return rel
 
 
@@ -376,7 +376,7 @@ def _open(lib: Library, to: str) -> str:
     to = check_place(lib, to)
     if labels.outside(lib)(to + "/x"):
         if any(v == "work" and (to.lower() + "/").startswith(k.lower() + "/") for k, v in labels.read(lib).items()):
-            raise CantMove("That folder is left out of your library. Pick another one, or change it in Manage › Folders › Your folders.")
+            raise CantMove("That folder is left out of your library. Select another one, or change it in Manage › Folders › Your folders.")
         labels.open_for_sorting(lib, [to])  # what's in it now stays out of the library
     return to
 

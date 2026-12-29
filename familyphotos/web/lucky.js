@@ -95,7 +95,7 @@
       show(r);
       fetchNext();
     } catch (e) {
-      toast(`Couldn't pick a photo: ${e.message || e}`, e);
+      toast(`Couldn't select a photo: ${e.message || e}`, e);
     } finally {
       L.busy = false;
     }
@@ -307,7 +307,7 @@
         filtBox,
         h('button', { class: 'lk-close', onclick: close, 'aria-label': 'Close', title: 'Close (Esc)' }, icon('close'))),
       h('div', { class: 'lk-bottom' },
-        h('div', { class: 'lk-cap', 'aria-live': 'polite' }, h('div', { class: 'lk-ago' }, 'Picking a photo…')),
+        h('div', { class: 'lk-cap', 'aria-live': 'polite' }, h('div', { class: 'lk-ago' }, 'Selecting a photo…')),
         h('div', { class: 'lk-bar' },
           btn('lk-back', 'Back', 'The one before (←)', back, icon('left')),
           h('button', { class: 'lk-btn lk-go primary', title: 'Another random photo (Space)', onclick: (e) => { e.currentTarget.blur(); another(); } }, h('span', { class: 'lucky-die', 'aria-hidden': 'true' }, icon('dice')), ' Another one'),
@@ -350,7 +350,7 @@
       const items = d.items;
       put(box,
         h('h2', { class: 'home-h' }, 'A day from the past',
-          infoTip('One day picked at random from your library.')),
+          infoTip('One day selected at random from your library.')),
         h('div', { class: 'home-yh' },
           h('span', {}, `${longDate(d.date)}${d.ago != null && d.ago > 0 ? ` · ${agoText(d.ago).toLowerCase()}` : ''}${d.event ? ` · ${d.event}` : ''}`),
           d.count > items.length ? h('span', { class: 'muted' }, `${items.length} of ${d.count}`) : null,

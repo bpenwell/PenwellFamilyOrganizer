@@ -11,7 +11,7 @@ slowness is in the disk, not in the database. On a 46,000-photo test catalog eve
 | --- | --- |
 | **Thumbnail cache on the computer.** Thumbnails are copied to `%LOCALAPPDATA%\FamilyPhotos\thumb-cache` the first time they're shown, and a background copier fills in the rest (newest first, paused between files, stops if the computer has less than 5 GB free). | After the first pass every thumbnail comes from the internal SSD. The drive still holds the real copy, and the cache can be deleted at any time. |
 | **Browser caches thumbnails for a week** (`immutable`) | Going back to a year you already looked at doesn't touch the disk at all. |
-| **Year filters use the date index** (a range instead of `substr`) | Picking a year or a decade no longer reads every row. |
+| **Year filters use the date index** (a range instead of `substr`) | Selecting a year or a decade no longer reads every row. |
 | **SQLite: 64 MB page cache, memory-mapped reads, temp in memory** | Fewer trips to the drive for the catalog itself. |
 | **Grid only adds new pages** instead of redrawing everything, the first page is smaller (120), and selection just toggles CSS | Scrolling and selecting stay smooth with thousands of photos loaded. |
 | **Out-of-date answers are dropped** | Clicking several years quickly shows the last one you clicked, not whichever answer arrived last. |

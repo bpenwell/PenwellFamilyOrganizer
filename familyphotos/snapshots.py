@@ -508,7 +508,7 @@ def _put_back(moved: dict) -> None:
 def restore(lib_dir: str, copy_id: str) -> None:
     """Put a copy in the damaged catalog's place. The copy itself stays where it is."""
     if copy_id not in {c["id"] for c in copies(lib_dir)}:
-        raise CantRestore("That copy isn't there any more. Pick another one.")
+        raise CantRestore("That copy isn't there any more. Select another one.")
     where, name = copy_id.split(":", 1)
     info = paths.read_json(os.path.join(lib_dir, "library.json"), {}) or {}
     src = os.path.join(drive_dir(lib_dir) if where == "drive" else pc_dir(info.get("id")), name)
@@ -517,7 +517,7 @@ def restore(lib_dir: str, copy_id: str) -> None:
     try:
         _copy(src, part, None)
         if _damage(part):
-            raise CantRestore("That copy is damaged too. Pick another one, or start over.")
+            raise CantRestore("That copy is damaged too. Select another one, or start over.")
         moved = _set_aside(lib_dir)
         try:
             os.replace(part, db)

@@ -613,7 +613,7 @@ class PetJob:
 def _ids(ids) -> list[int]:
     out = [int(i) for i in ids or []]
     if not out:
-        raise ValueError("Pick some pets first.")
+        raise ValueError("Select some pets first.")
     return out
 
 

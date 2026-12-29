@@ -26,7 +26,7 @@ def open_import(page):
 
 
 def by_hand(page):
-    """The import page explains Immich first. This presses "Hand-picked" (LocalSend) and waits for its code."""
+    """The import page explains Immich first. This presses "Selected photos" (LocalSend) and waits for its code."""
     page.wait_for_selector(".ph-apps [data-app=localsend]")
     if page.get_attribute(".ph-apps [data-app=localsend]", "aria-pressed") != "true":
         page.click(".ph-apps [data-app=localsend]")

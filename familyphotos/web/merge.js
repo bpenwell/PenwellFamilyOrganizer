@@ -4,7 +4,7 @@
    drive is only read, and nothing anybody set by hand here is replaced. */
 
 const MERGE = { pick: null, photos: false, answers: {}, keep: new Set(), timer: null }; // keep: 'speech' and 'pets' that aren't wanted
-const MERGE_FLOW = ['Pick the drive', 'Check the people', 'Add the names', 'Done'];
+const MERGE_FLOW = ['Select the drive', 'Check the people', 'Add the names', 'Done'];
 const MERGE_ACTIVE = ['working', 'paused', 'waiting', 'stopping'];
 
 window.mergeCardStatus = () => 'From another drive in the family';
@@ -74,7 +74,7 @@ const mergeImport = (volume_id) => { Object.assign(PH, { dismissed: true, pickNe
 function mergePick(box, info, look, reload) {
   if (!info.drives.some((d) => d.volume_id === MERGE.pick)) MERGE.pick = info.drives.length === 1 ? info.drives[0].volume_id : null;
   const go = h('button', { class: 'primary merge-look', disabled: !MERGE.pick || !!info.busy, onclick: async (e) => { if (MERGE.photos) { mergeImport(MERGE.pick); return; } await busy(e.currentTarget, 'Starting…', () => mergeLook(MERGE.pick)); reload(); } });
-  const says = () => { go.textContent = MERGE.photos ? 'Pick folders to copy' : 'Check the people'; };
+  const says = () => { go.textContent = MERGE.photos ? 'Select folders to copy' : 'Check the people'; };
   says();
   const what = (photos, title, text) => h('label', { class: 'clone-drive merge-what', 'data-photos': String(photos) }, h('input', { type: 'radio', name: 'merge-what', checked: MERGE.photos === photos, onchange: () => { MERGE.photos = photos; says(); } }),
     h('span', { class: 'clone-drive-text' }, h('b', {}, title), h('span', { class: 'small muted' }, text)));
@@ -87,7 +87,7 @@ function mergePick(box, info, look, reload) {
       : h('div', { class: 'empty merge-none' }, h('p', {}, 'No other drive with Hand-Down Drive on it is plugged in.'), h('p', { class: 'small muted' }, 'Plug in the drive the names are on, then look again.')),
     info.drives.length ? [h('h3', {}, 'What do you want from it?'), h('div', { class: 'clone-drives' },
       what(false, 'Names and tags only', 'For the photos you already have.'),
-      what(true, 'Photos too', 'You pick the folders first.'))] : null,
+      what(true, 'Photos too', 'You select the folders first.'))] : null,
     h('div', { class: 'row' }, go, h('button', { onclick: reload }, 'Look again')),
     info.busy ? h('p', { class: 'small warn' }, info.busy) : null,
     h('div', { class: 'merge-file' }, h('h3', {}, 'Did someone email you a file?'), h('p', { class: 'small muted' }, 'You don\'t need their drive.'),
@@ -279,7 +279,7 @@ async function mergeDiffers(box, reload) {
   };
   let total = r.total;
   const head = h('p', { class: 'muted', role: 'status' });
-  const count = (by) => { total += by; head.textContent = total ? `${plural(total, 'place')} to compare. Yours stays unless you pick the other one.` : ''; };
+  const count = (by) => { total += by; head.textContent = total ? `${plural(total, 'place')} to compare. Yours stays unless you select the other one.` : ''; };
   count(0);
   put(box, h('h2', {}, 'Where you and they disagree'), head,
     h('div', { class: 'merge-differ-list' }, r.items.length ? r.items.map((e) => h('div', { class: 'merge-differ', 'data-id': e.id, 'data-kind': e.kind },

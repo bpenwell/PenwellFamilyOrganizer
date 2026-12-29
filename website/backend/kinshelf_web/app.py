@@ -293,13 +293,13 @@ class App:
             raise ApiError(403, "Hand-Down Drive isn't on sale yet. Join the waitlist and we'll email you when it is.")
         body = req.json()
         if not body.get("tier") and not body.get("drive"):
-            raise ApiError(400, "Pick a plan or a drive")
+            raise ApiError(400, "Select a plan or a drive")
         tier = self._tier(body["tier"]) if body.get("tier") else None
         drive = self._drive(body["drive"]) if body.get("drive") else None
         if drive and drive.get("sold_out"):   # only here: older orders of this drive still ship and refund
             raise ApiError(409, f"The {drive['name']} is sold out right now. Nothing was charged.")
         if drive and not tier and self.s.tiers["drives"].get("needs_key"):
-            raise ApiError(400, "Every drive comes with a key. Pick Personal or Family.")
+            raise ApiError(400, "Every drive comes with a key. Select Personal or Family.")
         return self.start_checkout(tier, drive, auth.careful_email(body.get("email")), self.numbers.ref_of(req, body.get("ref")),
                                    gift=body.get("gift") is True and tier is not None)
 
@@ -993,7 +993,7 @@ class App:
             user = self.store.get_user(user["email"])   # with the new family key on it
         lic = self._ask_licence(user, ask)
         if yes and lic and ask.get("computer") and not self._use(lic, ask["computer"], body.get("replace")):
-            raise ApiError(409, "This key is already on as many computers as it covers. Pick the one to replace.")
+            raise ApiError(409, "This key is already on as many computers as it covers. Select the one to replace.")
         user["unlock"] = {**ask, "state": "yes" if yes else "no"}
         self.store.put_user(user)
         return self._summary(user)
@@ -1081,7 +1081,7 @@ class App:
         platform = str(body.get("platform") or "")
         lists = waitlist.open_lists(self.s)
         if platform not in lists:
-            raise ApiError(400, "Pick " + ", ".join(lists.values()))
+            raise ApiError(400, "Select " + ", ".join(lists.values()))
         email = auth.careful_email(body.get("email"), "Our one email goes to this address.")
         if body.get("consent") is not True:
             raise ApiError(400, "Tick the box so we may email you when it's ready")

@@ -33,7 +33,7 @@ def ask(page, path):  # noqa: F811
 
 
 def delete_page(page):  # noqa: F811
-    page.click("button:text-is('Pick this page')")
+    page.click("button:text-is('Select this page')")
     page.click(".blur-bar button.danger")
     if page.locator(".modal .archive-choice").count():
         page.click(".modal button.danger")

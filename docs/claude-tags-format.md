@@ -132,7 +132,7 @@ Rules the importer applies:
 
 ## 3. Known places (`known-places.json`)
 
-Written by the app when someone selects photos and picks **This is…**. The agent reads it on every run
+Written by the app when someone selects photos and presses **This is…**. The agent reads it on every run
 and may add `visual_cues` it noticed. Format:
 
 ```json

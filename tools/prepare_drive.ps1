@@ -10,7 +10,7 @@
     powershell -ExecutionPolicy Bypass -File tools\prepare_drive.ps1 -Order ord_abc123
 
   1. downloads the newest release and checks it against GitHub's own SHA-256, before any drive is touched
-  2. lists the USB drives, shows everything about the one you pick, and erases it only after you type ERASE and its number
+  2. lists the USB drives, shows everything about the one you select, and erases it only after you type ERASE and its number
   3. formats it exFAT (Windows and Mac read it), copies the app, START HERE.txt and the notices file if the release has one
   4. asks you to unplug the drive and plug it back in, then reads everything again, so the check can't come from memory
   5. saves a small log with the drive's serial number, for the order
@@ -54,7 +54,7 @@ $Guide = @'
 HAND-DOWN DRIVE: START HERE
 
 1. On a Windows 10 or 11 computer, double-click HandDownDrive (it may show as HandDownDrive.exe).
-   On a Mac or Linux, get the app free at https://handdowndrive.com/download, open it and pick this drive.
+   On a Mac or Linux, get the app free at https://handdowndrive.com/download, open it and select this drive.
 
 2. Windows may say "Windows protected your PC". It says that about programs it doesn't know yet.
    Click "More info", then "Run anyway".

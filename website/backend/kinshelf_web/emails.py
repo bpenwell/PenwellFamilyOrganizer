@@ -365,7 +365,7 @@ When it arrives:
   1. Plug it into your computer.
   2. On Windows, open the drive and double-click HandDownDrive.exe. If Windows says "Windows protected your PC",
      click More info, then Run anyway: it says that about new programs.
-     On a Mac or Linux, get the app free at {s.site_url}/download and pick the drive in it.
+     On a Mac or Linux, get the app free at {s.site_url}/download and select the drive in it.
   3. Copy your photos onto it. Already use Hand-Down Drive on another drive? Open that one, click Manage,
      Share and back up, then Copy drive, and choose the new drive: every name, tag and story goes with it.
 

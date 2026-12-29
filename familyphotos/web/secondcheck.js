@@ -122,8 +122,8 @@ window.secondCheckPanel = async function secondCheckPanel(box) {
     if (r.apart) notes.unshift(h('p', { class: 'small sc-apart' }, `${plural(r.apart, 'file')} ${r.apart === 1 ? 'is' : 'are'} only on this drive${r.apart_labels.length ? `, because ${r.apart_labels.join(' and ')} ${r.apart_labels.length === 1 ? 'isn\'t' : 'aren\'t'} on the copy` : ''}.`));
     if (r.passed) {
       return h('div', { class: 'panel sc-result sc-passed' },
-        h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, icon('check')), h('b', {}, r.apart ? 'This copy has everything you picked' : 'Your second copy has everything')),
-        h('p', {}, `All ${plural(r.files, 'file')} (${fmtBytes(r.bytes)}) ${r.apart ? 'you picked' : 'on this drive'} are on ${where} too. Checked ${fmtDate(r.at)}.`),
+        h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, icon('check')), h('b', {}, r.apart ? 'This copy has everything you selected' : 'Your second copy has everything')),
+        h('p', {}, `All ${plural(r.files, 'file')} (${fmtBytes(r.bytes)}) ${r.apart ? 'you selected' : 'on this drive'} are on ${where} too. Checked ${fmtDate(r.at)}.`),
         h('p', { class: 'small muted' }, 'Photos you add from now on aren\'t on it until you copy them too.'),
         h('div', { class: 'sc-lists' }, notes), plug, h('div', { class: 'row' }, go('Check again', 'again'), go('Read every file again', 'new', 'link')));
     }
@@ -187,7 +187,7 @@ window.secondCheckPanel = async function secondCheckPanel(box) {
         t.cant ? null : h('div', { class: 'sc-where small' }, at, h('button', { class: 'link', onclick: async () => {
           into.hidden = !into.hidden;
           if (!into.children.length) await tree(t, (p) => { SC.folders[t.root] = p; SC.pick = t.root; radio.checked = true; go.disabled = !!info.busy; say(); })(into);
-        } }, 'Pick a folder')), into));
+        } }, 'Select a folder')), into));
     });
     return h('div', { class: 'sc-pick' }, h('h3', {}, 'Which drive has the copy?'),
       info.targets.length ? h('div', { class: 'sc-drives' }, cards) : h('div', { class: 'empty' }, h('p', {}, 'No other drive is plugged in.'), h('p', { class: 'small muted' }, 'Plug in the drive with your second copy, then look again.')),

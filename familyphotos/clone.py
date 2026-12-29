@@ -168,11 +168,11 @@ def into(t: dict, folder: str) -> dict:
     """The target `t`, with the copy in a folder at the top of that drive (a new one, or one that's there)."""
     name = folder.strip()
     if not t.get("can_folder"):
-        raise CantClone("The copy can't go into a folder on this drive. Look again and pick where it goes.")
+        raise CantClone("The copy can't go into a folder on this drive. Look again and select where it goes.")
     if not name or len(name) > 80 or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.startswith((".", "$")) or name.endswith(".") or _RESERVED.fullmatch(name):
         raise CantClone('That name can\'t be used for a folder. Leave out signs such as / : ? * and don\'t start or end with a dot.')
     if name.lower() in SYSTEM_TOP or name.lower() in ("users", drives.LIB_DIR.lower()):
-        raise CantClone("That folder belongs to the computer. Pick another one.")
+        raise CantClone("That folder belongs to the computer. Select another one.")
     at = os.path.join(t["root"], name)
     if os.path.lexists(at):
         try:
@@ -182,9 +182,9 @@ def into(t: dict, folder: str) -> dict:
         except (OSError, StopIteration):
             fine = False
         if not fine:
-            raise CantClone("That name is taken by something else on the drive. Pick another one.")
+            raise CantClone("That name is taken by something else on the drive. Select another one.")
         if os.path.exists(os.path.join(at, drives.LIB_DIR)):
-            raise CantClone("That folder has a Hand-Down Drive library in it already. Pick another folder.")
+            raise CantClone("That folder has a Hand-Down Drive library in it already. Select another folder.")
     d = drives.in_folder({**t, "library": None}, name)
     return {**d, "resume": False, "update": None, "cant": None, "can_folder": False}
 
@@ -216,7 +216,7 @@ def targets(lib: Library) -> list[dict]:
             if info.get("cloned_from") == lib.info.get("id") and info.get("cloned_at") and d.get("library_on") == "drive":
                 update = {"made": info["cloned_at"], "updated": info.get("updated_at")}
             else:
-                why = "It already has a Hand-Down Drive library. Pick an empty drive."
+                why = "It already has a Hand-Down Drive library. Select an empty drive."
         if d.get("in_folder") and not resume and not update:
             continue  # somebody else's copy in a folder: the drive itself is on the list
         free_choice = not (resume or why or update or empty)
@@ -873,7 +873,7 @@ class Cloner:
         need = os.path.getsize(self.lib.db_path) + sum(s for src, rel, s, g in items if not self._already(src, rel, s))
         free = shutil.disk_usage(os.path.dirname(self.root) if self.target.get("in_folder") else self.root).free
         if need + HEADROOM > free:
-            raise CantClone(f"The drive needs {_gb(need + HEADROOM)} free and has {_gb(free)}. Pick a bigger drive, "
+            raise CantClone(f"The drive needs {_gb(need + HEADROOM)} free and has {_gb(free)}. Select a bigger drive, "
                             "or leave out archived photos or other folders.")
         os.makedirs(self.dest_lib, exist_ok=True)
         paths.write_json(os.path.join(self.dest_lib, IN_PROGRESS),

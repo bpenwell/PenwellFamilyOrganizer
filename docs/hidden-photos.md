@@ -11,7 +11,7 @@ Every photo has one of four levels:
 
 Favorite, Normal and Low priority are `photos.priority` (1, 0, -1). They only change the order of searches
 (words in the search box); browsing by date, folder or event keeps date order. They can be set in the viewer
-and with Priority… on the bar for picked photos, filtered in the Filters panel, and "favorites" in the search
+and with Priority… on the bar for selected photos, filtered in the Filters panel, and "favorites" in the search
 box finds only starred photos.
 
 ## Why hiding can't be a flag
@@ -50,7 +50,7 @@ altogether and keeps it only in encrypted form.
 * The unlocked key lives only in the app's memory, locks after 15 minutes without use, and is dropped when the
   library closes. Hidden previews and files are served from memory with `Cache-Control: no-store`.
 * The Hidden photos page gets the whole list while it's unlocked and searches, filters and sorts it itself, so what is
-  typed there never reaches the catalog or a log. A photo that is filtered out is unpicked, so Put back and Delete only
+  typed there never reaches the catalog or a log. A photo that is filtered out is unselected, so Put back and Delete only
   ever touch what is on the page. "Lock now" clears the filters. It opens from Manage, from Filters on the Photos tab, and
   from the line above a search for "hidden".
 * Put back unseals the file to its old place (or beside it), and restores the catalog row, tags, faces,

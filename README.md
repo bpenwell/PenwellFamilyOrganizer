@@ -33,8 +33,8 @@ and it arrives by email right after paying.
 ## What it does
 
 * **Photos straight from your phone.** Press **Import**, then **Phone photos**. Whole albums come over your home Wi-Fi with Immich,
-  or pick photos by hand with LocalSend. Both are free phone apps by other people. No cable, and nothing goes through a cloud.
-* **Any drive.** On start it lists every connected drive and opens the one you pick. The last one
+  or select photos by hand with LocalSend. Both are free phone apps by other people. No cable, and nothing goes through a cloud.
+* **Any drive.** On start it lists every connected drive and opens the one you select. The last one
   you used is offered first.
 * **The library travels with the drive.** Tags, people, events and previews are stored in a
   `_PhotoLibrary` folder on the drive with paths relative to the drive root, so copying the whole
@@ -79,12 +79,12 @@ and it arrives by email right after paying.
    The Mac downloads join a [release](../../releases) later than the others, and some releases get none. The page always gives the newest there is.
 2. Open it. The app has its own window, and closing that quits the app. On Linux the window needs Chrome, Chromium, Edge or Brave;
    without one the app opens in your browser, and Manage › Settings and help › Close app ends it.
-3. Pick the drive. The first time, choose **Look for photos here**. Big drives take a while; later looks only
+3. Select the drive. The first time, choose **Look for photos here**. Big drives take a while; later looks only
    look at new or changed files.
 
 Video previews are made with the ffmpeg that ships inside the app. Videos scanned by an older version get their previews in the background the next time a library is opened.
 
-**Duplicates:** Manage › Clean up › Duplicates lists exact copies and look-alikes (resized or re-saved copies). Pick the one to keep; its copies' tags and stories go to it. Then choose for the others: **Archive** moves them out of the way on the same drive, and Manage › Clean up › Archive can put them back. **Delete for good** removes them, and that can't be undone.
+**Duplicates:** Manage › Clean up › Duplicates lists exact copies and look-alikes (resized or re-saved copies). Select the one to keep; its copies' tags and stories go to it. Then choose for the others: **Archive** moves them out of the way on the same drive, and Manage › Clean up › Archive can put them back. **Delete for good** removes them, and that can't be undone.
 
 **Wrong dates:** "Wrong date?" in the photo viewer offers the dates of the same photo's copies and its neighbours in the folder, or a typed date. Fixes are saved in the catalog straight away. Manage › Clean up › Dates puts them into the files too (the EXIF date of JPEGs and any date in the file name), after a preview, with backups and an undo.
 

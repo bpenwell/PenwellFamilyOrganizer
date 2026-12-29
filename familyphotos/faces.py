@@ -1690,7 +1690,7 @@ def name_faces(lib: Library, face_ids, name: str, match: bool = True) -> dict:
     ids = _ids(face_ids)
     name = (name or "").strip()
     if not ids or not name:
-        raise ValueError("Pick some faces and type a name.")
+        raise ValueError("Select some faces and type a name.")
     from .people import several_people
 
     if several_people(name):
@@ -1742,7 +1742,7 @@ def name_group(lib: Library, seen, rest, out, name: str, match: bool = True) -> 
     seen = [i for i in seen if i not in out]
     name = (name or "").strip()
     if not seen or not name:
-        raise ValueError("Pick some faces and type a name.")
+        raise ValueError("Select some faces and type a name.")
     from .people import several_people
 
     if several_people(name):
@@ -1790,7 +1790,7 @@ def not_person(lib: Library, face_ids, name: str | None = None, match: bool = Tr
     join the group of whoever it is."""
     ids = _ids(face_ids)
     if not ids:
-        raise ValueError("Pick some faces first.")
+        raise ValueError("Select some faces first.")
     _edited(lib)
     c = lib.conn()
     for fid in ids:
@@ -1863,7 +1863,7 @@ def set_unknown(lib: Library, face_ids) -> dict:
     still name them later. Nothing is hidden or thrown away."""
     ids = _ids(face_ids)
     if not ids:
-        raise ValueError("Pick some faces first.")
+        raise ValueError("Select some faces first.")
     _edited(lib)
     c = lib.conn()
     c.execute(
@@ -1885,7 +1885,7 @@ def set_stranger(lib: Library, face_ids, rest=()) -> dict:
     what doesn't clearly belong stays (``left``). A face somebody named stays named."""
     ids = _ids(face_ids)
     if not ids:
-        raise ValueError("Pick some faces first.")
+        raise ValueError("Select some faces first.")
     _edited(lib)
     c = lib.conn()
     free = f"status IN ('ok','stranger') AND {UNNAMED.replace('f.', '')}"
@@ -1918,7 +1918,7 @@ def not_stranger(lib: Library, face_ids) -> dict:
     """"No stranger after all", or Undo: back to the faces without a name, in a group again where they look alike."""
     ids = _ids(face_ids)
     if not ids:
-        raise ValueError("Pick some faces first.")
+        raise ValueError("Select some faces first.")
     _edited(lib)
     c = lib.conn()
     back = []

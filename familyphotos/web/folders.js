@@ -169,12 +169,12 @@ window.moveToFolder = function moveToFolder(what, { sent, after } = {}) {
   let to = null;
   FOLD.read.clear();  // a folder made in File Explorer a moment ago is there too
   const n = what.ids ? what.ids.length : 0;
-  const chosen = h('p', { class: 'fo-chosen', role: 'status' }, 'Pick a folder.');
+  const chosen = h('p', { class: 'fo-chosen', role: 'status' }, 'Select a folder.');
   const pick = (path) => {
     to = path || null;
     go.disabled = !to;
     make.disabled = false;
-    put(chosen, to ? ['Into ', h('b', {}, to.split('/').join(' › '))] : 'Pick a folder, or make a new one here.');
+    put(chosen, to ? ['Into ', h('b', {}, to.split('/').join(' › '))] : 'Select a folder, or make a new one here.');
   };
   const nav = folderNav({ onpick: pick, target: true });
   const used = PREF.get('foldersUsed', []).filter((p) => p !== what.folder);
@@ -341,9 +341,9 @@ window.labelsPanel = async function foldersPanel(box) {
   const drawBar = () => {
     bar.hidden = !picked.size;
     shots.classList.toggle('selecting', picked.size > 0);
-    put(bar, h('b', {}, `${picked.size.toLocaleString()} picked`),
+    put(bar, h('b', {}, `${picked.size.toLocaleString()} selected`),
       h('button', { class: 'primary', onclick: () => window.moveToFolder({ ids: [...picked] }, { sent: clear }) }, 'Move to folder…'),
-      picked.size < total ? h('button', { onclick: pickAll }, `Pick all ${total.toLocaleString()}`) : null,
+      picked.size < total ? h('button', { onclick: pickAll }, `Select all ${total.toLocaleString()}`) : null,
       h('button', { class: 'link', onclick: clear }, 'Clear'));
   };
   const clear = () => { picked.clear(); shots.querySelectorAll('.fo-shot').forEach((c) => c.classList.remove('selected')); drawBar(); };
@@ -360,7 +360,7 @@ window.labelsPanel = async function foldersPanel(box) {
     drawBar();
   };
   const tile = (it, i) => {
-    const c = h('div', { class: 'cell fo-shot' + (picked.has(it.id) ? ' selected' : ''), 'data-i': i, tabindex: 0, role: 'button', 'aria-label': `${it.filename}. Enter opens it, Space picks it.`, title: `${it.filename}\n${fmtDate(it.taken_at, true)}`, style: { '--r': String(cellRatio(it)) }, draggable: 'true' },
+    const c = h('div', { class: 'cell fo-shot' + (picked.has(it.id) ? ' selected' : ''), 'data-i': i, tabindex: 0, role: 'button', 'aria-label': `${it.filename}. Enter opens it, Space selects it.`, title: `${it.filename}\n${fmtDate(it.taken_at, true)}`, style: { '--r': String(cellRatio(it)) }, draggable: 'true' },
       it.thumb ? h('img', { src: thumbSrc(it.id, it.thumb), loading: 'lazy', decoding: 'async', alt: it.filename, draggable: 'false' }) : h('div', { class: 'noimg' }, it.filename),
       it.kind === 'video' ? h('span', { class: 'vid' }, withIcon('play', 'video')) : null, h('span', { class: 'sel', 'aria-hidden': 'true', onclick: (e) => { e.stopPropagation(); toggle(i, e.shiftKey); } }));
     c.addEventListener('click', (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey || picked.size) toggle(i, e.shiftKey); else openViewerList(photos, i, redraw); });
@@ -378,7 +378,7 @@ window.labelsPanel = async function foldersPanel(box) {
     let grid = shots.querySelector('.grid');
     if (!more || !grid) {
       put(shots, total ? [h('h3', {}, plural(total, 'photo'), h('span', { class: 'small muted' }, ` in ${folderName(at)} itself`)), h('div', { class: 'row fo-shots-tools' },
-        h('button', { onclick: pickAll }, 'Pick all')), grid = h('div', { class: 'grid' })] : null);
+        h('button', { onclick: pickAll }, 'Select all')), grid = h('div', { class: 'grid' })] : null);
       if (!total) { drawNone(); return drawBar(); }
     }
     photos.slice(from).forEach((it, i) => grid.append(tile(it, from + i)));
@@ -405,8 +405,8 @@ window.labelsPanel = async function foldersPanel(box) {
     list.hidden = total > 0;
     if (total !== 0 || !at) return;
     put(list, h('div', { class: 'fo-none' }, h('p', {}, h('b', {}, 'No photos in here yet.')),
-      h('p', { class: 'muted' }, 'Pick some in Photos, or in another folder, then press “Move to folder…”.'),
-      h('button', { onclick: () => { resetFilterOnly(); S.q = ''; S.view = 'photos'; showLibrary(); } }, 'Pick photos')));
+      h('p', { class: 'muted' }, 'Select some in Photos, or in another folder, then press “Move to folder…”.'),
+      h('button', { onclick: () => { resetFilterOnly(); S.q = ''; S.view = 'photos'; showLibrary(); } }, 'Select photos')));
   };
   const drawList = (folders) => {
     const inside = list.contains(document.activeElement);

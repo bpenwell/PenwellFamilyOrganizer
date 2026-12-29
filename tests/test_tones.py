@@ -89,7 +89,7 @@ def test_lists_by_color_and_size(lib, env):  # noqa: F811
     assert small[:3] == ["blue.jpg", "scene4.jpg", "scene3.jpg"] and small[-1] == "scene0.jpg"
     plain = _names(lib, seen, sort="plain")
     assert "scene" not in "".join(plain[:6]) and plain[4:8] == _names(lib, seen, sort="plain", limit="4", offset="4")
-    # "Pick all" leaves out what somebody used
+    # "Select all" leaves out what somebody used
     ids = _ids(lib)
     lib.conn().execute("UPDATE photos SET priority=1 WHERE id=?", (ids[f"{APPLE}/2005/moon.jpg"],))
     lib.conn().commit()
@@ -195,13 +195,13 @@ def test_clearing_black_ones_on_every_page(page, env, monkeypatch):  # noqa: F81
     show, sort = page.locator("select[aria-label=Show]"), page.locator("select[aria-label=Sort]")
     page.wait_for_function("!document.querySelector('.thumbs-colors').textContent", timeout=60000)
     show.select_option("black")
-    page.wait_for_selector(".thumbs-pick-all:has-text('Pick all 74')")
+    page.wait_for_selector(".thumbs-pick-all:has-text('Select all 74')")
     assert page.locator(".blur-tile").count() == 60 and page.locator(".thumbs-all").count() == 0
     assert "Almost one color (76)" in show.inner_text()
     _shot(page, "tones-black")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.click(".thumbs-pick-all")
-    page.wait_for_selector(".blur-bar b:has-text('74 picked')")
+    page.wait_for_selector(".blur-bar b:has-text('74 selected')")
     page.click("button:has-text('Archive or delete…')")
     page.wait_for_selector(".modal:has-text('14 of these are on other pages')")
     page.click(".modal button.danger")

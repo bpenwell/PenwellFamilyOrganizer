@@ -99,7 +99,7 @@ Refund in Stripe › Payments › the payment › Refund. A full refund stops th
 > Let's go one step at a time:
 > 1. Unplug the drive, wait 5 seconds and plug it straight into the computer (not through a hub), then try another USB port.
 > 2. Does it show in File Explorer under **This PC**? If it does, open it and double-click HandDownDrive. On a Mac it shows in Finder on the left, and you
->    open Hand-Down Drive from Applications and pick the drive there.
+>    open Hand-Down Drive from Applications and select the drive there.
 > 3. If it doesn't, try it on another computer.
 >
 > If your computer offers to **format**, **initialize** or **erase** the drive, say no: formatting erases everything on it. Tell me what you see and I'll help from there.
