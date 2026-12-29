@@ -284,7 +284,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `blur.py` sharpness score from each preview, Manage › Blurry and filter; "it's fine" marks (`photos.blur_ok`)
   * `screenshots.py` Manage › Screenshots (`web/screenshots.js`): `judge` lists a picture only for a reason the page shows (`shot` 2 surely: the phone's note
     in the file, its name or its first folder, no camera; 1 maybe: a PNG the size of a phone screen in `SCREENS`). `RULES` up = everything is judged again from the catalog;
-    the note is read once per file (`shot_note`, `Finder`); `shot_ok` is what somebody kept. "Clear all" is `clearable`: sure ones nobody used (`toolpics.held`).
+    the note is read once per file (`shot_note`, `Finder`); `shot_ok` is what somebody kept. "Clear all" is `to_clear`: every sure one, and the ones somebody used by hand (`toolpics.held(by_hand=True)`: never a name found by itself or an event's name) once the box in its dialog is ticked.
     One picture, one list: Thumbnails and Plain photos leave out everything listed here (`shots`), kept or not
   * `toolpics.py` Manage › Thumbnails (`web/toolpics.js`): small pictures other programs made, each for a reason (`WHY`: folder, name, Apple library, album cover, a script's output folder), judged by where
     it was first (`lineage.origins`). "Clear all" leaves out what the family used (`held`: named face or pet, story, heart, own tag or date), thumbnails with no full-size photo here (`full_size`, group

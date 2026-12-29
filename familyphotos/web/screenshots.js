@@ -1,6 +1,6 @@
 'use strict';
 /* Manage › Screenshots (screenshots.py): pictures of a phone or computer screen, each with the reason it is listed.
-   Nothing goes by itself. "Clear all" takes the sure ones nobody did anything with, on every page; Maybe is only ever picked by hand. */
+   Nothing goes by itself. "Clear all" takes the sure ones on every page, and the ones somebody used too once its box is ticked; Maybe is only ever picked by hand. */
 
 const SHOTS = { group: 'sure', kept: false, page: 0, per: 60, picked: new Set(), last: null, seq: 0 };
 
@@ -37,10 +37,15 @@ window.screenshotsPage = async function screenshotsPage(v, again) {
   const remove = (ids, opts = {}) => deleteFlow([{ ids, keep_id: null }], done, { ...opts, done: ifStayed(reload) });
   const clearAll = async (btn) => {
     const got = await busy(btn, 'Counting…', () => guard(() => api('/api/screenshots?all=1')));
-    if (!got || !got.ids.length) return;
-    const stay = r.sure - got.ids.length;
-    remove(got.ids, { page: true, intro: ['This takes the screenshots on every page, not only this one.',
-      stay > 0 ? `${plural(stay, 'picture stays', 'pictures stay')}, because you used ${stay === 1 ? 'it' : 'them'}, for example with a story, a heart or a tag.` : ''].filter(Boolean).join(' ') });
+    if (!got || !(got.ids.length + got.used.length)) return;
+    const n = got.used.length, only = !got.ids.length;  // only ones somebody used are left: then those are what it is about
+    // the box asks the same question again with the other number, so the title and the buttons always say how many go
+    const ask = (all) => {
+      const box = h('input', { type: 'checkbox', class: 'shots-used', checked: all, onchange: () => { close(); ask(box.checked); } });
+      const close = remove(all ? [...got.ids, ...got.used] : got.ids, { page: true, intro: only ? `You used ${n === 1 ? 'this one' : 'these'}, for example with a story, a heart or a tag.` : 'This takes the screenshots on every page, not only this one.',
+        also: n && !only ? h('p', {}, h('label', { class: 'pick-label' }, box, ` Also take the ${n === 1 ? 'one' : n.toLocaleString()} you used, for example with a story, a heart or a tag`)) : null });
+    };
+    ask(only);
   };
   const bar = h('div', { class: 'sticky-bar blur-bar' });
   const pager = () => reviewPager(SHOTS, r.total, go);
@@ -59,7 +64,7 @@ window.screenshotsPage = async function screenshotsPage(v, again) {
             onclick: () => swipeReview(r.items.map((x) => ({ key: x.id, items: [x], suggest: null, label: x.why })), { onDone: done, keep: keepShot }) }, 'Swipe review') : null,
           h('button', { disabled: !ids.length, onclick: () => keep(ids, true) }, 'Keep these'),
           h('button', { class: 'danger', disabled: !ids.length, onclick: () => remove(ids) }, 'Archive or delete…'),
-          r.all ? h('button', { class: 'primary shots-all', onclick: (e) => clearAll(e.currentTarget) }, `Clear all ${r.all.toLocaleString()}…`) : null]),
+          SHOTS.group === 'sure' && r.sure ? h('button', { class: 'primary shots-all', onclick: (e) => clearAll(e.currentTarget) }, `Clear all ${(r.all || r.sure).toLocaleString()}…`) : null]),
       h('div', { class: 'row small' },
         SHOTS.kept ? null : h('span', { class: 'seg', role: 'group', 'aria-label': 'Which ones' }, tab('sure', 'Screenshots', r.sure), tab('maybe', 'Maybe', r.maybe)),
         SHOTS.kept ? null : infoTip('"Maybe" are pictures exactly as big as a phone screen. "Clear all" never takes them.', 'What are these lists?'),
@@ -68,7 +73,7 @@ window.screenshotsPage = async function screenshotsPage(v, again) {
   };
   const { tiles, syncTicks } = reviewTiles(r.items, SHOTS, {
     open: (i) => openViewerList(r.items, i, () => reload()), changed: renderBar,
-    foot: (x) => h('div', { class: 'small shots-why' }, x.why, x.held && !SHOTS.kept && SHOTS.group === 'sure' ? h('span', { class: 'badge ok', style: { marginLeft: '6px' }, title: 'Clear all leaves this one here' }, x.held) : null) });
+    foot: (x) => h('div', { class: 'small shots-why' }, x.why, x.held && !SHOTS.kept && SHOTS.group === 'sure' ? h('span', { class: 'badge ok', style: { marginLeft: '6px' }, title: 'Clear all leaves this one here unless you say so' }, x.held) : null) });
   put(v, h('main', { class: 'content blur-view shots-view' },
     h('h2', { style: { margin: 0 } }, 'Screenshots ', infoTip('Found by their name, their folder or a note the phone leaves in the file. A picture taken with a camera is never listed.')),
     SHOTS.kept ? h('p', { class: 'muted' }, 'Pictures you kept.')

@@ -8,6 +8,7 @@ from familyphotos import screenshots
 
 from .test_app import env, scan  # noqa: F401  (fixture)
 from .test_ui_organize import page  # noqa: F401  (fixture)
+from .waiting import wait_for
 
 CHAT = [("Are you coming on Sunday?", 0), ("Yes! We bring the cake", 1), ("Alex wants to see the boat", 0), ("Then we go to the lake after lunch", 1)]
 
@@ -79,13 +80,24 @@ def test_keep_clear_all_and_maybe(page, shots, env):  # noqa: F811
     # every sure one but the favorite, and back again
     page.click(".shots-all")
     page.wait_for_selector(".modal:has-text('Archive or delete 7 files?')")
-    assert "every page" in page.inner_text(".modal") and "1 picture stays, because you used it" in page.inner_text(".modal")
+    assert "every page" in page.inner_text(".modal") and "Also take the one you used" in page.inner_text(".modal")
+    # with the box ticked it takes the whole list, and the title and the button say so
+    page.check(".modal .shots-used")
+    page.wait_for_selector(".modal:has-text('Archive or delete 8 files?') button:has-text('Archive 8 files')")
+    assert page.locator(".modal").count() == 1
+    page.uncheck(".modal .shots-used")
+    page.wait_for_selector(".modal:has-text('Archive or delete 7 files?')")
     _shot(page, "ask")
     page.click(".modal .actions button.primary")
     page.wait_for_function("document.querySelectorAll('.blur-tile').length === 1", timeout=20000)
     assert not os.path.exists(os.path.join(env, "Phone", "Screenshot_20230101-101500.png"))
+    # only the one somebody used is left: "Clear all" is about that one now, so nobody goes page by page
+    page.click(".shots-all:has-text('Clear all 1')")
+    page.wait_for_selector(".modal:has-text('You used this one')")
+    page.click(".modal .actions button.primary")
+    wait_for(lambda: not os.path.exists(os.path.join(env, "Phone", "Screenshots", "recipe.png")), "archiving the last one")
     # Maybe: listed apart, and never all at once
     page.click(".shots-view .seg button:has-text('Maybe')")
     page.wait_for_selector(".shots-why:has-text('Same size as a phone screen')")
     assert page.locator(".shots-all").count() == 0
-    assert screenshots.count(shots) == 2 and not page.errors
+    assert screenshots.count(shots) == 1 and not page.errors

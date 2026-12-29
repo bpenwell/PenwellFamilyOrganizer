@@ -206,9 +206,10 @@ def _waiting(c, ids) -> set[int]:
         if not _sure_date(r) and (not r["looked"] or r["date"] and r["answer"] != "no")}
 
 
-def held(lib: Library, ids, stills=()) -> dict[int, str]:
+def held(lib: Library, ids, stills=(), by_hand: bool = False) -> dict[int, str]:
     """What somebody did with a picture, for the ones that "all at once" leaves alone. `stills`: a yes to the date printed on one of
-    these makes it a date set by hand, and that is no reason to keep it."""
+    these makes it a date set by hand, and that is no reason to keep it. `by_hand`: only what somebody did with this very picture, so
+    no name the app or the AI found by itself and no name or place of a whole event."""
     c = lib.conn()
     q = json.dumps(sorted(ids))
     some = "(SELECT value FROM json_each(?))"
@@ -226,6 +227,17 @@ def held(lib: Library, ids, stills=()) -> dict[int, str]:
         asks.append(("Used for a pet", f"SELECT photo_id FROM pets WHERE name IS NOT NULL AND source!='suggested' AND photo_id IN {some}"))
     if _has(c, "faces"):
         asks.append(("Used for a person", f"SELECT photo_id FROM faces WHERE person IS NOT NULL AND person_source!='suggested' AND photo_id IN {some}"))
+    if by_hand:
+        asks = [
+            ("You added a tag", "SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
+                                " LEFT JOIN events e ON e.id=p.event_id WHERE pt.source='user' AND pt.status!='rejected'"
+                                " AND NOT (t.grp='Events' AND t.name=COALESCE(e.name,'') COLLATE NOCASE)"
+                                f" AND NOT (t.grp='Places' AND t.name=COALESCE(e.place,'') COLLATE NOCASE) AND pt.photo_id IN {some}"),
+            *asks[1:4]]
+        if _has(c, "pets"):
+            asks.append(("Used for a pet", f"SELECT photo_id FROM pets WHERE name IS NOT NULL AND source='user' AND status='ok' AND photo_id IN {some}"))
+        if _has(c, "faces"):
+            asks.append(("Used for a person", f"SELECT photo_id FROM faces WHERE person IS NOT NULL AND person_source='user' AND status='ok' AND photo_id IN {some}"))
     out, stills = {}, set(stills)
     for why, sql in asks:  # the last one that fits is shown: people come before everything else
         out.update((r[0], why) for r in c.execute(sql, (q,)) if why != "You set its date" or r[0] not in stills)
