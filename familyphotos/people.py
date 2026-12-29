@@ -366,7 +366,7 @@ def save_details(lib: Library, name: str, fields: dict, links: list[dict] | None
 
 def graph(lib: Library, together_min: int = 1, max_together: int = 20000) -> dict:
     """The People map: everybody with a name, the links the family set, who is photographed together (pairs in at
-    least ``together_min`` photos, strongest first) and the ``groups`` they're shown in (circles.py)."""
+    least ``together_min`` photos, strongest first), the ``groups`` they're shown in and how close those are to each other, ``bonds`` (circles.py)."""
     c = lib.conn()
     counts = {r[0]: r[1] for r in c.execute(
         "SELECT t.name, COUNT(pt.photo_id) FROM tags t LEFT JOIN photo_tags pt ON pt.tag_id=t.id AND pt.status!='rejected'"
@@ -402,4 +402,5 @@ def graph(lib: Library, together_min: int = 1, max_together: int = 20000) -> dic
                       "relation": i.get("relation"), "location": i.get("location"),
                       "work_school": i.get("work_school"), "known_from": i.get("known_from"),
                       "birth_date": i.get("birth_date")})
-    return {"nodes": nodes, "links": links, "together": together, "groups": circles.groups(nodes, links, together)}
+    groups = circles.groups(nodes, links, together)
+    return {"nodes": nodes, "links": links, "together": together, "groups": groups, "bonds": circles.bonds(groups, nodes, links, together)}

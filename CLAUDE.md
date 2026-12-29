@@ -86,8 +86,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `Engine` reads a blank line of the widest size first: with a narrow one first, OpenCV 5.1 ends the whole app on Windows at the next wide one
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
-  * `circles.py` who stands together on the People map (`viewPeopleMap` in people.js): links somebody entered hold tightest (the family asked for this), a couple with their children is a home, and a child
-    with a family has a home of its own under the parents' one, joined by lines; everybody else by the photos they share, measured against how many each is in. Flat on purpose, with no graph library
+  * `circles.py` who stands together on the People map (`web/peoplemap.js`): links somebody entered hold tightest (the family asked for this), a couple with their children is a home, and a child
+    with a family has a home of its own near the parents' one; everybody else by the photos they share, measured against how many each is in. `bonds` says how close every two groups are.
+    The map is one connected drawing (the family asked for it: 2D, no cards in rows, no dots): every group an island of its own color, and the room between two islands follows from `close`,
+    so near and far mean something. Everybody with a name is on it, a bigger picture for more photos. No graph library
   * `diag.py` error ids with stack traces, "Report problem" details (was Copy diagnostics), watches every catalog save (who holds the
     write lock, saves over 2 s logged), finds other copies of the app still running
   * `licensing.py` product keys (docs/licensing.md): offline Ed25519 check of website keys, key in settings.json and on
@@ -337,7 +339,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage tools `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
-    `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
+    `people.js` the People page (face sorter, faces in the viewer, People details), `peoplemap.js` the People map, `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
     `suggest.js` search suggestions, `organize.js` Sort photos page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` the Slideshow (full-screen random photos, themes) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
 * `.github/workflows/build.yml` tests, builds and releases for Windows and Linux; `mac.yml` does the same for Macs beside it and adds the .dmg files to the release
   when they pass, because GitHub's Macs can keep a job waiting for hours: one release at a time, then the newest that waits, so many releases never get Mac files. Never link to

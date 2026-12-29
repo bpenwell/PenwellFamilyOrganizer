@@ -1,6 +1,6 @@
 """The groups on the People map (circles.py): homes from the links somebody entered, circles from the photos."""
 from familyphotos import people
-from familyphotos.circles import groups
+from familyphotos.circles import bonds, groups
 
 from .test_faces import env, lib  # noqa: F401  (fixtures)
 
@@ -90,3 +90,24 @@ def test_the_map_asks_for_no_least_number_of_photos(lib):  # noqa: F811
     g = people.graph(lib)
     assert {n for x in g["groups"] for n in x["people"]} >= {"Sam", "Alex", "Theo"}
     assert by(g["groups"], "Sam") is by(g["groups"], "Alex")  # one photo together is enough
+
+
+def test_how_close_two_groups_are():
+    home, team, club = ["Frank", "Jo", "Theo"], ["Ana", "Ben", "Cy"], ["Kim", "Lee"]
+    nodes = [{"name": n, "photos": 200} for n in home + ["Ellen", "Bobby", "Maria"] + team + club] + N(Once=1)
+    ts = [(a, b, 100) for g in (team, club) for i, a in enumerate(g) for b in g[i + 1:]] + [("Theo", n, 40) for n in team] + [("Theo", "Kim", 2)]
+    gs = groups(nodes, FRANK, T(*ts))
+    bs = bonds(gs, nodes, FRANK, T(*ts))
+    at = {n: i for i, g in enumerate(gs) for n in g["people"]}
+    close = {frozenset((b["a"], b["b"])): b for b in bs}
+
+    def of(a, b):
+        return close.get(frozenset((at[a], at[b])))
+
+    # a parent before many photos, many photos before a few, and nothing at all has no row
+    assert 1.2 > of("Frank", "Ellen")["close"] > of("Theo", "Ana")["close"] > of("Theo", "Kim")["close"] > 0
+    assert (of("Frank", "Ellen")["x"], of("Frank", "Ellen")["kind"], of("Frank", "Ellen")["y"]) == ("Frank", "parent", "Ellen")
+    assert of("Theo", "Ana")["photos"] == 40 and of("Theo", "Ana")["kind"] is None
+    assert of("Ana", "Kim") is None and not any(at["Once"] in (b["a"], b["b"]) for b in bs)
+    assert [b["close"] for b in bs] == sorted((b["close"] for b in bs), reverse=True)
+    assert bonds([], [], [], []) == []
