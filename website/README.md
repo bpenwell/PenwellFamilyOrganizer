@@ -121,7 +121,7 @@ the `cryptography` package.
 * **Keys page.** Opened from an emailed link (`account.html#link=…`, 7 days), which the page swaps for a
   30-day session in the browser tab. "Email me a link" sends a fresh one (at most one per 10 minutes, and
   the same answer whether or not the email has keys). "Sign out everywhere" ends every link and session.
-* **Personal to Family** (`upgrades.py`). The keys page offers Family for the difference between today's two prices (while a deal makes both cost the same, there is no offer). The key keeps its id and its
+* **Personal to Family** (`upgrades.py`). The keys page offers Family for the difference between today's two prices (while a deal makes both cost the same, the move is free: one press, no payment page, an order of $0). The key keeps its id and its
   computers and is signed again with the bigger plan, so the old text and the new one both work and nobody is locked out. It is a Family key
   while one of the payments for the move stands. If the first payment is refunded too, the key stops and the owner gets a "REFUND NEEDED" email
   for the rest. On Stripe it uses the Family product with the smaller amount, and discount codes don't apply. The numbers page counts the money, not

@@ -249,7 +249,7 @@ def summarize(raw, settings, costs, days, now):
         if drive and drive not in costs["drive_cost_cents"]:
             sold["cost_unknown"] += 1   # a drive with no cost in costs.json: better said than guessed
             continue
-        left = left_after_costs(costs, paid, drive, tax)
+        left = left_after_costs(costs, paid, drive, tax) if paid or not more else 0   # a free move never went through Stripe
         sold["left"] += left
         kind = names.get((o.get("tier"), drive, more))
         if kind:
