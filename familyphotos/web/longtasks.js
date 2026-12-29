@@ -1,5 +1,5 @@
 'use strict';
-/* Manage › Clean up › Long tasks (longtasks.py): every task that can take long, how it stands and how long it takes, before anybody starts
+/* Manage › Long tasks (longtasks.py): every task that can take long, how it stands and how long it takes, before anybody starts
    it. What is paused comes ticked, so one press goes on with it after a restart. Uses app.js's helpers. */
 (function () {
   const LT = { lib: null, picks: null, open: false };  // what is ticked, for this library, until the app is reloaded
@@ -63,7 +63,7 @@
   }
 
   function pickRow(t, changed) {
-    const words = [leftWords(t), extra(t)].filter(Boolean).join(' · ');
+    const words = statusLines([leftWords(t), extra(t)].filter(Boolean).join(' · '));
     const text = h('div', { class: 'lt-text' }, h('div', {}, h('b', {}, t.name), ' ', tip(t)), h('div', { class: 'small muted' }, words));
     if (t.setup && t.state !== 'paused') {
       return h('div', { class: 'lt-row', 'data-task': t.key }, h('span'), text, time(t),
@@ -75,7 +75,7 @@
   }
 
   function pageRow(p) {
-    const words = [p.part ? 'Not finished' : '', leftWords(p), p.part ? 'It goes on where it stopped.' : ''].filter(Boolean).join(' · ');
+    const words = statusLines([p.part ? 'Not finished' : '', leftWords(p), p.part ? 'It goes on where it stopped.' : ''].filter(Boolean).join(' · '));
     return h('div', { class: 'lt-row', 'data-task': p.key }, h('span'),
       h('div', { class: 'lt-text' }, h('div', {}, h('b', {}, p.name), ' ', tip(p)), h('div', { class: 'small muted' }, words)), time(p),
       h('button', { class: 'lt-setup', onclick: () => openTool(p.page) }, `${p.part ? 'Continue' : PAGE_BUTTONS[p.page]} ›`));
@@ -157,6 +157,27 @@
     h('div', { class: 'lt-bar', hidden: true }, go, sum, all), problems, live, pick, done);
     put(pick, h('p', { class: 'muted' }, 'Counting what\'s left…'));
     load();
+  };
+
+  // For the box on Manage and the row on Clean up and the checklist: how the tasks stand, asked apart from the other counts so
+  // those never wait for it. "Ready" are the ones Start can begin.
+  const SUM = { lib: null, text: '' };
+  let sumTimer = null;
+  window.taskCounts = () => (S.lib && SUM.lib === S.lib.id ? SUM.text : '');
+  window.followTasks = async (alive, draw) => {
+    clearTimeout(sumTimer);
+    const lib = S.lib && S.lib.id, r = await apiRaw('/api/tasks').catch(() => null);
+    if (!alive()) return;
+    if (r && r.tasks) {
+      const n = (...s) => r.tasks.filter((t) => s.includes(t.state)).length;
+      const going = n('working', 'waiting'), paused = n('paused'), ready = r.tasks.filter((t) => t.state === 'todo' && !t.setup && !t.elsewhere).length;
+      const text = [going ? `${going} in progress` : '', paused ? `${paused} paused` : '', ready ? `${ready} ready to start` : ''].filter(Boolean).join(' · ');
+      const was = window.taskCounts();
+      Object.assign(SUM, { lib, text });
+      if (text !== was) draw();
+    }
+    clearTimeout(sumTimer);
+    sumTimer = setTimeout(() => { if (alive()) window.followTasks(alive, draw); }, 10000);
   };
 
   // On Manage: what is waiting for somebody to press Resume, as after a restart
