@@ -1,4 +1,5 @@
-"""The AI behind Hand-Down Drive cloud: Claude Haiku on Amazon Bedrock, called with the function's own AWS permission (no key).
+"""Claude Haiku on Amazon Bedrock for Hand-Down Drive cloud, called with the function's own AWS permission (no key). Asked when `aiModel` in
+infra/cdk.json names it; at the moment that is Gemma 4 (open_models.py), because Bedrock doesn't offer Claude Haiku 5.5 to our account.
 
 Every request goes through a Bedrock project of ours that keeps nothing: neither the previews nor the answers
 (infra/handdowndrive_infra/ai_setup makes the project and checks that; without one nothing is sent). boto3 comes with Lambda.

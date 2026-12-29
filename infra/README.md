@@ -100,21 +100,25 @@ Stripe charges per sale, not per month: 2.9% + $0.30 for US cards (about $1.43 o
 plus 0.5% with Stripe Tax on and 1.5% more for cards from outside the US.
 Traffic spikes only cost more past the free allowances; the Budget alarm is the backstop.
 
-Cloud tagging is the one piece that costs per use. It is on the AWS bill, under Bedrock: about $0.17 for 1,000 photos (an estimate).
+Cloud tagging is the one piece that costs per use. It is on the AWS bill, under Bedrock: about $0.14 for 1,000 photos (measured with 12 public ones).
 
 ## AI tags
 
-The deploy sets it up by itself (`handdowndrive_infra/ai_setup/`): it makes a Bedrock project named `hand-down-drive-cloud` that
-keeps nothing (`dataRetention` mode `none`), and says hello to the model. When that doesn't work, the site deploys anyway and
-AI tags stay closed. `https://handdowndrive.com/api/tag/check` says whether the AI answers, and why not. To run the setup
-again, raise `SETUP` in `site_stack.py`. When the model stays silent, the output `AiOthers` says which others answer this account and what its limits are. The model is also tried once an hour (rule `AiTryAgain`), so when AWS offers it to this account later,
-AI tags open by themselves.
+The AI is Google's open model Gemma 4 31B on Amazon Bedrock. **One setting says who is asked: `aiModel` in `cdk.json`.**
 
-**When Bedrock says the model "is not available for this account"** (`AiSetupSays` in the deploy's outputs has its words), the site can ask
-Anthropic itself. Make a key in the [Claude Console](https://platform.claude.com/settings/keys) with a monthly spend limit, then in CloudShell
-`python3 infra/deploy.py ai key`, or by hand: Systems Manager › Parameter Store › Create, name `/handdowndrive/anthropic-api-key`, type SecureString.
-It is used within a minute, and Bedrock again once it's deleted. Anthropic may keep previews and answers for up to 30 days, Bedrock keeps nothing, so
-`website/site/privacy.html` has to say which one it is.
+| `aiModel` | Who | What it keeps |
+| --- | --- | --- |
+| `google.gemma-4-31b` | Gemma 4 on Bedrock (`bedrock-mantle`) | nothing |
+| `us.anthropic.claude-haiku-5-5` | Claude on Bedrock; not offered to our account so far, so it is tried once an hour (rule `AiTryAgain`) | nothing |
+| `claude-haiku-5-5` | Anthropic itself, with a key: `python3 infra/deploy.py ai key`, or Parameter Store › `/handdowndrive/anthropic-api-key`, SecureString | up to 30 days |
+
+Other models on Bedrock work too, once their price is in `website/backend/kinshelf_web/open_models.py`; docs/ai-tags.md, "Which AI", says how to compare them.
+`website/site/privacy.html` and the app's own words have to name the one that is used.
+
+The deploy sets it up by itself (`handdowndrive_infra/ai_setup/`): it makes a Bedrock project named `hand-down-drive-cloud` that
+keeps nothing (data retention `none`), checks that, and says hello to the model. When that doesn't work, the site deploys anyway and
+AI tags stay closed; the output `AiSetupSays` has Amazon's words. `https://handdowndrive.com/api/tag/check` says whether the AI answers, and why not.
+To run the setup again, raise `SETUP` in `site_stack.py`.
 
 What keeps the cost down, from the inside out:
 

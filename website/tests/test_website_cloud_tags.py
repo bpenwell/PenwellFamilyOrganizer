@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
 from kinshelf_web import ai_prompt, anthropic_api, cloud_tags, licence  # noqa: E402
 from kinshelf_web.app import App, Request  # noqa: E402
 from kinshelf_web.bedrock import WORST, Bedrock, cost  # noqa: E402
+from kinshelf_web.open_models import OpenModel  # noqa: E402
 from kinshelf_web.config import Settings  # noqa: E402
 from kinshelf_web.store import DynamoStore, FileStore  # noqa: E402
 
@@ -142,7 +143,7 @@ def test_without_the_project_nothing_is_sent_or_made_up():
     app = site()
     app.cloud.ai = None
     assert call(app, app.ann)[0] == 423
-    assert call(app, method="GET", path="/api/tag/check")[1] == {"open": False, "works": False, "asks": "", "at": 0, "why": "NotSetUp"}
+    assert call(app, method="GET", path="/api/tag/check")[1] == {"open": False, "works": False, "asks": "", "model": "", "at": 0, "why": "NotSetUp"}
 
 
 def test_a_failed_try_gives_the_photos_back_but_its_cost_counts(capsys):
@@ -280,25 +281,34 @@ def test_the_words_dynamodb_gets():
 
 
 # ---- straight to Anthropic ----
-def test_a_saved_key_is_found_without_a_deploy_and_goes_before_bedrock(capsys, monkeypatch):
+def test_one_setting_says_who_is_asked():
+    def who(**kw):
+        app = site()
+        app.s.__dict__.update(kw)
+        return cloud_tags.CloudTags(app).ai
+    assert isinstance(who(ai_project="proj_1"), OpenModel) and who(ai_project="proj_1").project == "proj_1"
+    assert isinstance(who(ai_project="proj_1", ai_model="us.anthropic.claude-haiku-5-5"), Bedrock)
+    assert who(ai_project="") is None and who(ai_model="claude-haiku-5-5") is None   # without a project or a key nothing is sent
+
+
+def test_a_key_for_anthropic_is_found_without_a_deploy(capsys, monkeypatch):
     kept, now = {}, [0]
     app = site()
+    app.s.ai_model, app.s.ssm_prefix = "claude-haiku-5-5", "/p"
+    app.cloud = cloud_tags.CloudTags(app)
     app.cloud._key = anthropic_api.KeyInSSM("/p", get=lambda name: kept.get(name, ""), clock=lambda: now[0])
-    assert isinstance(app.cloud.ai, AI)
+    assert app.cloud.ai is None
     kept["/p/anthropic-api-key"] = " sk-ant-1\n"
     now[0] = 30
-    assert isinstance(app.cloud.ai, AI)            # not asked for on every request
+    assert app.cloud.ai is None                    # not asked for on every request
     now[0] = 61
     assert app.cloud.ai.key == "sk-ant-1"
     monkeypatch.setattr(anthropic_api.Anthropic, "ask", lambda self, ctx, images: AI().ask(ctx, images))
-    assert call(app, method="GET", path="/api/tag/check")[1]["asks"] == "anthropic"
+    said = app.cloud.check(None)
+    assert said["asks"] == "anthropic" and said["model"] == "claude-haiku-5-5"
     app.cloud._key.get = lambda name: 1 / 0        # a look that fails keeps the one from before
     now[0] = 130
     assert app.cloud.ai.key == "sk-ant-1" and "sk-ant" not in capsys.readouterr().out
-    kept.clear()
-    app.cloud._key.get = lambda name: kept.get(name, "")
-    now[0] = 200
-    assert isinstance(app.cloud.ai, AI)
 
 
 def test_what_goes_to_anthropic():
