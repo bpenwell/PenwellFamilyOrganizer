@@ -138,7 +138,7 @@ def test_ai_tags_go_on_after_an_update(opened, monkeypatch):  # noqa: F811
         return answers(*a, **kw)
 
     monkeypatch.setattr(ai_tags, "URLOPEN", ask)
-    use_own_key()
+    use_own_key(lib)
     waiting = len(ai_tags.pending_events(lib))
     assert waiting > 2
     _until(lambda: not srv_mod._ai_busy())
@@ -157,7 +157,7 @@ def test_ai_tags_go_on_after_an_update(opened, monkeypatch):  # noqa: F811
 def test_paused_ai_tags_stay_paused(opened, monkeypatch):  # noqa: F811
     url, lib = opened
     monkeypatch.setattr(ai_tags, "URLOPEN", FakeAnthropic())
-    use_own_key()
+    use_own_key(lib)
     ai_tags.start(lib, paused=True)
     _restart(monkeypatch)
     assert ai_tags.RUNNER.ctl.paused and ai_tags.RUNNER.running()

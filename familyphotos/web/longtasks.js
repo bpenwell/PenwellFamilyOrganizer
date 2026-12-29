@@ -47,7 +47,7 @@
     return `${plural(t.left, t.unit.replace(/s$/, ''))} left`;
   }
   const tip = (t) => (TIPS[t.key] ? infoTip(TIPS[t.key]) : null);
-  const extra = (t) => [t.download_mb ? `Downloads ${t.download_mb} MB first` : '', t.costs ? 'Your AI account pays for it' : ''].filter(Boolean).join(' · ');
+  const extra = (t) => [t.download_mb ? `Downloads ${t.download_mb} MB first` : '', t.costs === 'plan' ? 'Uses photos from your plan' : t.costs ? 'Your AI account pays for it' : ''].filter(Boolean).join(' · ');
   const time = (t) => h('b', { class: 'lt-time' }, taskTime(t.from, t.to) || (t.state === 'done' ? '' : 'No time yet'));
 
   function liveRow(t, again) {

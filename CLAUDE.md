@@ -44,10 +44,11 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     (`Library.tag_id`), `fold_old_kinds` joins old ones each time a catalog is opened (an older app on the same drive can add them again). Never write a kind that isn't in `KINDS`
   * `claude_tags.py` work list out, tag files in, known places, review queue (live photos only; `tag_undo` lets a removal be put back; `rename_suggestion` renames a suggestion for many photos, undone with `rename_undo`)
   * `ai_tags.py` Manage › AI tags (docs/ai-tags.md): the way in settings.json `ai_tags` (`cloud` Hand-Down Drive cloud via
-    the website's `POST /api/tag` with the product key, `own_key` a pasted Anthropic API key (never on the drive), `files`
-    an outside agent and the claude-tags exchange); the `AITagger` job (one event at a time, answer written to
+    the website's `POST /api/tag` with the product key, first on the page; `own_key` a pasted Anthropic API key (never on the drive) and `files`
+    an outside agent, under "Other ways"). Always one event first (`try_one`: its answer is only shown, kept in memory, and saved by `try_done`), and nothing starts the rest
+    before one was kept (`checked`; the family asked for this). Then the `AITagger` job (small events together for the cloud, one at a time with an own key; answers written to
     `claude-tags/ai-*.json` and imported with `claude_tags.import_batch`, resumable via `answered_event_ids`, live
-    photos only), consent before the first run; `web/aitags.js` the panel
+    photos only), consent before the first request (`CONSENT`: a new name there asks again when more leaves); `web/aitags.js` the panel
   * `agent_prompt.py` the `files` way: one prompt to copy that says everything (the family asked for this), and how far the agent is (`status`, asked every 10 seconds by the page)
   * `ai_prompt.py` the AI tags prompt, structured-output schema, Messages API call (stdlib) and answer → tag file;
     an identical copy is `website/backend/kinshelf_web/ai_prompt.py` (a test keeps them the same)
@@ -348,6 +349,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * `website/` the Hand-Down Drive marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
   `familyphotos`, and prices live only in `website/backend/tiers.json`.
+  `kinshelf_web/cloud_tags.py` + `open_models.py` are the AI tags service (Gemma 4 on Amazon Bedrock, nothing kept). `aiModel` in `infra/cdk.json` is the one setting for who is
+  asked; limits, the off switch and the other ways are in infra/README.md, "AI tags". Another one means other words in the app and on the privacy page.
 
 ## Rules
 

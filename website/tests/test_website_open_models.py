@@ -114,6 +114,11 @@ def test_through_the_wire_with_our_project(monkeypatch, no, status, retry, free)
     assert (e.value.status, e.value.retry, e.value.cost) == (status, retry, 0 if free else m.worst)
 
 
+def test_taking_a_comparison_out_asks_nobody():
+    event = {"RequestType": "Delete", "PhysicalResourceId": "x", "ResourceProperties": {"Model": "m", "Times": "4"}}
+    assert ai_compare.handler(event, None) == {"PhysicalResourceId": "x"}
+
+
 def test_asking_many_times_says_how_many_were_good():
     def ask(ctx, images):
         return {"content": [{"type": "text", "text": json.dumps(ai_prompt.fake_answer(ctx, images))}], "usage": {"input_tokens": 9, "output_tokens": 8}}, 1
