@@ -113,8 +113,8 @@ def test_details_and_map(page):
     _toast(page, "Saved Alex")
     page.wait_for_selector("tr[data-person='Alex'] .small:has-text('Brother')")
     page.click(".seg.sub button:has-text('People map')")
-    card = page.locator(".kin-tree .kin-card.family:has([data-who='Alex'])")
-    card.wait_for()
+    card = page.locator(".kin-group.family:has([data-who='Alex'])")
+    card.locator("[data-who='Alex']").wait_for()
     assert card.locator(".kin").count() == 2 and card.locator("[data-who='Sam']").count() == 1  # one home
     # who somebody is to the one pointed at, and a search that lights up only them
     card.locator("[data-who='Alex'] .kin-open").hover()
@@ -123,8 +123,89 @@ def test_details_and_map(page):
     page.mouse.move(2, 2)
     page.wait_for_function("[...document.querySelectorAll('.kin.on')].map((x) => x.dataset.who).join() === 'Alex'")
     page.locator(".kin-bar input[type=search]").fill("")
+    page.wait_for_timeout(500)  # the map glides back to everybody
     card.locator("[data-who='Alex'] .kin-open").click()
     page.wait_for_selector(".modal:has(.person-details)")
+    assert not page.errors
+
+
+def _made_up_map(page, more=0):
+    """A family with links and friends of theirs, as /api/people/graph answers it."""
+    from familyphotos.circles import bonds, groups
+
+    crowds = [["Sam", "Alex", "Mia"], ["Jo", "Walt"], ["Ana", "Ben", "Cy", "Di", "Eve"], ["Kim", "Lee", "Max"]] + [[f"P{i} {j}" for j in range(5)] for i in range(more)]
+    nodes = [{"name": n, "photos": 900 if i < 2 else 60, "face_id": None} for i, c in enumerate(crowds) for n in c] + [{"name": "Once", "photos": 1, "face_id": None}]
+    links = [{"a": a, "b": b, "kind": k} for a, b, k in (("Sam", "Alex", "partner"), ("Sam", "Mia", "parent"), ("Jo", "Walt", "partner"), ("Jo", "Sam", "parent"))]
+    pairs = [(a, b, 40) for c in crowds for i, a in enumerate(c) for b in c[i + 1:]] + [("Mia", n, 50) for n in crowds[2]] + [("Walt", "Kim", 2)]
+    pairs += [(crowds[i][0], crowds[(i * 7) % 4 if i % 3 else i - 1][1], 3 + i % 20) for i in range(4, len(crowds))]
+    together = [{"a": a, "b": b, "photos": n} for a, b, n in pairs]
+    gs = groups(nodes, links, together)
+    answer = {"nodes": nodes, "links": links, "together": together, "groups": gs, "bonds": bonds(gs, nodes, links, together)}
+    page.route("**/api/people/graph", lambda route: route.fulfill(json=answer))
+    page.evaluate("location.hash = '#/people'")
+    page.click(".seg.sub button:has-text('People map')")
+    page.wait_for_selector(".kin")
+    return answer
+
+
+# the island of everybody on the screen
+LANDS = """() => Object.fromEntries([...document.querySelectorAll('.kin-group')].flatMap((g, i) => {
+    const r = document.querySelector(`.kin-lines .land[data-group="${i}"]`).getBoundingClientRect();
+    return [...g.querySelectorAll('.kin')].map((k) => [k.dataset.who, { x: r.left, y: r.top, r: r.right, b: r.bottom, i }]); }))"""
+
+
+def _gap(a, b):
+    return max(0, max(a["x"], b["x"]) - min(a["r"], b["r"])) + max(0, max(a["y"], b["y"]) - min(a["b"], b["b"]))
+
+
+def test_close_groups_stand_close_and_the_others_far_apart(page):
+    _made_up_map(page)
+    at = page.evaluate(LANDS)
+    home, parents, team, work, once = (at[n] for n in ("Sam", "Jo", "Ana", "Kim", "Once"))
+    assert _gap(home, parents) < _gap(parents, work)  # family, and somebody in two photos
+    assert _gap(home, team) < _gap(home, work)
+    assert parents["y"] + parents["b"] < home["y"] + home["b"]  # the older ones on top
+    assert min(_gap(once, o) for n, o in at.items() if n != "Once") > _gap(home, parents)
+    # everybody is on the screen at first, and who belongs together is named when a group is pointed at
+    box = page.locator(".people-map").bounding_box()
+    assert all(box["x"] <= a["x"] and a["r"] <= box["x"] + box["width"] + 1 and box["y"] <= a["y"] and a["b"] <= box["y"] + box["height"] + 1 for a in at.values())
+    page.locator(".kin-title:has-text('Alex and Sam')").hover()
+    page.wait_for_function("[...document.querySelectorAll('.kin-title span')].some((x) => x.textContent === \"Jo is Sam's parent\")")
+    assert not page.errors
+
+
+def test_the_map_moves_and_zooms_and_a_drag_opens_nobody(page):
+    _made_up_map(page)
+    before = page.evaluate(LANDS)["Sam"]
+    for _ in range(3):
+        page.click(".kin-zoom [aria-label='Zoom in']")
+    page.wait_for_timeout(500)
+    near = page.evaluate(LANDS)["Sam"]
+    assert near["r"] - near["x"] > (before["r"] - before["x"]) * 1.2
+    page.click(".kin-zoom button:has-text('Show everyone')")
+    page.wait_for_timeout(500)
+    page.locator(".kin-bar input").fill("ana")
+    page.wait_for_timeout(500)
+    face, box = page.locator("[data-who='Ana'] .kin-open").bounding_box(), page.locator(".people-map").bounding_box()
+    assert box["x"] < face["x"] < box["x"] + box["width"] - 60 and box["y"] < face["y"] < box["y"] + box["height"] - 60  # brought into view
+    x, y = face["x"] + face["width"] / 2, face["y"] + 20
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x - 60, y - 20, steps=4)
+    page.mouse.up()
+    page.wait_for_timeout(200)
+    assert page.locator(".modal").count() == 0
+    assert page.locator("[data-who='Ana'] .kin-open").bounding_box()["x"] < face["x"] - 30
+    page.locator("[data-who='Ana'] .kin-open").click()
+    page.wait_for_selector(".modal")
+    assert not page.errors
+
+
+def test_no_two_groups_touch_with_hundreds_of_people(page):
+    answer = _made_up_map(page, more=70)
+    at = list({a["i"]: a for a in page.evaluate(LANDS).values()}.values())
+    assert page.locator(".kin").count() == len(answer["nodes"]) == 364
+    assert all(_gap(a, b) > 0 for i, a in enumerate(at) for b in at[i + 1:])
     assert not page.errors
 
 

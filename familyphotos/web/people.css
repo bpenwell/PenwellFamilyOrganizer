@@ -87,32 +87,46 @@ body.working .viewer .face-ask { bottom: calc(var(--strip) + 10px); }  /* above 
 .link-row select { grid-column: 2; min-width: 0; }
 .link-row button { grid-area: 1 / 3; }
 
-/* The People map: a card for every group; a family's cards stand in rows, one for each generation */
-.kin-bar { gap: 8px 18px; }
+/* The People map: every group on an island of its own color, on a sheet that is moved and zoomed as one (peoplemap.js).
+   --back is how much text grows while the sheet is small, so names stay readable with everybody on the screen. */
+.kin-bar { gap: 8px 18px; margin: 14px 0 10px; align-items: center; }
+.kin-bar h2 { margin: 0; }
 .kin-bar input[type=search] { width: 220px; }
-.kin-part { margin: 26px 0 10px; }
-.kin-tree { position: relative; margin-bottom: 22px; padding: 26px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
-.kin-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.kin-lines path { fill: none; stroke: var(--line-strong); stroke-width: 2; stroke-linejoin: round; transition: stroke .15s; }
-.kin-lines path.on { stroke: var(--accent); stroke-width: 3; }
-.kin-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 46px 30px; }
-.kin-row + .kin-row { margin-top: 50px; }
-.kin-rest { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 22px; }
-.kin-card { position: relative; box-sizing: border-box; max-width: 100%; padding: 12px 16px 14px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--card); box-shadow: var(--shadow); text-align: center; }
-.kin-rest .kin-card { max-width: min(100%, 560px); }
-.kin-rest .kin-card.many { max-width: 100%; }
-.kin-card h3 { margin: 0; font-family: var(--serif); font-size: 16px; overflow-wrap: anywhere; }
-.kin-card > p { margin: 2px 0 0; }
-.kin-heads, .kin-kids { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 12px; margin-top: 12px; }
-.kin-kids.under { position: relative; margin-top: 14px; padding-top: 14px; border-top: 2px solid var(--line-strong); }
-.kin-kids.under::before { content: ""; position: absolute; left: 50%; top: -14px; height: 12px; border-left: 2px solid var(--line-strong); }
+.people-map { position: relative; overflow: hidden; height: max(420px, calc(100vh - var(--map-top, 230px) - 24px)); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); cursor: grab; touch-action: none; user-select: none; }
+.people-map.moving { cursor: grabbing; }
+.people-map > .empty { padding: 40px 20px; }
+.kin-sheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.kin-sheet.glide { transition: transform .35s ease; }
+.kin-zoom { position: absolute; right: 12px; bottom: 12px; z-index: 3; display: flex; gap: 6px; }
+.kin-lines { position: absolute; left: 0; top: 0; overflow: visible; }
+.kin-lines path, .kin-lines line { fill: none; stroke-linecap: round; stroke-linejoin: round; transition: opacity .15s; }
+.kin-lines .bond { stroke: var(--line-strong); }
+.kin-lines .bond.weak { opacity: .8; }
+.kin-lines .bond.on { stroke: var(--accent); opacity: 1; }
+.kin-lines .land, .kin-lines .shore { transition: stroke .15s, fill .15s; }
+.kin-lines .land { stroke: color-mix(in srgb, var(--hue) 20%, var(--panel)); fill: color-mix(in srgb, var(--hue) 20%, var(--panel)); }
+.kin-lines .shore { stroke: color-mix(in srgb, var(--hue) 60%, var(--panel)); }
+.kin-lines .tie { stroke: color-mix(in srgb, var(--hue) 55%, var(--panel)); }
+.kin-lines .spoke { stroke: var(--accent); opacity: .8; }
+.people-map.looking .kin-lines :is(.tie, .bond):not(.on) { opacity: .3; }
+.people-map.looking .kin-lines .land:not(.on) { stroke: color-mix(in srgb, var(--hue) 9%, var(--panel)); fill: color-mix(in srgb, var(--hue) 9%, var(--panel)); }
+.people-map.looking .kin-lines .shore:not(.on) { stroke: color-mix(in srgb, var(--hue) 22%, var(--panel)); }
+.kin-title { position: absolute; width: 270px; margin: 0; text-shadow: 0 0 4px var(--panel), 0 0 4px var(--panel), 0 0 4px var(--panel), 0 0 4px var(--panel); transform: translate(-50%, -100%) scale(var(--back, 1)); transform-origin: 50% 100%; text-align: center; font-size: 17px; line-height: 1.2; transition: opacity .15s; }
+.kin-title b { display: block; font-family: var(--serif); overflow-wrap: anywhere; }
+.kin-title span { display: block; font-size: 12px; font-weight: 600; color: var(--accent-deep); }
+.people-map.looking .kin-title:not(.on) { opacity: .35; }
+.kin { position: absolute; text-align: center; }
+.kin-name { zoom: var(--small, 1); }
+.kin-name, .kin-line { width: fit-content; max-width: 100%; margin: 0 auto; border-radius: 4px; background: var(--land); }
+.people-map.small .kin-line:not(:has(.kin-said:not(:empty))) { visibility: hidden; }  /* too small to read: only the names */
+.people-map.small .kin-said { font-size: 17px; }
 .kin { transition: opacity .15s; }
 .kin-open { display: block; width: 100%; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font-weight: 600; }
 .kin-open img, .kin-none { box-sizing: border-box; display: block; margin: 0 auto 6px; border: 4px solid var(--print); border-radius: 3px; object-fit: cover; box-shadow: 0 0 0 1px var(--line-strong), 0 3px 7px -2px rgba(40, 20, 5, .45); }
 .kin-none { display: grid; place-items: center; background: var(--chip); color: var(--muted); font: 700 28px var(--serif); }
 .kin-name { display: block; font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; }
 .kin-open:hover img, .kin-open:focus-visible img, .kin-open:hover .kin-none, .kin-open:focus-visible .kin-none { box-shadow: 0 0 0 3px var(--accent); }
-.kin-line { height: 17px; margin: 0 -8px; white-space: nowrap; font-size: 12px; line-height: 17px; color: var(--muted); }
+.kin-line { height: 17px; white-space: nowrap; font-size: 12px; line-height: 17px; color: var(--muted); }
 .kin-line .link { padding: 0; font-size: 12px; font-weight: 400; color: var(--muted); }
 .people-map.looking .kin:not(.on) { opacity: .28; }
 .kin-said:not(:empty) { font-weight: 600; color: var(--accent-deep); }

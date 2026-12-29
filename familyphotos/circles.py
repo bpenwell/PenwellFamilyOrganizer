@@ -10,6 +10,8 @@
   says little by itself, so it's measured against how many photos the two are in at all.
 * ``around``: the ones left, beside the group they're most often with.
 
+``bonds`` says how close every two groups are, which is how far apart the map puts them.
+
 It only reads what ``people.graph`` found and saves nothing.
 """
 from __future__ import annotations
@@ -287,3 +289,45 @@ def groups(nodes: list[dict], links: list[dict], together: list[dict]) -> list[d
         g["heads"] = [name[k] for k in g["heads"]]
         g["people"] = [name[k] for k in g["people"]]
     return [out[i] for i in order]
+
+
+def bonds(gs: list[dict], nodes: list[dict], links: list[dict], together: list[dict]) -> list[dict]:
+    """How close every two groups are: ``{"a", "b", "close", "kind", "x", "y", "photos"}``, the closest first. ``a`` and ``b``
+    are places in ``gs``, ``close`` goes from 0 to 1, and ``x`` and ``y`` are the two people who say most about it: ``x`` is
+    ``y``'s ``kind``, or they are in ``photos`` photos together. A relationship somebody entered always counts for more than
+    a few photos. Two groups without any have no row, nor has the group of people who are close to nobody."""
+    where = {_key(p): i for i, g in enumerate(gs) if g["kind"] in ("family", "circle") or g["near"] for p in g["people"]}
+    size = [0] * len(gs)
+    for n in nodes:
+        if _key(n["name"]) in where:
+            size[where[_key(n["name"])]] += n.get("photos") or 0
+
+    def pair(row):
+        i, j = where.get(_key(row["a"])), where.get(_key(row["b"]))
+        return None if i is None or j is None or i == j else (min(i, j), max(i, j))
+
+    shared, best = Counter(), {}
+    for t in together:
+        k = pair(t)
+        if k:
+            shared[k] += t["photos"]
+            if k not in best or (-t["photos"], t["a"], t["b"]) < (-best[k]["photos"], best[k]["a"], best[k]["b"]):
+                best[k] = t
+    # measured against how many photos the two groups are in, like the circles themselves
+    much = {k: n / sqrt(max(1, size[k[0]]) * max(1, size[k[1]])) for k, n in shared.items()}
+    top = max(much.values(), default=0)
+    said: dict[tuple[int, int], dict] = {}
+    for ln in links:
+        k = pair(ln)
+        if k and (k not in said or CLOSE.index(ln["kind"]) < CLOSE.index(said[k]["kind"])):
+            said[k] = ln
+    out = []
+    for k in sorted({*much, *said}):
+        photos = 0.75 * sqrt(much[k] / top) if k in much else 0.0
+        ln, t = said.get(k), best.get(k)
+        kind = ln["kind"] if ln else None
+        held = 0.0 if not ln else 0.8 if CLOSE.index(kind) < 4 else 0.65 if kind in FAMILY else 0.5
+        # both together are closer than either alone
+        out.append({"a": k[0], "b": k[1], "close": round(max(photos, held) + 0.2 * min(photos, held), 3), "kind": kind,
+                    "x": (ln or t)["a"], "y": (ln or t)["b"], "photos": t["photos"] if t else 0})
+    return sorted(out, key=lambda b: (-b["close"], b["a"], b["b"]))
