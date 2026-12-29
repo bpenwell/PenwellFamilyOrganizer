@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import (__version__, agent_prompt, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, downloads, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
-               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
+               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, splitevents, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress, ready
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -4388,13 +4388,21 @@ class Handler(BaseHTTPRequestHandler):
             except CantMove as e:
                 raise ApiError(400, str(e))
         if path == "/api/events/regroup":
-            from .scanner import regroup_events
-
             lib = STATE.require_lib()
-            report = regroup_events(lib, apply=bool(body.get("apply")))
+            report = splitevents.split(lib, body.get("ids")) if body.get("apply") else splitevents.look(lib)
             if report["applied"] and report["events_split"]:
                 claude_tags.write_work_list(lib)  # the new events go on Claude's list
             return self._json(report)
+        if path == "/api/events/regroup/undo":
+            lib = STATE.require_organize()
+            back = splitevents.undo(lib, int(body.get("run") or 0))
+            if back is None:
+                raise ApiError(409, "This can't be undone here any more. Your photos are fine.")
+            claude_tags.write_work_list(lib)
+            return self._json(back)
+        if path == "/api/events/keep-together":
+            splitevents.keep_together(STATE.require_organize(), int(body.get("id") or 0), body.get("on") is not False)
+            return self._json({"ok": True})
         if path == "/api/inventory":
             lib = STATE.require_organize()
             p = (body.get("path") or "").strip().strip('"')

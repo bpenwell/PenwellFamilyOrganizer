@@ -136,7 +136,8 @@ CREATE TABLE IF NOT EXISTS events (
     start_at TEXT, end_at TEXT,
     photo_count INTEGER,
     source TEXT NOT NULL DEFAULT 'auto',
-    status TEXT NOT NULL DEFAULT 'untagged'  -- untagged | tagged | review | confirmed
+    status TEXT NOT NULL DEFAULT 'untagged',  -- untagged | tagged | review | confirmed
+    keep_whole INTEGER NOT NULL DEFAULT 0     -- somebody said "Keep together": never offered to be split
 );
 
 -- Stories: the family's own words about a photo, an event, a person or a place.
@@ -443,6 +444,9 @@ class Library:
                     c.commit()
                 if "priority" not in cols:  # favorites (1) and low priority (-1) for searches (v2.6)
                     add_column(c, "photos", "priority INTEGER NOT NULL DEFAULT 0")
+                    c.commit()
+                if "keep_whole" not in {r[1] for r in c.execute("PRAGMA table_info(events)")}:  # "Keep together" on the Events page
+                    add_column(c, "events", "keep_whole INTEGER NOT NULL DEFAULT 0")
                     c.commit()
                 if "live" not in cols:  # iPhone Live Photos: the photo has a short clip beside it (v2.7)
                     from .livephotos import ensure_schema as _live_schema

@@ -175,6 +175,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more
   * `together.py` "Tag all 16" on a set in Duplicates (`web/together.js`, not on exact copies): look-alikes that belong together, such as the pages of a diary, get tags, a date, an event and a story
     in one save (`server.tag_together`), and the set is hidden like "Not duplicates" unless that box is unticked. One Undo for all of it, kept in memory only (on the drive it would name photos hidden later); what somebody changed since stays
+  * `splitevents.py` the panel on top of Events (`web/splitevents.js`): events that hold photos from different times, each part shown with its photos and dates, split together with one Undo (memory only,
+    like together.py). "Keep together" (`events.keep_whole`) is never offered again; an event with a story isn't split, because the story would leave the photos that move
   * `discs.py` a DVD or video disc that is on the drive twice: Duplicates never offers one of its files (`part_of`, `safety.breaks`), only the whole extra one (`discFlow` in app.js).
     `look` compares names and sizes, `take_out` reads both whole, then the folder is renamed into the Archive in one step; it comes back whole too (`put_back`)
     `Pairs` works out for the list what can go; different DVDs with a clip in common aren't listed as copies (`stuck`, `stuckLine`). A DVD copied without its VIDEO_TS folder counts too (`_loose`)

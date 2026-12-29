@@ -433,6 +433,33 @@ button.busy::after { content: ""; display: inline-block; width: 10px; height: 10
 .modal .tg-not { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
 .tg .fd-says:empty { display: none; }
 
+/* events that hold photos from different times (splitevents.js) */
+.split-ev { padding: 18px 20px; margin-bottom: 18px; }
+main .split-ev h3 { font-family: var(--serif); font-size: 18px; margin: 0; }
+.split-ev h3:focus, .split-ev li:focus { outline: none; }
+.split-ev p { margin: 6px 0 0; max-width: 68ch; }
+.split-ev .se-do { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; }
+.split-ev .se-do button { min-height: 40px; padding: 0 16px; }
+.split-ev .se-list { list-style: none; margin: 16px 0 0; padding: 0; }
+.split-ev .se-list > li { border-top: 1px solid var(--line); padding: 14px 0; }
+.se-head { display: flex; align-items: flex-start; gap: 12px; }
+.se-head > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.se-head h4 { margin: 0; font-size: 15px; }
+.se-head button { flex: 0 0 auto; min-height: 32px; }
+.se-parts { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 14px 20px; }
+.se-pics { display: grid; grid-template-columns: repeat(3, 72px); gap: 4px; height: 72px; margin-bottom: 7px; }
+.se-pics img, .se-pics .icon-box { width: 72px; height: 72px; object-fit: cover; border-radius: 2px; background: var(--line); }
+.se-pics .icon-box { display: grid; place-items: center; }
+.se-when { font-weight: 600; }
+.se-more { align-self: center; }
+@media (max-width: 600px) {
+  .se-parts { grid-template-columns: 1fr; }
+  .se-parts > li:not(.se-more) { display: grid; grid-template-columns: auto 1fr; gap: 0 12px; align-items: center; }
+  .se-pics { grid-template-columns: repeat(auto-fit, 56px); grid-auto-flow: column; height: 56px; margin: 0; }
+  .se-pics img, .se-pics .icon-box { width: 56px; height: 56px; }
+  .se-pics > :nth-child(n+3) { display: none; }
+}
+
 /* search home: one big box, like a search engine */
 main.hero { margin: 0 auto; padding: 12vh 24px 60px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
 .hero-title { font-size: 34px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
