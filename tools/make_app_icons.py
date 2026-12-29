@@ -171,6 +171,8 @@ ICONS = {
     "star": [fill(star(12, 12.8, 9.6), 1.8)],
     "starline": [fill(star(12, 12.8, 9.6), 1.8), cut(star(12, 12.8, 6), .8)],
     "check": [line("m4 12.9 5.3 5.3L20 6.6", 3.9)],
+    "plus": [line("M12 4v16M4 12h16", 3.6)],
+    "minus": [line("M4 12h16", 3.6)],
     "close": [line("m5.5 5.5 13 13M18.5 5.5l-13 13", 3.6)],
     "plus": [line("M12 4.5v15M4.5 12h15", 3.6)],
     "minus": [line("M4.5 12h15", 3.6)],

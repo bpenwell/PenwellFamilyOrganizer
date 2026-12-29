@@ -19,8 +19,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, agent_prompt, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, downloads, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
-               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, splitevents, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
+from . import (__version__, agent_prompt, ahead, ai_tags, atlas, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, downloads, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
+               metadata, onecopy, paths, people, pets, photomap, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, splitevents, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress, ready
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -3857,7 +3857,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/places":
             lib = STATE.require_lib()
             data = claude_tags.load_known_places(lib)
-            return self._json({**data, "places": [{**p, "photos": search.place_count(lib, p["name"])} for p in data["places"]]})
+            return self._json({**data, "places": [{**p, "photos": search.place_count(lib, p["name"]), "spot": photomap.place_spot(
+                lib, p["name"], p.get("location") or "", search.place_tag_ids(lib, p["name"]))} for p in data["places"]]})
+        if path == "/api/map":
+            return self._json(_cached_list(STATE.require_lib(), "map", self.path, params, photomap.overview))
+        if path == "/api/map/spot":
+            return self._json(photomap.about(STATE.require_lib(), (params.get("spot") or [""])[0]))
+        if path == "/api/map/names":  # the map in the app, nothing of the library
+            try:
+                x0, y0, x1, y1, zoom = (float(params[k][0]) for k in ("x0", "y0", "x1", "y1", "z"))
+            except (KeyError, ValueError):
+                raise ApiError(400, "That part of the map couldn't be read.")
+            return self._json({"names": atlas.labels(x0, y0, x1, y1, zoom)})
         if path == "/api/stories":
             lib = STATE.require_lib()
             return self._json({"stories": lib.stories((params.get("target") or [None])[0], (params.get("key") or [None])[0])})
@@ -4734,6 +4745,8 @@ def _catalog_generation(lib: Library) -> tuple:
             out.append(head)
     return tuple(out)
 
+
+photomap.generation = _catalog_generation
 
 _looks_gen: list = [None, None, 0.0]
 

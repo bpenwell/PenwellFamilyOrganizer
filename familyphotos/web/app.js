@@ -35,7 +35,7 @@ const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Lo
   [/^\/api\/screenshots/, 'Loading screenshots'], [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
   [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
   [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Counting what there is to tidy'],
-  [/^\/api\/videos/, 'Loading videos'], [/^\/api\/archive/, 'Opening the Archive'], [/^\/api\/places/, 'Loading places'], [/^\/api\/progress/, 'Counting what was done'], [/^\/api\/(growing|lucky|onthisday)/, 'Selecting photos'],
+  [/^\/api\/videos/, 'Loading videos'], [/^\/api\/archive/, 'Opening the Archive'], [/^\/api\/places/, 'Loading places'], [/^\/api\/map/, 'Loading the map'], [/^\/api\/progress/, 'Counting what was done'], [/^\/api\/(growing|lucky|onthisday)/, 'Selecting photos'],
   [/^\/api\/(folders|labels|reorganize)/, 'Reading the folders'], [/^\/api\/clone/, 'Measuring your library'], [/^\/api\/drives/, 'Looking for drives'], [/^\/api\/date/, 'Looking up dates'],
   [/^\/api\/transcript/, 'Loading what was said'], [/^\/api\/(licence|ai)/, 'Checking your settings'], [/^\/api\/(diagnostics|notices|changelog|plans)/, 'Opening the list'], [/^\/api\/second-copy/, 'Looking at your second copy']];
 const QUIET = /^\/api\/(jobs|delete|sharpen|scan|status|transcribe|update|vault\/job|reorganize\/job|phones|phones\/preview|phones\/job|phones\/shown|phones\/wifi|second-copy)(\?|$)/; // polling: never flashes the strip
@@ -464,7 +464,7 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 // ---------------------------------------------------------------- state
 const S = {
   lib: null, drive: null, view: 'photos', q: '', mode: 'search', tool: null,
-  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, person: null, label: null, somebody: null },
+  f: { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, spot: null, person: null, label: null, somebody: null },
   order: 'desc', seed: 1, items: [], shifted: 0, total: 0, tagNames: {}, selected: new Set(), lastClicked: null, tagsCache: null, facetsOpen: {},
 };
 const app = () => $('#app');
@@ -473,7 +473,7 @@ function queryString(extra = {}) {
   const p = new URLSearchParams();
   if (S.q) p.set('q', S.q);
   for (const t of S.f.tag) p.append('tag', t);
-  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'label', 'somebody']) if (S.f[k] != null) p.set(k, S.f[k]);
+  for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'spot', 'person', 'label', 'somebody']) if (S.f[k] != null) p.set(k, S.f[k]);
   for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots']) if (S.f[k]) p.set(k, '1');
   p.set('order', S.order);
   if (S.order === 'shuffle') p.set('seed', S.seed);
@@ -485,7 +485,7 @@ const organizeOn = () => !!S.lib;
 // Videos have their own tab, so browsing the Photos tab leaves them out unless "Show videos here too" is on.
 // A search finds every photo and video that matches. Documents are only in their own tab; a search says how many match (documentNote).
 const withVideos = () => PREF.get('withVideos', false);
-const photoQuery = (extra = {}) => queryString({ nodocs: '1', ...(withVideos() || S.q || S.f.place || S.f.person ? {} : { novideo: '1' }), ...extra });
+const photoQuery = (extra = {}) => queryString({ nodocs: '1', ...(withVideos() || S.q || S.f.place || S.f.spot || S.f.person ? {} : { novideo: '1' }), ...extra });
 
 // ---------------------------------------------------------------- boot
 async function boot() {
@@ -1644,13 +1644,14 @@ function activeFilters() {
   one('since', 'Just imported');
   one('folder', `Folder: ${S.f.folder}`);
   one('place', `Place: ${S.f.place}`);
+  one('spot', window.spotName(S.f.spot));
   one('person', `Photos of ${S.f.person}`);
   one('label', `Label: ${S.f.label}`);
   one('somebody', SOMEBODY[S.f.somebody] || 'People in it');
   return list;
 }
 function activeFilterCount() {
-  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'label', 'somebody', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots'].filter((k) => S.f[k]).length;
+  return S.f.tag.length + ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'spot', 'person', 'label', 'somebody', 'uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots'].filter((k) => S.f[k]).length;
 }
 
 function rememberSearch(q) {
@@ -1766,7 +1767,7 @@ async function loadFacets(attempt = 0) {
     facet('Photos', kinds.photo || 0, () => S.f.kind === 'photo', () => toggle('kind', 'photo')),
     facet('Videos', kinds.video || 0, () => S.f.kind === 'video', () => toggle('kind', 'video')),
     kinds.document ? facet('Documents', kinds.document, () => S.f.kind === 'document', () => openDocumentsFor(S.q, S.f.year), 'Documents have their own tab') : null,
-    kinds.video && !S.q && !S.f.place && !S.f.person ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
+    kinds.video && !S.q && !S.f.place && !S.f.spot && !S.f.person ? facet('Show videos here too', null, withVideos, () => { PREF.set('withVideos', !withVideos()); refreshPhotos(); },
       'Videos have their own tab. Turn this on to see them mixed in with the photos as well.') : null].filter(Boolean), 'kind');
   videoNote(kinds.video || 0, f.videos_hidden, !S.q || S.f.kind || !kinds.photo);
   documentNote(kinds.document || 0, f.documents_hidden);
@@ -1918,9 +1919,9 @@ function renderChips(chips, dym, people, found) {
   for (const [label, clear] of activeFilters()) {
     add(box, h('span', { class: 'chip' }, h('b', {}, 'filter'), label,
       h('button', { onclick: () => {
-        const place = S.f.place;
+        const place = S.f.place || S.f.spot;
         clear();
-        if (place && !S.f.place && !S.q && !anyFilter()) openPlaces(); else refreshPhotos();
+        if (place && !S.f.place && !S.f.spot && !S.q && !anyFilter()) openPlaces(); else refreshPhotos();
       }, 'aria-label': 'Remove filter' }, '×')));
   }
   const total = h('span', { class: 'muted small total' }, `${S.total.toLocaleString()} ${S.total === 1 ? 'item' : 'items'}`);
@@ -1935,7 +1936,7 @@ function renderChips(chips, dym, people, found) {
     onclick: () => { S.seed = newSeed(); loadPhotos(true); } }, withIcon('shuffle', 'Shuffle again')) : null;
   if (S.q || anyFilter()) {
     add(box, h('button', { class: 'link', onclick: () => {
-      if (S.f.place) return openPlaces();  // a place's photos were opened from the list of places: back to it
+      if (S.f.place || S.f.spot) return openPlaces();  // a place's photos were opened from the list of places or the map: back to it
       const q = $('header.top input[type=search]'); if (q) q.value = '';
       S.q = ''; resetFilterOnly(); refreshPhotos();
     } }, 'Clear all'));
@@ -1975,7 +1976,7 @@ const PHOTO_SORTS = [
 ];
 const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first', small: 'Smallest first' };
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
-function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, person: null, label: null, somebody: null }; }
+function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, spot: null, person: null, label: null, somebody: null }; }
 
 let loading = 0;      // the request number of the page load in flight, 0 when idle
 let observer;
@@ -3518,16 +3519,19 @@ function emptyPlace(name) {
 async function viewPlaces(v, sub) {
   const r = await guard(() => api('/api/places'));
   if (!r) return;
-  put(v, h('main', { class: 'content', style: { maxWidth: '900px' } },
-    sub,
+  const map = window.photoMap(r.places);
+  put(v, h('main', { class: 'content', style: { maxWidth: '1500px' } },
+    sub, map.el,
     h('h2', {}, 'Known places ', infoTip('AI tags use this list to look for the same place in your other photos. The list is kept on your drive.')),
     h('p', { class: 'muted' }, 'Places your family has named, like Grandma\'s lake cabin.'),
     !r.places.length ? h('div', { class: 'empty' }, 'No places yet. Select some photos and press "This is…" to name one.') : null,
     r.places.map((p) => h('div', { class: 'panel' },
       h('div', { class: 'row' }, h('b', {}, p.name), p.location ? h('span', { class: 'muted' }, p.location.split('/').join(' › ')) : null, h('span', { class: 'spacer' }),
         h('span', { class: 'small muted' }, p.years && p.years.length ? p.years.join('–') : ''),
+        p.spot ? h('button', { class: 'small', onclick: () => map.show(p) }, withIcon('pin', 'Show on the map')) : null,
         h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = ''; S.f.place = p.name; S.view = 'photos'; window.scrollTo(0, 0); showLibrary(); } }, plural(p.photos, 'photo'))),
       p.visual_cues ? h('div', { class: 'small' }, 'Looks like: ', p.visual_cues) : null))));
+  map.start();
 }
 
 function diagnosticsPanel() {
@@ -4990,7 +4994,7 @@ async function applyRoute() {
         resetFilterOnly();
         S.q = p.get('q') || '';
         S.f.tag = p.getAll('tag');
-        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'person', 'label', 'somebody']) if (p.has(k)) S.f[k] = p.get(k);
+        for (const k of ['year', 'kind', 'camera', 'event', 'folder', 'since', 'priority', 'place', 'spot', 'person', 'label', 'somebody']) if (p.has(k)) S.f[k] = p.get(k);
         for (const k of ['uncertain', 'untagged', 'gps', 'dupes', 'blurry', 'shots']) S.f[k] = p.get(k) === '1';
         S.order = PHOTO_SORTS.some(([v]) => v === p.get('order')) ? p.get('order') : 'desc';
         S.seed = Number(p.get('seed')) || newSeed();

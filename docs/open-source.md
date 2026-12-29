@@ -23,6 +23,9 @@ version, licence, source address and licence text), puts it in the app, and Mana
 
 * **PDFs: PDFium (`pypdfium2`), never PyMuPDF or Poppler**, which are AGPL and GPL.
 
+* **The photo map** (`familyphotos/web/map/`): Natural Earth is public domain, GeoNames is CC BY 4.0, so "GeoNames" stays written on the map and
+  in the notices. OpenStreetMap data is ODbL, which asks for more: don't mix it in.
+
 ## Source code on request
 
 The notices promise the source code of ffmpeg, libheif, libde265 and OpenCV's FFmpeg libraries by email for three years.

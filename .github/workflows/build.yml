@@ -282,6 +282,10 @@ jobs:
           # the licence texts come with the exe (Manage > Open-source parts)
           $n = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/api/notices
           if (($n.Content | ConvertFrom-Json).text -notmatch "libheif") { throw "The open-source notices are not in the exe" }
+          # the photo map and its list of places are in the exe
+          $g = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8799/api/map/names?x0=0&y0=0&x1=1048576&y1=1048576&z=2"
+          if ($g.Content -notmatch "Brazil") { throw "The map is not in the exe" }
+          if ((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8799/map/world.bin).RawContentLength -lt 1000000) { throw "The map is not in the exe" }
           Stop-Process -Id $p.Id
       - name: Smoke test speech to text (the speech program in the exe, on its own)
         run: python tests/smoke_speech.py "dist/HandDownDrive.exe"

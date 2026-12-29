@@ -202,6 +202,13 @@ def parts() -> list[dict]:
                  note="The small program at the front of the app's file that opens the rest of it. A separate program, unchanged. Inside it are "
                       "libfuse (LGPL 2.1, https://github.com/libfuse/libfuse), squashfuse (BSD 2-Clause, https://github.com/vasi/squashfuse), "
                       "zlib and Zstandard. To use another version of libfuse, build the runtime from its source and put it in front of the file.")]),
+        dict(name="GeoNames place names", version="as shipped in geonamescache 3.0.2", licence="Creative Commons Attribution 4.0",
+             source="https://www.geonames.org/", texts=["CC-BY-4.0.txt", "geonamescache.txt"],
+             note="Where towns are, for the photo map. Changed: only names, places and sizes were kept, and put together with Natural Earth's. "
+                  "Taken from the geonamescache package (MIT, https://github.com/yaph/geonamescache)."),
+        dict(name="Natural Earth map data", version="5.1.2", licence="Public domain", source="https://www.naturalearthdata.com/",
+             texts=["Made with Natural Earth. All versions of Natural Earth raster and vector map data are in the public domain."],
+             note="The land, lakes, borders, roads and towns of the photo map."),
         dict(name="YuNet face detection model", version=faces.MODELS["detector"][0], licence="MIT",
              source="https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet", texts=["yunet.txt"]),
         dict(name="SFace face recognition model", version=faces.MODELS["recognizer"][0], licence="Apache License 2.0",

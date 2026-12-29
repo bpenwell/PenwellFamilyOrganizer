@@ -26,6 +26,8 @@
     ['Put photos on the drive', 'Open the drive on your computer and copy your photo folders onto it. Then press Import at the top, then Drive photos, and select This drive.'],
     ['Find a photo', 'Type what you remember in the search box: a name, a place, a year, or all of them, like Alex Maine 1996. Put "double quotes" around words to find exactly those words. '
       + 'Photos › Gallery shows everything month by month.'],
+    ['See your photos on a map', 'Go to Manage › People and tags › People, then Places. Each picture on the map stands for the photos taken around there. Zoom in to split them up, or press one to see them. '
+      + 'Photos without a location can go on the map too: select them, press "This is…" and type the place. The map is in the app, so nothing is sent over the internet.'],
     ['Find a letter or a PDF', 'Open Documents at the top. Select a kind of file or a year, or type part of the name in the search box. '
       + 'No Documents at the top? Press Import, then Drive photos, select This drive, and tick Include documents.'],
     ['Tell the app who is who', 'Go to Manage › People and tags › People, press Look for faces, and type a name under a group of faces. The app then looks for that person in your other photos.'],
