@@ -1,4 +1,4 @@
-"""Manage › Clean up › Long tasks (web/longtasks.js): every task that can take long, how it stands, and how long it takes before
+"""Manage › Long tasks (web/longtasks.js): every task that can take long, how it stands, and how long it takes before
 anybody starts it.
 
 The time comes from how fast this computer did the same work before: every `jobs.Job` tells how much it did and in how many running

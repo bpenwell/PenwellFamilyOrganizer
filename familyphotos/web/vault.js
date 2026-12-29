@@ -14,7 +14,7 @@ async function vaultStatus() {
 window.vaultCardStatus = () => {
   const st = VAULT.status;
   // no answer (the drive was unplugged): the card stays empty; asking again at once would never end
-  if (!st) { if (Date.now() - (VAULT.asked || 0) > 5000) vaultStatus().then(() => { const el = document.querySelector('[data-place="vault"] .tool-status'); if (el) el.textContent = window.vaultCardStatus(); }); return ''; }
+  if (!st) { if (Date.now() - (VAULT.asked || 0) > 5000) vaultStatus().then(() => { const el = document.querySelector('[data-place="vault"] .tool-status'); if (el) put(el, statusLines(window.vaultCardStatus())); }); return ''; }
   if (!st.set_up) return 'Not set up';
   return st.unlocked ? `${plural(st.count || 0, 'photo')} hidden · unlocked` : 'Locked';
 };

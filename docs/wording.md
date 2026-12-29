@@ -31,7 +31,7 @@ Write one sentence that works for both of these people. If it only works for one
 |---|---|---|
 | Name of a page | One or two words, the same in the menu, on the checklist, on the page and in every path | People |
 | Line under a name | One sentence: what you do or get there, so a short name can't be misread | Put a name to a face, and the app looks for that person in your other photos. |
-| Status | A fact, with the number first | 12 groups to name |
+| Status | A fact, with the number first. Two facts go on two lines | 12 groups to name |
 | Button | A verb and its thing. It says what happens next | Look for faces |
 | ⓘ hover | One or two sentences. Starts with the answer, never repeats the line beside it | Faces are found on this computer. Nothing is uploaded. |
 | Progress | What is happening, how far, what you may do meanwhile | Finding faces: 1,200 of 8,000 photos. You can keep using the app. |
@@ -78,7 +78,8 @@ One or two words, and the same everywhere: the menu, the checklist, the heading 
 | Box | Pages |
 |---|---|
 | Import | Phone photos, Drive photos, Names and tags |
-| Clean up | Long tasks, Screenshots, Duplicates, Blurry, Thumbnails, Dates, Archive, Deleted folder |
+| Long tasks | Opens straight away. Also the last row of Clean up and Your checklist |
+| Clean up | Screenshots, Duplicates, Blurry, Thumbnails, Dates, Archive, Deleted folder |
 | People and tags | People, Events, AI tags, AI suggestions, Speech |
 | Share and back up | Copy drive, Share people, Check copy, App on drive, Hidden photos |
 | Folders | Your folders, Sort photos, Original folders, Duplicate folders |

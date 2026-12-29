@@ -103,7 +103,7 @@ prompt for your own AI agent.
   Over the day's or month's: 423, and the log says `AI TAGS STOPPED`, which sends the alarm email.
 * **Nothing is kept**: no previews, names or answers are saved or logged. Bedrock is asked through a project of its own whose
   retention mode is `none`; without that project the cloud stays closed. Asked straight, Anthropic may keep them for up to 30 days.
-* **An answer that can't be read** is asked for once more when there is time: Gemma isn't held to our JSON like Claude is.
+* **An answer that can't be read** is asked for once more when there is time.
 * **What the app gets**: 401 no key, 403 taken back or not in the plan, 402 used up, 413 too big, 422 the AI answered without tags (skip these photos),
   423 switched off or full for today, 429 too fast or busy (try again), 503 something is wrong.
 
@@ -114,7 +114,7 @@ are in `infra/README.md`, "AI tags". On your own computer `website/dev_server.py
 
 `open_models.py` asks other AIs on Bedrock the same thing (Gemma 4, Kimi, Qwen3 VL, Nova 2 Lite and more). To compare them, name them in `aiCompare` in
 `infra/cdk.json`: the next deploy shows each one the same 12 public photos with our real instructions (`ai_compare.py`) and puts its tags, time and
-cost in the deploy's outputs (`Says…`). It costs a few cents. `name=8` asks 8 times instead and says how many answers were good. Take the names out again afterwards; the customers' photos never go through it.
+cost in the deploy's outputs (`Says…`). It costs a few cents. `name=4` asks each of the app's three questions 4 times instead and says how many answers were good. Take the names out again afterwards; the customers' photos never go through it.
 
 The app finds the cloud at `licensing.SITE_URL` when it is set, else `ai_tags.CLOUD_URL`; from source
 `KINSHELF_AI_CLOUD_URL` overrides it (tests, a local `dev_server.py`).

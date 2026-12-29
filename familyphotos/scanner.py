@@ -908,24 +908,38 @@ def _build_events(lib: Library) -> None:
 EVENT_LEVEL_GROUPS = ("Events", "Places", "Setting")
 
 
-def regroup_events(lib: Library, apply: bool = False, only: set[int] | None = None) -> dict:
+def _part(rows, stays: bool) -> dict:
+    """What the Events page shows of one part of an event: how many, from when to when, and up to three pictures."""
+    dates = sorted(r["taken_at"] for r in rows if r["taken_at"])
+    seen = [r for r in rows if r["thumb"]]
+    if len(seen) > 3:  # the first, one from the middle and the last
+        seen = [seen[0], seen[len(seen) // 2], seen[-1]]
+    return {"count": len(rows), "start": dates[0] if dates else None, "end": dates[-1] if dates else None, "stays": stays,
+            "guess": all(r["date_source"] in metadata.UNCERTAIN_SOURCES or not r["taken_at"] for r in rows),
+            "thumbs": [{"id": r["id"], "thumb": r["thumb"]} for r in seen]}
+
+
+def regroup_events(lib: Library, apply: bool = False, only: set[int] | None = None, journal: list | None = None) -> dict:
     """Split existing events that mix years, or mix dated photos with undated ones.
 
     The biggest part keeps the event, its name and anything confirmed. Photos that move to a new
     event lose the tags Claude gave the *whole old event* (its name, place, setting), since
     those described the old grouping; the new events go back to Claude. Tags the family added, tags
     from the files, and Claude's per-photo tags (bonfire, boat...) all stay. Confirmed events are
-    never touched. With apply=False nothing changes; it only reports what would happen. `only`: just these events.
+    never touched, nor ones with a story (it would leave the photos that move) or that somebody chose to keep together. With
+    apply=False nothing changes; it only reports what would happen, event by event. `only`: just these events. `journal` gets
+    what splitevents.py needs to undo it.
     """
     c = lib.conn()
     report = {"events_checked": 0, "events_split": 0, "photos_moved": 0, "new_events": 0,
-              "claude_tags_removed": 0, "examples": [], "applied": apply}
-    events = c.execute("SELECT * FROM events WHERE status != 'confirmed' AND photo_count > 0").fetchall()
+              "claude_tags_removed": 0, "events": [], "applied": apply}
+    events = c.execute("SELECT * FROM events WHERE status != 'confirmed' AND photo_count > 0 AND NOT keep_whole"
+                       " AND id NOT IN (SELECT CAST(target_key AS INTEGER) FROM stories WHERE target='event')").fetchall()
     for ev in events:
         if only is not None and ev["id"] not in only:
             continue
         rows = c.execute(
-            "SELECT id, folder, taken_at, date_source FROM photos WHERE event_id=? AND status NOT IN ('missing','archived')", (ev["id"],)
+            "SELECT id, folder, taken_at, date_source, thumb FROM photos WHERE event_id=? AND status NOT IN ('missing','archived')", (ev["id"],)
         ).fetchall()
         report["events_checked"] += 1
         parts = split_into_events(rows)
@@ -955,23 +969,23 @@ def regroup_events(lib: Library, apply: bool = False, only: set[int] | None = No
         report["photos_moved"] += len(moved_ids)
         report["new_events"] += len(move)
         report["claude_tags_removed"] += n_tags
-        if len(report["examples"]) < 15:
-            def span(p):
-                ys = sorted({(r["taken_at"] or "")[:4] for r in p if r["taken_at"]})
-                unsure = all(r["date_source"] in metadata.UNCERTAIN_SOURCES for r in p)
-                label = (ys[0] if len(ys) == 1 else f"{ys[0]}–{ys[-1]}") if ys else "no date"
-                return f"{len(p)} photos, {label}{' (approximate dates)' if unsure else ''}"
-            report["examples"].append({
-                "event": ev["name"] or ev["folder"], "keeps": span(keep), "split_off": [span(p) for p in move],
-            })
+        if not apply:
+            report["events"].append({"id": ev["id"], "name": ev["name"], "folder": ev["folder"],
+                                     "parts": [_part(keep, True)] + [_part(p, False) for p in move]})
         if apply:
+            tags = []
             if shared:
+                if journal is not None:
+                    tags = [tuple(r) for r in c.execute(
+                        "SELECT photo_id, tag_id, source, confidence, status, note, updated_at FROM photo_tags"
+                        f" WHERE source='claude' AND photo_id IN ({mq}) AND tag_id IN ({sq})", moved_ids + shared)]
                 c.execute(
                     f"DELETE FROM photo_tags WHERE source='claude' AND photo_id IN ({mq}) AND tag_id IN ({sq})",
                     moved_ids + shared,
                 )
-            for p in move:
-                _new_event(c, ev["folder"], p)
+            made = [(_new_event(c, ev["folder"], p), [r["id"] for r in p]) for p in move]
+            if journal is not None:
+                journal.append({"event": ev["id"], "was": (ev["name"], ev["place"], ev["status"]), "made": made, "tags": tags})
             dates = sorted(r["taken_at"] for r in keep if r["taken_at"])
             c.execute("UPDATE events SET start_at=?, end_at=?, photo_count=? WHERE id=?",
                       (dates[0] if dates else None, dates[-1] if dates else None, len(keep), ev["id"]))

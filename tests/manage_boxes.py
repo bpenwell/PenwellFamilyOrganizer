@@ -5,6 +5,8 @@ def open_tool(page, key):
     page.wait_for_selector(".box-card")
     box = page.evaluate("k => boxOf(k).key", key)
     page.click(f".box-card[data-box={box}]")
+    if key == "longtasks":  # its box opens it
+        return
     page.wait_for_selector(".box-row")
     row = f".box-row:is([data-tool={key}], [data-place={key}])"
     if not page.is_visible(row):

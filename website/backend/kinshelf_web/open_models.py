@@ -2,7 +2,8 @@
 (docs/ai-tags.md, "Which AI"). Asked with the function's own AWS permission, through a Bedrock project of ours that keeps nothing
 (infra/handdowndrive_infra/ai_setup). Claude on Bedrock is asked in bedrock.py.
 
-They have no common way to promise an answer in our JSON, so the schema goes along as text and the answer is read out of whatever comes back.
+Gemma is held to our JSON schema, which also makes it quicker and shorter (16 of 16 answers were good on December 29, 2026). The others have no
+common way to promise that, so the schema goes along as text for all of them and the answer is read out of whatever comes back.
 Most are asked with Converse on bedrock-runtime; Google's Gemma 4 is only on bedrock-mantle, which speaks OpenAI's Chat Completions.
 """
 import base64
@@ -48,29 +49,33 @@ def _pieces(ctx, images):
 
 
 class OpenModel:
-    def __init__(self, model, project="", region=None, send=None, client=None, strict=False, clock=time.monotonic):
+    def __init__(self, model, project="", region=None, send=None, client=None, strict=True, clock=time.monotonic):
         self.model, self.project, self.region = model, project, region or os.environ.get("AWS_REGION", "us-east-2")
         self.strict, self.clock = strict, clock        # strict: Bedrock is asked to hold the answer to our schema (Chat Completions only)
         self.worst = cost(model, 20_000, MAX_TOKENS)   # booked when we never hear what an answer cost
         self.send, self.client = send or self._send, client or self._client
 
     def ask(self, ctx, images):
-        """(an answer in the shape of the Messages API, what it cost), like Bedrock.ask. A second try when the first can't be read."""
+        """(an answer in the shape of the Messages API, what it cost), like Bedrock.ask. A second try, not held to the schema, when the
+        first can't be used."""
         began = self.clock()
         answer, spent = self.once(ctx, images)
         took = self.clock() - began
-        if took > ONCE_MORE or fits(answer, ctx):
+        if took > ONCE_MORE or fits(answer, ctx, images):
             return answer, spent
         try:
-            answer, more = self.once(ctx, images, TIMEOUT - took)
+            answer, more = self.once(ctx, images, TIMEOUT - took, strict=False)
         except ai_prompt.AIError as e:
             e.cost += spent
             raise
         return answer, spent + more
 
-    def once(self, ctx, images, timeout=TIMEOUT):
+    def once(self, ctx, images, timeout=TIMEOUT, strict=None):
         system, pieces = _pieces(ctx, images)
-        text, n_in, n_out, cut = (self._chat if self.model.startswith(MANTLE) else self._converse)(system, pieces, timeout)
+        if self.model.startswith(MANTLE):
+            text, n_in, n_out, cut = self._chat(system, pieces, timeout, self.strict if strict is None else strict)
+        else:
+            text, n_in, n_out, cut = self._converse(system, pieces, timeout)
         return {"content": [{"type": "text", "text": text}], "stop_reason": "max_tokens" if cut else "end_turn",
                 "usage": {"input_tokens": n_in, "output_tokens": n_out}}, cost(self.model, n_in, n_out)
 
@@ -102,11 +107,11 @@ class OpenModel:
         return text, r["usage"]["inputTokens"], r["usage"]["outputTokens"], r.get("stopReason") == "max_tokens"
 
     # ---- bedrock-mantle ----
-    def _chat(self, system, pieces, timeout):
+    def _chat(self, system, pieces, timeout, strict):
         content = [p if p["type"] == "text" else
                    {"type": "image_url", "image_url": {"url": f"data:{p['source']['media_type']};base64,{p['source']['data']}"}} for p in pieces]
         body = {"model": self.model, "max_tokens": MAX_TOKENS, "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}]}
-        if self.strict:
+        if strict:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "tags", "strict": True, "schema": json.loads(
                 pieces[-1]["text"].split("\n", 1)[1])}}
         r = self.send(body, timeout)
@@ -133,8 +138,9 @@ class OpenModel:
             raise _error(type(e).__name__, True, self.worst) from e
 
 
-def fits(answer, ctx):
+def fits(answer, ctx, images):
+    """Can it be read, and does it say something about a photo?"""
     try:
-        return bool(ai_prompt.to_tag_file(ai_prompt.read_reply(answer), ctx))
+        return bool(ai_prompt.to_tag_file(ai_prompt.read_reply(answer), ctx)["photos"]) or not images
     except Exception:   # noqa: BLE001  whatever is wrong with it, a second answer may be right
         return False

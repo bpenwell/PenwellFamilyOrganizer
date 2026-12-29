@@ -21,6 +21,6 @@
     "posthogHost": "https://us.i.posthog.com",
     "monthlyBudgetUsd": 10,
     "aiModel": "google.gemma-4-31b",
-    "aiCompare": "google.gemma-4-31b=8"
+    "aiCompare": "google.gemma-4-31b google.gemma-4-31b=4"
   }
 }

@@ -69,10 +69,16 @@ def reply(text, finish="stop"):
 
 def test_an_answer_nobody_can_read_is_asked_for_once_more_when_there_is_time():
     for took, texts, asked, good in ((10, ["a lovely day", SAID], 2, True), (30, ["a lovely day", SAID], 1, False), (10, ["no", "no"], 2, False)):
-        left, waits, clock = list(texts), [], iter([0, took])
-        m = OpenModel("google.gemma-4-31b", send=lambda body, timeout: waits.append(timeout) or reply(left.pop(0)), clock=lambda: next(clock))
+        left, waits, schema, clock = list(texts), [], [], iter([0, took])
+        m = OpenModel("google.gemma-4-31b", send=lambda body, timeout: waits.append(timeout) or schema.append("response_format" in body) or reply(left.pop(0)), clock=lambda: next(clock))
         answer, spent = m.ask(CTX, IMAGES)
-        assert len(waits) == asked and spent == 1100 * asked and fits(answer, CTX) is good and sum(waits[1:]) + took * (asked - 1) <= 52
+        assert schema == [True, False][:asked]   # the second one is free to write as it likes
+        assert len(waits) == asked and spent == 1100 * asked and fits(answer, CTX, IMAGES) is good and sum(waits[1:]) + took * (asked - 1) <= 52
+
+
+def test_an_answer_with_words_of_its_own_is_no_answer():
+    odd = {"content": [{"type": "text", "text": '{"pictures": [{"labels": ["beach"]}]}'}]}
+    assert not fits(odd, CTX, IMAGES) and fits(odd, CTX, [])
 
 
 def test_when_the_second_try_fails_the_first_one_is_still_paid_for():
@@ -112,4 +118,4 @@ def test_asking_many_times_says_how_many_were_good():
     def ask(ctx, images):
         return {"content": [{"type": "text", "text": json.dumps(ai_prompt.fake_answer(ctx, images))}], "usage": {"input_tokens": 9, "output_tokens": 8}}, 1
     said = ai_compare.steady("google.gemma-4-31b", 3, ask=ask, photo=lambda n: "AAAA")
-    assert said.count("3 of 3 good") == 2 and "schema" in said
+    assert said.count("3 of 3 good") == 3 and "several" in said and "12 events" in said
