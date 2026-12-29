@@ -3,32 +3,37 @@ name: Mac, again
 # A job that GitHub found no Mac for is given up, after a quarter of an hour or after three hours. When that happened to a release, only
 # those jobs are done again, a few times: what passed stays, and the downloads join the release once all of it has passed.
 # A test that fails is never tried again. A run can't start its own jobs again while it is going, so this is a workflow of its own.
+# The last job of mac.yml starts it (mac_again). "on: workflow_run" doesn't work here: GitHub never sends it for a run that a workflow started.
 
 on:
-  workflow_run:
-    workflows: [Mac]
-    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "The number of the Mac run (in its address, after /runs/)"
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   again:
-    # not for pull requests, nor for a try by hand that isn't published (mac.yml names the runs)
-    if: >-
-      github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion != 'success'
-      && startsWith(github.event.workflow_run.display_title, 'Mac downloads for')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       actions: write   # starts the jobs again
       checks: read   # GitHub's note on a job it gave up
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ github.event.workflow_run.id }}
-          TRY: ${{ github.event.workflow_run.run_attempt }}
+          RUN: ${{ inputs.run }}
         run: |
+          for i in $(seq 60); do   # the job that started this is still the last one of that run
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.status) \(.run_attempt)"')
+            [ "${state% *}" = completed ] && break
+            sleep 10
+          done
+          [ "${state% *}" = completed ] || { echo "That run never ended"; exit 1; }
+          TRY=${state#* }
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[] | select(.name | test("^mac_(tests|app)"))
             | "\(.conclusion) after \(.steps | length) steps: \(.id) \(.name)"' | tee jobs.txt
           grep -v '^success ' jobs.txt > missed.txt || true

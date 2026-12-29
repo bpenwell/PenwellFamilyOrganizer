@@ -17,8 +17,8 @@
     "download_url": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive.exe",
     "downloads": {
       "windows": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive.exe",
-      "mac_apple": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/download/v2.84.0/HandDownDrive-mac-apple.dmg",
-      "mac_intel": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/download/v2.84.0/HandDownDrive-mac-intel.dmg",
+      "mac_apple": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/download/v2.90.1/HandDownDrive-mac-apple.dmg",
+      "mac_intel": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/download/v2.90.1/HandDownDrive-mac-intel.dmg",
       "linux": "https://github.com/bpenwell/PenwellFamilyOrganizer/releases/latest/download/HandDownDrive-linux.AppImage"
     }
   },
