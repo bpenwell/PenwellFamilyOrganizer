@@ -234,7 +234,7 @@ function stillCard(st, still, m, redraw) {
     h('div', { class: 'next-actions' },
       other ? h('button', { class: 'primary next-meanwhile', onclick: () => goStep(other) }, `Meanwhile: ${other.title} ›`)
         : h('button', { onclick: () => { S.mode = 'gallery'; openTab('photos'); } }, 'Browse photos meanwhile'),
-      other ? h('span', { class: 'muted small' }, stepLine(other, m)) : null,
+      other ? h('span', { class: 'muted small' }, statusLines(stepLine(other, m))) : null,
       progressButton(m)));
 }
 
@@ -279,7 +279,7 @@ function nextUpCard(m, prog, redraw) {
       h('span', { class: 'next-icon', 'aria-hidden': 'true' }, icon(st.key)),
       h('div', { class: 'next-text' },
         h('h3', {}, st.title, infoTip(st.tip)),
-        h('p', { class: 'next-left' }, stepLine(st, m)),
+        h('p', { class: 'next-left' }, statusLines(stepLine(st, m))),
         h('p', { class: 'muted next-why' }, st.why))),
     h('div', { class: 'next-actions' },
       h('button', { class: 'primary next-go', onclick: () => goStep(st) }, resume ? 'Keep going ›' : `Start ›`),
@@ -298,7 +298,7 @@ function stepRow(st, m, i) {
     h('span', { class: 'step-num', role: done ? 'img' : null, 'aria-label': done ? 'Done' : null, 'aria-hidden': done ? null : 'true' }, done ? icon('check') : String(i + 1)),
     h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon(st.key)),
     h('span', { class: 'tool-text' }, h('b', {}, st.title),
-      h('span', { class: 'tool-status small' + (n ? ' todo' : '') }, stepLine(st, m))),
+      statusEl(stepLine(st, m), n)),
     infoTip(st.tip),
     h('span', { class: 'step-go', 'aria-hidden': 'true' }, done ? '' : icon('right')));
 }
@@ -314,21 +314,23 @@ function stepCounts(m) {
 function checklistPage(v, b) {
   sameLibrary();
   const count = h('p', { class: 'muted small manage-count' });
-  const list = h('div', { class: 'box-list steps' });
+  const list = h('div', { class: 'box-list steps' }), tasks = h('div', { class: 'box-list steps-tasks' });
   put(v, h('main', { class: 'content manage box-page checklist' },
     backButton('Manage', () => openTab('manage')),
-    h('h2', { class: 'manage-title' }, b.title), count, list));
+    h('h2', { class: 'manage-title' }, b.title), count, list, tasks));
   const draw = (m) => {
     noteSeen(m);
     const n = stepCounts(m);
-    put(count, [`${n.done} done`, n.todo ? `${n.todo} to do` : '', n.idle ? `${n.idle} nothing yet` : ''].filter(Boolean).join(' · '));
+    put(count, statusLines([`${n.done} done`, n.todo ? `${n.todo} to do` : '', n.idle ? `${n.idle} nothing yet` : ''].filter(Boolean).join(' · ')));
     drawRows(list, shownSteps(m).map((st, i) => stepRow(st, m, i)));
+    drawRows(tasks, [boxRow({ ...TASKS_ROW, line: 'The app does these by itself while you go on. Start or resume them here.' }, m)]);
   };
   draw(manageSummary);
   const here = () => list.isConnected && S.view === 'manage' && S.tool === boxKey(b.key);
   // drawn again while someone reads an ⓘ or is on a row with the keyboard: that stays as it is until the next time
   const follow = (m) => { if (!list.querySelector('.info-tip:hover, .info-tip.show, :focus-visible')) draw(m); };
   loadManageSummary().then((m) => { if (here()) { draw(m); followCounts(here, follow); } }).catch(() => { if (here()) draw(manageSummary); });
+  followTasks(here, () => follow(manageSummary));
 }
 
 function manageHub(v) {
@@ -360,6 +362,7 @@ function manageHub(v) {
     followCounts(here, follow);
   }).catch(() => { if (here()) draw(manageSummary); });
   load();
+  followTasks(here, () => follow(manageSummary));
 }
 
 // the next step with something left, going round from this one

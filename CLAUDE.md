@@ -291,7 +291,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `tones.py` pictures that are almost one color (black, white, any other; also black and white photos), measured on the grid tiles while the page is open
     (`Measurer`, table `thumb_tones`): the thumbnails first, every other photo when its tab "Plain photos" is opened. `flat`: nothing at all on it, so it can't show a
     printed date and "Clear all" needn't wait for one. "Pick all" is never offered for black and white photos, and leaves out what was used or may show a date
-  * `longtasks.py` Manage › Clean up › Long tasks (`web/longtasks.js`): every task that can take long, how it stands and how long it takes before anybody starts it (the family asked
+  * `longtasks.py` Manage › Long tasks (`web/longtasks.js`; a box of its own beside the checklist, and a row, `TASKS_ROW`, at the end of Clean up and the checklist: the family wanted it out of Clean up): every task that can take long, how it stands and how long it takes before anybody starts it (the family asked
     for this), ticked and started together (`server.start_tasks`). Times come from what `jobs.Job` tells about its own speed (`task-speeds.json`, app data folder), else a range from `GUESS`; videos
     count by length. A new task that can take long gets a line there (`BY_ITSELF` or `ASKED_FOR`, and `server._start_task`), with a short title as its name ("Finding Faces", docs/wording.md; the family asked for this).
     One that asks something first (Sort photos, Copy drive, Check copy: `_own_pages`) is on the same list with a button instead of a box. What costs money is never ticked by "Tick all"
@@ -327,8 +327,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `web/arriving.js` "Start looking around" on the scan page once 200 photos are in, and `followScan` for everything read in a library that has photos (a folder that joins, Refresh, going on after a restart):
     in the background, with only the bar at the bottom, never the page that waits or a line at the top (the family asked for this). New photos show only when asked for ("Show 12 new ones" in that bar).
     The scan reads the folders with the latest dates in their names first (`scanner.newest_first`)
-  * `web/boxes.js` the boxes on Manage (Your checklist, Import, Clean up, People and tags, Share and back up, Settings and help) and the page each opens;
-    every new entry in `TOOLS` needs a place in `BOXES` (a test checks)
+  * `web/boxes.js` the boxes on Manage (Your checklist, Long tasks, Import, Clean up, People and tags, Share and back up, Settings and help) and the page each opens;
+    every new entry in `TOOLS` needs a place in `BOXES` (a test checks). Every count in a status is on a line of its own (`statusLines` splits at " · "; the family asked for this)
   * `web/icons.js` the app's own icons (`icon('lock')`, `withIcon('check', 'Keep')`), solid and bold like the logo. Drawn in and made by `tools/make_app_icons.py`; sizes in
     `web/icons.css`. Never an emoji or a sign from a font in their place (the family asked for this; `tests/test_icons.py` checks)
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);

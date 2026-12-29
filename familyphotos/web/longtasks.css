@@ -1,4 +1,4 @@
-/* Manage › Clean up › Long tasks (longtasks.js) */
+/* Manage › Long tasks (longtasks.js) */
 .lt-intro { font-size: 17px; margin: 0 0 14px; }
 .manage-tool .panel:has(> .lt-bar) { max-width: 860px; }
 .lt-text .small { font-size: 14.5px; margin-top: 2px; }

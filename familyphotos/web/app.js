@@ -3670,7 +3670,7 @@ const TOOLS = [
   ['run', 'transcribe', 'transcribe', 'Speech', 'Search what people say in your home videos.',
     (m) => (m.speech ? `${window.speechHours(m.speech.hours)} of long videos to do` : ''), panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
   ['run', 'longtasks', 'longtasks', 'Long tasks', 'Everything that takes a while, and how long. Start or resume it here.',
-    (m) => (m.paused ? `${m.paused.toLocaleString()} paused` : ''), panelOf('longTasksPanel'), () => typeof window.longTasksPanel === 'function'],
+    () => window.taskCounts(), panelOf('longTasksPanel'), () => typeof window.longTasksPanel === 'function'],
   ['more', 'jobs', 'jobs', 'Activity', 'See what the app is working on, or pause it.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
   ['more', 'videos', 'videos', 'Video thumbnails', 'The small picture you see for each video.',
@@ -4064,8 +4064,7 @@ function dupesSummary(m) {
   const parts = [t.exact ? `${t.exact.toLocaleString()} exact ${t.exact === 1 ? 'copy' : 'copies'}` : '',
     t.same ? `${t.same.toLocaleString()} nearly identical` : '',
     t.similar ? `${t.similar.toLocaleString()} look-alike${t.similar === 1 ? '' : 's'}` : ''].filter(Boolean);
-  // separate piles: no photo is in two of them, so they add up
-  return parts.length < 2 ? parts.join('') : `${plural(m.dupes, 'extra photo')}: ${parts.join(' + ')}`;
+  return parts.join(' · ');  // separate piles: no photo is in two of them
 }
 const mp = (x) => (x.width && x.height ? x.width * x.height / 1e6 : 0);
 // Picture size for the Duplicates and Blurry pages (2.8): the pictures fill the width at this size or

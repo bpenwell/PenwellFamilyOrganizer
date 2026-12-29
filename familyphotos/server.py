@@ -659,7 +659,7 @@ def start_transcribe() -> dict:
 
 
 def tasks_overview() -> dict:
-    """Manage › Clean up › Long tasks."""
+    """Manage › Long tasks."""
     lib = STATE.require_lib()
     return longtasks.overview(lib, STATE, licensing.unlocked_for(lib))
 

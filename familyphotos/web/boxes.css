@@ -17,7 +17,9 @@ main.content.manage.box-page { max-width: 860px; margin-inline: 0; }
 .manage button.box-row .tool-text { flex: 1; display: flex; flex-direction: column; gap: 3px; }
 .manage button.box-row b { font-family: var(--serif); font-size: 19px; }
 .manage button.box-row .muted { font-size: 15px; }
-.manage button.box-row .tool-status { max-width: 200px; text-align: right; }
+.manage button.box-row .tool-status { max-width: 220px; }
+/* Long tasks, under the steps of the checklist and not one of them */
+.steps-tasks { margin-top: 28px; }
 .box-more { margin-top: 20px; }
 .box-more > summary { cursor: pointer; padding: 10px 0; font-family: var(--serif); font-size: 18px; }
 @media (max-width: 900px) { .box-cards { grid-template-columns: 1fr 1fr; } }
