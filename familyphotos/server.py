@@ -2952,12 +2952,16 @@ def early_action(path: str, body: dict) -> dict:
     raise ApiError(404, "Unknown request.")
 
 
-def pets_page(offset: int = 0) -> dict:
+def pets_page(offset: int = 0, choice: str = "auto", every: bool = False) -> dict:
+    """`choice`: which pets to list, "auto" or a number of photos. `every`: the ones it leaves out are shown for now."""
     lib = STATE.require_lib()
+    least = pets.least(lib, choice)
+    groups = pets.groups(lib, offset, min_photos=0 if every else least)
     if offset:
-        return pets.groups(lib, offset)
+        return groups
     job = STATE.pets.status() if STATE.pets and STATE.pets.lib.lib_dir == lib.lib_dir else None
-    return {"support": pets.support(), "job": job, "summary": pets.summary(lib), "pets": pets.pets(lib), **pets.groups(lib)}
+    return {"support": pets.support(), "job": job, "summary": pets.summary(lib), "pets": pets.pets(lib),
+            "least": least, "automatic": pets.least(lib), **groups}
 
 
 def pets_action(path: str, body: dict) -> dict:
@@ -3825,7 +3829,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/printed":
             return self._json(printed_page())
         if path == "/api/pets":
-            return self._json(pets_page(int((params.get("offset") or ["0"])[0])))
+            return self._json(pets_page(int((params.get("offset") or ["0"])[0]), (params.get("few") or ["auto"])[0], bool(params.get("every"))))
         if path == "/api/pets/pictures":
             grp = (params.get("group") or [""])[0]
             return self._json(pets.pictures(STATE.require_lib(), int(grp) if grp else None, (params.get("name") or [""])[0],
