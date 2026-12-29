@@ -1,6 +1,8 @@
 """Email: Amazon SES in AWS, a folder of .txt files (and the console) when testing locally."""
 import json
 import time
+from email.message import EmailMessage
+from email.policy import SMTP
 from pathlib import Path
 
 
@@ -12,8 +14,9 @@ class Outbox:
         self.folder = Path(folder) if folder else None
         self.sent = []
 
-    def send(self, to, subject, text, html=None):
-        msg = {"to": to, "subject": subject, "text": text, "at": int(time.time()), **({"html": html} if html else {})}
+    def send(self, to, subject, text, html=None, attach=None, reply_to=""):
+        msg = {"to": to, "subject": subject, "text": text, "at": int(time.time()), **({"html": html} if html else {}),
+               **({"attached": attach[0], "bytes": len(attach[1])} if attach else {}), **({"reply_to": reply_to} if reply_to else {})}
         self.sent.append(msg)
         if self.folder:
             self.folder.mkdir(parents=True, exist_ok=True)
@@ -48,7 +51,10 @@ class Ses:
             self._access = (time.time(), ok)
         return self._access[1]
 
-    def send(self, to, subject, text, html=None):
+    def send(self, to, subject, text, html=None, attach=None, reply_to=""):
+        """`attach`: (file name, bytes)."""
+        if attach:
+            return self._with_file(to, subject, text, attach, reply_to or self.reply_to)
         self.client.send_email(
             FromEmailAddress=self.sender,
             Destination={"ToAddresses": [to]},
@@ -56,6 +62,15 @@ class Ses:
             Content={"Simple": {"Subject": {"Data": subject, "Charset": "UTF-8"},
                                 "Body": {"Text": {"Data": text, "Charset": "UTF-8"},
                                          **({"Html": {"Data": html, "Charset": "UTF-8"}} if html else {})}}})
+
+    def _with_file(self, to, subject, text, attach, reply_to):
+        m = EmailMessage(policy=SMTP)
+        m["From"], m["To"], m["Subject"] = self.sender, to, subject
+        if reply_to:
+            m["Reply-To"] = reply_to
+        m.set_content(text)
+        m.add_attachment(attach[1], maintype="application", subtype="octet-stream", filename=attach[0])
+        self.client.send_email(FromEmailAddress=self.sender, Destination={"ToAddresses": [to]}, Content={"Raw": {"Data": m.as_bytes()}})
 
 
 def make_mailer(settings):

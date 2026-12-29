@@ -31,7 +31,10 @@ Routes (all JSON):
   POST /api/unlock/check                {email, ask} -> {state, key?}: has the buyer answered yet (the app polls this)
   POST /api/unlock/answer               {yes} the buyer approves or refuses on the keys page  (session)
   POST /api/shares                      {key, to, from, people} the app: tell someone on the same family plan that you shared people. Only
-                                        who, to whom, how many and when: the file goes by the family's own email, never through here
+                                        who, to whom, how many and when, for a file the family emails itself
+  POST /api/shares/relatives            {key} -> {emails, max_file}: who on the plan this key's person can send shared people to
+  POST /api/shares/send                 {key, to: [emails], from, people, file} the app: email the locked file to people on the same family
+                                        plan. It is passed on and never kept; its code never comes here
   POST /api/shares/waiting              {key} -> {shares}: what relatives told this key's person
   POST /api/shares/answer               {key, id, email, yes} accept (with their own email) or decline: either way it is deleted
   GET  /api/licences/public-key         the public key the app checks licence keys with
@@ -43,6 +46,8 @@ Routes (all JSON):
   POST /api/waitlist                    {platform, email, consent: true, wants: [plan / drive ids]} join a waitlist
   POST /api/hit, /api/numbers/...       counting visits, and the owner's numbers page: see numbers.py
 """
+import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -67,6 +72,11 @@ UNLOCK_GAP = 60   # one request a minute for each buyer
 LINK_GAP = 10 * 60        # at most one keys-page link email per 10 minutes per address
 RESEND_GAP = 10 * 60
 SHARE_DAYS = 30           # "Mia shared 12 people with you" waits this long for an answer
+SHARE_FILE = 4_000_000    # bytes of a shared file we pass on: AWS takes requests up to 6 MB, and text makes it a third bigger
+SHARE_NAME = "Shared people.hdpeople"
+SHARE_APP = "hand-down-drive-people"   # how the app marks the file (sharefile.APP); a test keeps them the same
+SHARES_A_DAY = 20         # emails with a shared file, for each sender
+SHARE_GAP = 60            # seconds: at least this long between two to the same person
 INVITES_A_DAY = 20        # family key emails per buyer per day: giving and taking back in a loop can't send endless mail
 GIFT_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # none that look alike on paper
 GIFT_LENGTH = 12
@@ -131,6 +141,8 @@ class App:
             ("POST", "/api/unlock/check"): self.unlock_check,
             ("POST", "/api/unlock/answer"): self.unlock_answer,
             ("POST", "/api/shares"): self.share,
+            ("POST", "/api/shares/relatives"): self.share_relatives,
+            ("POST", "/api/shares/send"): self.share_send,
             ("POST", "/api/shares/waiting"): self.shares_waiting,
             ("POST", "/api/shares/answer"): self.share_answer,
             ("GET", "/api/licences/public-key"): self.licence_public_key,
@@ -999,7 +1011,8 @@ class App:
         return self._summary(user)
 
     # ---- "Mia shared 12 people with you" ----
-    # The names and face pictures are in a locked file that the family emails itself. This only tells the other app to look for it.
+    # The names and face pictures are in a locked file. The family emails it itself (`share` then only tells the other app to look for it),
+    # or has us email it to people on their own plan (`share_send`): passed on in memory, never saved, and we don't have its code.
     def _key_holder(self, body):
         """The person a working product key belongs to."""
         claims = licence.read_key(self.public_key, body.get("key")) if self.public_key else None
@@ -1024,19 +1037,93 @@ class App:
         body = req.json()
         user = self._key_holder(body)
         to = auth.careful_email(body.get("to"), "They see in their app that you shared people.")
-        owner = user if user["role"] == "owner" else self.store.get_user(user.get("owner", "")) or {}
-        if to == user["email"] or to not in [owner.get("email"), *owner.get("members", [])]:
+        if to not in self._family_of(user):
             raise ApiError(400, "That email isn't on your family plan, so their app can't tell them. The email you send is enough.")
+        self._note_share(user, to, *self._share_words(user, body))
+        return {"ok": True}
+
+    def _family_of(self, user):
+        """Everybody else on this person's family plan."""
+        owner = user if user["role"] == "owner" else self.store.get_user(user.get("owner", "")) or {}
+        return [e for e in (owner.get("email"), *owner.get("members", [])) if e and e != user["email"]]
+
+    @staticmethod
+    def _share_words(user, body):
         people, name = body.get("people"), body.get("from")
         if type(people) is not int or not 0 < people <= 5000 or not isinstance(name, str):
             raise ApiError(400, "Something is missing. Try again.")
-        name = " ".join("".join(c if c.isprintable() else " " for c in name).split())[:80] or user["email"]
+        return people, " ".join("".join(c if c.isprintable() else " " for c in name).split())[:80] or user["email"]
 
+    def _note_share(self, user, to, people, name):
         def change(rows):   # one from each person: the latest file is the one to open
             rows[:] = [r for r in rows if r["email"] != user["email"]]
             rows.append({"id": licence.new_id(), "email": user["email"], "from": name, "people": people, "at": int(time.time())})
         self._change_shares(to, change)
-        return {"ok": True}
+
+    def share_relatives(self, req):
+        """The buyer sees everyone they gave a key. A relative sees only the buyer, whose email is in their own key: the
+        others' addresses aren't theirs to see."""
+        user = self._key_holder(req.json())
+        return {"emails": user.get("members", []) if user["role"] == "owner" else [user["owner"]] if user.get("owner") else [],
+                "max_file": SHARE_FILE}
+
+    @staticmethod
+    def _shared_file(text):
+        """The bytes, if it is a locked file our app made: this never emails anything else."""
+        bad = ApiError(400, "That isn't a file from Share people. Make it again.")
+        if not isinstance(text, str):
+            raise bad
+        if len(text) > SHARE_FILE * 4 // 3 + 4:
+            raise ApiError(400, "This file is too big for us to send. Share fewer people at a time, or leave out the face pictures.")
+        try:
+            raw = base64.b64decode(text, validate=True)
+            first, _, locked = raw.partition(b"\n")
+            head = json.loads(first) if len(first) < 1000 else None
+        except (ValueError, binascii.Error, RecursionError):
+            raise bad
+        if not isinstance(head, dict) or set(head) != {"app", "v", "salt", "nonce"} or head["app"] != SHARE_APP or not locked:
+            raise bad
+        return raw
+
+    def _just_shared(self, name, pair):
+        """Was this pair here in this minute or the one before? Kept so that it goes by itself (`store.once_every` stays for good)."""
+        now = int(time.time() // SHARE_GAP)
+        again = self.store.count(name, f"TO#{pair}#{now}", expires=int(time.time()) + 86400, n=1)["n"] > 1
+        return again or bool(self.store.counters(name, f"TO#{pair}#{now - 1}"))
+
+    def share_send(self, req):
+        """Email the locked file to people on the sender's own family plan, one email each. Nobody else can be written to from here."""
+        body = req.json()
+        user = self._key_holder(body)
+        people, name = self._share_words(user, body)
+        to = body.get("to")
+        if not isinstance(to, list) or not to or not all(isinstance(e, str) for e in to):
+            raise ApiError(400, "Select who gets it.")
+        to = list(dict.fromkeys(e.strip().lower() for e in to))
+        if set(to) - set(self._family_of(user)):
+            raise ApiError(400, "Someone you selected isn't on your family plan any more. Nothing was sent. Close this and share again.")
+        raw = self._shared_file(body.get("file"))
+        day, sent, failed = time.strftime("%Y-%m-%d", time.gmtime()), [], []
+        for email in to:
+            pair = hashlib.sha256(f"{user['email']} {email}".encode()).hexdigest()[:32]
+            if self._just_shared("SHAREMAIL#" + user["email"], pair):
+                failed.append({"email": email, "why": "An email went to them a moment ago. Wait two minutes, then try again."})
+                continue
+            if self.store.count("SHAREMAIL#" + user["email"], day, expires=int(time.time()) + 2 * 86400, n=1)["n"] > SHARES_A_DAY:
+                failed.append({"email": email, "why": "That's a lot of emails for one day. Try again tomorrow."})
+                continue
+            try:
+                self.mail.send(email, *emails.shared_people(self.s, name, people, user["email"], SHARE_NAME), attach=(SHARE_NAME, raw), reply_to=user["email"])
+            except Exception as e:
+                print(f"a shared file wasn't sent: {type(e).__name__}", flush=True)
+                failed.append({"email": email, "why": "The email didn't go out. Wait two minutes, then try again."})
+                continue
+            sent.append(email)
+            try:
+                self._note_share(user, email, people, name)
+            except Exception:   # the email is out, and that is enough
+                traceback.print_exc()
+        return {"sent": sent, "failed": failed}
 
     def shares_waiting(self, req):
         user = self._key_holder(req.json())

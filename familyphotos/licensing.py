@@ -68,7 +68,7 @@ FREE_POSTS = {
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer
     "/api/licence/key", "/api/licence/drive", "/api/licence/remove", "/api/licence/override", "/api/licence/refresh",
     "/api/licence/ask", "/api/licence/ask/cancel",
-    "/api/share/make", "/api/share/show", "/api/share/open", "/api/share/tell", "/api/share/answer",  # a file for a relative, or a look in one; bringing it in is locked
+    "/api/share/make", "/api/share/show", "/api/share/open", "/api/share/tell", "/api/share/send", "/api/share/answer",  # a file for a relative, or a look in one; bringing it in is locked
     "/api/merge/look", "/api/merge/done",  # who is who on another drive; bringing the names in is locked
     "/api/second-copy/check",  # only reads both drives; "fill" adds missing files to the copy, and copies are free
     "/api/second-copy/look",  # only counts which photos are on a second copy
@@ -602,11 +602,11 @@ _asking: dict | None = None  # {email, mine, ask, until}: in memory only, so clo
 _NO_SITE = "The website can't be reached right now. Check your internet connection, or paste the key instead."
 
 
-def _site_post(path: str, body: dict) -> dict:
+def _site_post(path: str, body: dict, timeout: float = 15) -> dict:
     req = urllib.request.Request(site_url() + path, data=json.dumps(body).encode(),
                                  headers={"User-Agent": "HandDownDrive", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read(100_000))
     except urllib.error.HTTPError as e:
         try:  # the website's own words ("Did you mean ...?")

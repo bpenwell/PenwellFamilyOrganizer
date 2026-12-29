@@ -52,6 +52,7 @@
   "/api/share/make",
   "/api/share/show",
   "/api/share/open",
+  "/api/share/send",
   "/api/share/tell",
   "/api/share/answer",
   "/api/merge/done",

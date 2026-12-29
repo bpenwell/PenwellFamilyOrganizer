@@ -1761,6 +1761,8 @@ def share_post(path: str, body: dict) -> dict:
             return {"ok": True}
         if path == "/api/share/tell":
             return sharefile.tell(body.get("to"), body.get("people"), str(body.get("from") or ""))
+        if path == "/api/share/send":
+            return sharefile.send(body.get("file"), body.get("to") if isinstance(body.get("to"), list) else [], body.get("people"), str(body.get("from") or ""))
         if path == "/api/share/answer":
             if body.get("yes") is True and body.get("check") is True:
                 sharefile.check_email(body.get("email"))
@@ -3617,6 +3619,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/share":
             lib = STATE.require_lib()
             return self._json({**sharefile.choices(lib), "from": (lib.info or {}).get("name") or ""})
+        if path == "/api/share/relatives":
+            return self._json(sharefile.relatives())
         if path == "/api/share/waiting":
             return self._json({"shares": sharefile.waiting()})
         if path == "/api/share/found":

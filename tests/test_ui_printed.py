@@ -38,7 +38,8 @@ def test_dates_page_reads_shows_and_saves(page, monkeypatch):  # noqa: F811
     open_tool(page, "dates")
     page.click(".pd-panel button:has-text('for a printed date')")
     page.wait_for_selector(".pd-tile")
-    page.wait_for_function("!document.querySelector('.pd-panel .bar')", timeout=60000)
+    # done when Stop is gone: there is no bar yet while it starts, and a photo can be found by then
+    page.wait_for_function("![...document.querySelectorAll('.pd-panel button')].some((b) => b.textContent === 'Stop')", timeout=60000)
     n = page.locator(".pd-tile").count()
     assert n == printed.waiting(_lib()) and n > 1
     page.locator(".pd-tile input").first.uncheck()

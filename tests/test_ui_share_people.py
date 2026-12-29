@@ -207,3 +207,48 @@ def test_without_a_key_it_is_said_before_the_questions(page, env, tmp_path, monk
     page.click(".merge-key button")
     page.wait_for_function("S.tool === 'licence'")
     assert not page.errors
+
+
+def test_send_it_to_the_family_plan_with_one_button(page, env, tmp_path, monkeypatch):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    shots = os.environ.get("MERGE_SHOT_DIR", str(tmp_path))
+    monkeypatch.setenv("FAMILYPHOTOS_DOWNLOADS", str(tmp_path / "Downloads"))
+    lib = Library(srv_mod.STATE.lib.drive_root, srv_mod.STATE.lib.lib_dir)
+    run_faces(lib, FakeEngine())
+    name(lib, "old print.png", 0, "Grandma Jo")
+    monkeypatch.setattr(sharefile, "relatives", lambda: {"emails": ["dad@example.com", "mia@example.com", "sam@example.com"], "max_file": 4_000_000})
+    asked, answers = [], [{"sent": ["dad@example.com"], "failed": [{"email": "mia@example.com", "why": "The email didn't go out. Wait a minute, then try again."}]},
+                          {"sent": ["mia@example.com"], "failed": []}]
+    monkeypatch.setattr(sharefile, "send", lambda *a: asked.append(a) or answers.pop(0))
+
+    def make():
+        page.evaluate("sharePeople()")
+        page.wait_for_selector(".share-who label")
+        page.fill(".share-from", "Theo")
+        page.check(".share-agreed")
+        page.click(".share-make")
+    make()
+    page.wait_for_selector(".share-send")
+    assert page.is_disabled(".share-send") and not page.query_selector(".share-family input:checked")  # nobody by itself
+    assert page.is_visible(".share-code") and not page.is_visible(".share-via")
+    page.check(".share-family input[value='dad@example.com']")
+    page.check(".share-family input[value='mia@example.com']")
+    assert page.inner_text(".share-send") == "Send to 2 people" and page.inner_text(".share-goes") == "Goes to dad@example.com, mia@example.com."
+    page.screenshot(path=shots + "/s9-send.png")
+    page.click(".share-send")
+    page.wait_for_selector(".share-family label:has-text('dad@') :text('Sent')")
+    assert asked[0][1:] == (["dad@example.com", "mia@example.com"], 1, "Theo") and page.is_visible(".share-family .bad:has-text('go out')")
+    assert page.inner_text(".share-send") == "Send to 1 person"  # only the one that failed is tried again
+    page.screenshot(path=shots + "/s10-sent.png")
+    page.click(".share-send")
+    page.wait_for_selector(".share-family label:has-text('mia@') :text('Sent')")
+    assert asked[1][1] == ["mia@example.com"] and "give them the code" in page.inner_text(".share-goes")
+    page.click(".share-by-hand summary")
+    assert page.is_visible(".share-via-gmail")  # somebody who isn't on the plan
+    page.click(".share-finish")
+    monkeypatch.setattr(sharefile, "relatives", lambda: {"emails": ["dad@example.com"], "max_file": 10})
+    make()
+    page.wait_for_selector(".share-by-hand-why:has-text('too big')")
+    assert page.is_visible(".share-via-gmail") and page.is_visible(".share-code") and not page.query_selector(".share-send")
+    assert not page.errors
