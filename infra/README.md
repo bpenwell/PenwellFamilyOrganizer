@@ -100,7 +100,7 @@ Stripe charges per sale, not per month: 2.9% + $0.30 for US cards (about $1.43 o
 plus 0.5% with Stripe Tax on and 1.5% more for cards from outside the US.
 Traffic spikes only cost more past the free allowances; the Budget alarm is the backstop.
 
-Cloud tagging is the one piece that costs per use. It is on the AWS bill, under Bedrock: about $0.14 for 1,000 photos (measured with 12 public ones).
+Cloud tagging is the one piece that costs per use. It is on the AWS bill, under Bedrock: about $0.10 for 1,000 photos (measured with 12 public ones).
 
 ## AI tags
 

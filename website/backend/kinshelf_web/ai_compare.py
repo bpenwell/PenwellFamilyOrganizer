@@ -80,8 +80,10 @@ def steady(model, times, ask=None, photo=_photo, clock=time.monotonic):
 
 
 def handler(event, context):
+    if event["RequestType"] == "Delete":
+        return {"PhysicalResourceId": event["PhysicalResourceId"]}
     model, times = event["ResourceProperties"]["Model"], int(event["ResourceProperties"].get("Times") or 0)
-    said = "" if event["RequestType"] == "Delete" else steady(model, times) if times else compare(model)
+    said = steady(model, times) if times else compare(model)
     print("AI COMPARE", model, said, flush=True)
     name = re.sub(r"\W", "-", model)
     return {"PhysicalResourceId": f"compare-{name}-{times}", "Data": {"Says": said or "-"}}
