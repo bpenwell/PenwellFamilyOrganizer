@@ -2,7 +2,7 @@
 from familyphotos.catalog import Library
 
 from .test_app import env  # noqa: F401  (fixture)
-from .test_pets import LAKE, having, paths_of, pet_id, row, run_pets
+from .test_pets import LAKE, crowd, having, paths_of, pet_id, row, run_pets
 from .test_ui import app_url, page  # noqa: F401  (fixtures)
 
 
@@ -88,3 +88,36 @@ def test_a_guess_beside_an_open_photo(page):  # noqa: F811
     page.locator(".vpet button:text-is('Yes')").click()
     page.wait_for_selector(".vpet:has-text('named by you')")
     assert row(lib, like)["source"] == "user" and not page.errors
+
+
+def test_pets_in_few_photos_are_left_out_but_never_lost(page):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    lib = Library(srv_mod.STATE.lib.drive_root, srv_mod.STATE.lib.lib_dir)
+    crowd(lib, [("Rex", 6), ("Tiny", 1), (None, 5)] + [(None, 2)] * 20)
+    row_, cards = page.locator(".pets-few"), page.locator(".petgroup")
+    names = lambda: page.evaluate("[...document.querySelectorAll('tr[data-pet]')].map((r) => r.dataset.pet)")  # noqa: E731
+    said = lambda text: page.wait_for_function(f"(document.querySelector('.pets-few') || {{innerText: ''}}).innerText.includes({text!r})")  # noqa: E731
+    page.evaluate("S.view = 'people'; S.sub = 'pets'; S.tool = null; renderView()")
+    said("1 pet and 20 groups not listed")
+    assert "Automatic (5 or more photos)" in row_.inner_text() and cards.count() == 1 and names() == ["Rex"]
+    row_.locator("button:has-text('Show every pet')").click()
+    said("Show fewer")
+    assert cards.count() == 21 and names() == ["Rex", "Tiny"]
+    # a small group that was just named stays in the list
+    cards.last.locator("input[type=text]").fill("Bella")
+    cards.last.locator("input[type=text]").press("Enter")
+    page.wait_for_selector("tr[data-pet='Bella']")
+    row_.locator("button:has-text('Show fewer')").click()
+    said("1 pet and 19 groups not listed")
+    assert names() == ["Rex", "Bella"]
+    # another number, remembered on this computer
+    row_.locator("select").select_option("10")
+    said("2 pets and 20 groups not listed")
+    page.reload()
+    said("3 pets and 20 groups not listed")
+    assert row_.locator("select").input_value() == "10" and cards.count() == 0 and names() == []
+    row_.locator("select").select_option("0")
+    page.wait_for_function("document.querySelectorAll('.petgroup').length === 20")
+    assert names() == ["Rex", "Bella", "Tiny"] and "not listed" not in row_.inner_text()
+    assert not page.errors

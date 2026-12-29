@@ -2,6 +2,28 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.95.0 — 2026-12-29
+
+You can now see your photos on a map of the world: photos taken close together show as one picture with a count.
+
+- Open Manage › People and tags › People, then Places. Zoom in to split them up, and press one to see its photos.
+- Photos tagged with a place are on the map too. A line above it opens the ones with no place yet.
+- The map is part of the app. Nothing about where you were is sent over the internet.
+
+## 2.94.0 — 2026-12-29
+
+The People map is one connected picture again, with every family and group of friends on its own island.
+
+- Groups that share family or many photos stand close together, and a thicker line means closer. The others are far apart.
+- Point at a group or a person to see who they belong with. Drag to move the map, and scroll to zoom.
+
+## 2.93.0 — 2026-12-29
+
+You can now keep pets that are in only a few photos out of the list on the Pets page.
+
+- Open People, then Pets. In a long list, "Automatic" shows only pets in 5 or more photos.
+- Nothing is deleted. "Show every pet" brings the others back, and you can select another number.
+
 ## 2.92.1 — 2026-12-29
 
 Fixed: "Clear all" on the Screenshots page could leave hundreds of screenshots behind.

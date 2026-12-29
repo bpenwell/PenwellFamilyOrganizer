@@ -1,7 +1,7 @@
 /* people.js: the People page (under Manage). Faces are found by a background job, grouped by look, and
  * named here; naming faces confirms them and finds the same person in every other photo, which tags them so
  * search finds them. Also: the face sorter (pick faces, put them under any name), the Faces list in the photo
- * viewer, People details (relationships, known from, where they live, work or school) and the People map.
+ * viewer, People details (relationships, known from, where they live, work or school). The People map is peoplemap.js.
  * Loaded after app.js and uses its helpers ($, h, put, add, api, apiRaw, guard, busy, toast, modal, S, plural,
  * fmtDate, organizeOn, openViewerList, renderViewer, viewPlaces, resetFilterOnly, showLibrary, renderView). */
 let facePoll = null;
@@ -841,159 +841,6 @@ async function personDetailsDialog(name, after) {
     } }, 'Save') : null]);
 }
 
-// ---------------------------------------------------------------- People map
-// Everybody in the group they belong to (circles.py): homes of a family stand like a family tree, each generation in a
-// row with lines from parents to their children, and circles of friends have a card of their own. Point at somebody and
-// the ones who belong with them stay bright, each with what they are to that person. A click opens their details.
-const joinNames = (names) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-function coupleName(names) {  // "Sam and Alex Sample" when they share a last name
-  const parts = names.map((n) => n.trim().split(/\s+/));
-  const last = parts[0] && parts[0][parts[0].length - 1];
-  return names.length > 1 && parts.every((p) => p.length > 1 && p[p.length - 1] === last) ? `${joinNames(parts.map((p) => p.slice(0, -1).join(' ')))} ${last}` : joinNames(names);
-}
-const titleNames = (names) => names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} others` : joinNames(names);
-const LINK_BACK = { parent: 'child', child: 'parent', grandparent: 'grandchild', grandchild: 'grandparent', 'aunt/uncle': 'niece/nephew', 'niece/nephew': 'aunt/uncle' };
-
-async function viewPeopleMap(v, sub) {
-  const find = h('input', { type: 'search', placeholder: 'Find someone', 'aria-label': 'Find someone on the map' });
-  const holder = h('div', { class: 'people-map' });
-  const r = await guard(() => api('/api/people/graph'));
-  if (!r) return;
-  let lit = () => {};
-  const draw = () => {
-    const key = (n) => n.trim().toLowerCase();
-    const node = new Map(r.nodes.map((n) => [key(n.name), n]));
-    if (!r.groups.length) {
-      put(holder, h('div', { class: 'empty' }, 'Nobody has a name yet. Name a face on the People page, and they show up here.'));
-      return;
-    }
-    // what everybody is to one person: the relationship somebody entered, else the photos they share
-    const ties = new Map();
-    const tie = (a, b, text, kind) => { if (!ties.has(a)) ties.set(a, new Map()); if (kind || !ties.get(a).has(b)) ties.get(a).set(b, { text, kind }); };
-    r.together.forEach((t) => { const a = key(t.a), b = key(t.b), s = `${t.photos.toLocaleString()} together`; tie(a, b, s); tie(b, a, s); });
-    r.links.forEach((l) => { const a = key(l.a), b = key(l.b), k = LINK_BACK[l.kind] || l.kind; tie(b, a, KIND_WORDS[l.kind] || l.kind, l.kind); tie(a, b, KIND_WORDS[k] || k, k); });
-
-    // more photos, a bigger picture; by the square root, so somebody in 50 photos can still be seen beside one in 5,000
-    const most = r.nodes.reduce((m, n) => Math.max(m, n.photos || 0), 1);
-    const faceSize = (n) => Math.round(46 + 66 * Math.sqrt((n.photos || 0) / most));
-    const people = new Map();
-    const person = (name) => {
-      const n = node.get(key(name)) || { name, photos: 0 };
-      const count = n.photos ? h('button', { class: 'link', title: `Show ${n.name}'s photos`, onclick: () => { resetFilterOnly(); S.q = ''; S.f.person = n.name; S.view = 'photos'; S.sub = null; showLibrary(); } }, plural(n.photos, 'photo')) : h('span', {}, 'No photos yet');
-      const said = h('span', { class: 'kin-said' });
-      const size = { width: `${faceSize(n)}px`, height: `${faceSize(n)}px` };
-      const el = h('div', { class: 'kin', 'data-who': n.name, style: { width: `${Math.max(94, faceSize(n) + 8)}px` } },
-        h('button', { class: 'kin-open', title: [n.relation, n.location, n.work_school].filter(Boolean).join('\n') || null, onclick: () => personDetailsDialog(n.name, () => keepScroll(renderView)) },
-          n.face_id ? h('img', { src: `/face/${n.face_id}`, alt: '', loading: 'lazy', style: size }) : h('span', { class: 'kin-none', style: size, 'aria-hidden': 'true' }, n.name.slice(0, 1).toUpperCase()),
-          h('span', { class: 'kin-name' }, n.name)),
-        h('div', { class: 'kin-line' }, count, said));
-      people.set(key(name), { el, said, name: n.name });
-      return el;
-    };
-    const cards = [];
-    const card = (g) => {
-      const heads = new Set(g.heads), kids = g.people.filter((p) => !heads.has(p));
-      const from = g.people.map((p) => (node.get(key(p)) || {}).known_from).map((x) => (x || '').trim());
-      const known = from[0] && from.every((x) => key(x) === key(from[0])) ? from[0][0].toUpperCase() + from[0].slice(1) : '';
-      const title = g.kind === 'family' ? coupleName(g.heads.length ? g.heads : g.people)
-        : g.kind === 'relatives' ? (g.near ? `More of ${g.near}'s family` : 'More family')
-          : g.kind === 'around' ? (g.near ? `Often with ${g.near}` : 'More people') : known || titleNames(g.people);
-      const note = !g.tie || ['parent', 'child', 'sibling'].includes(g.tie.kind) ? ''  // the lines say it
-        : g.tie.kind ? `${g.tie.a} is ${g.tie.b}'s ${KIND_WORDS[g.tie.kind] || g.tie.kind}` : `Often with ${g.tie.b}`;
-      const el = h('section', { class: `kin-card ${g.kind}${g.people.length > 15 ? ' many' : ''}`, 'aria-label': title },
-        h('h3', {}, title), note ? h('p', { class: 'small muted' }, note) : null,
-        g.heads.length ? h('div', { class: 'kin-heads' + (g.heads.length > 1 ? ' couple' : '') }, g.heads.map(person)) : null,
-        kids.length ? h('div', { class: 'kin-kids' + (g.heads.length ? ' under' : '') }, kids.map(person)) : null);
-      cards.push({ g, el });
-      return el;
-    };
-
-    const trees = [];
-    const family = new Map();
-    r.groups.filter((g) => g.tree != null).forEach((g) => { if (!family.has(g.tree)) family.set(g.tree, []); family.get(g.tree).push(g); });
-    for (const gs of family.values()) {
-      const rows = new Map();
-      gs.forEach((g) => { const k = g.kind === 'family' ? g.up : 'more'; if (!rows.has(k)) rows.set(k, []); rows.get(k).push(g); });
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('class', 'kin-lines'); svg.setAttribute('aria-hidden', 'true');
-      const el = h('div', { class: 'kin-tree' }, svg, [...rows.values()].map((row) => h('div', { class: 'kin-row' }, row.map(card))));
-      trees.push({ el, svg });
-    }
-    const rest = r.groups.filter((g) => g.tree == null);
-    put(holder, trees.length ? h('h3', { class: 'kin-part' }, 'Family') : null, trees.map((t) => t.el),
-      rest.length ? h('h3', { class: 'kin-part' }, trees.length ? 'Friends and others' : 'Often in the same photos') : null,
-      rest.length ? h('div', { class: 'kin-rest' }, rest.map(card)) : null);
-
-    // the lines of the tree, from the parents' card to each child who has a home of their own
-    const home = new Map();
-    cards.forEach((c) => c.g.people.forEach((p) => home.set(key(p), c)));
-    const drop = new Map();
-    r.links.forEach((l) => {
-      const up = l.kind === 'parent' ? l.a : l.kind === 'child' ? l.b : null;
-      if (!up) return;
-      const child = key(up === l.a ? l.b : l.a), a = home.get(key(up)), b = home.get(child);
-      if (a && b && a !== b && a.g.kind === 'family' && b.g.kind === 'family') drop.set(`${cards.indexOf(a)} ${child}`, { a, b, child });
-    });
-    const hasParents = new Set([...drop.values()].map((d) => d.child));
-    const beside = r.links.filter((l) => l.kind === 'sibling').map((l) => ({ x: key(l.a), y: key(l.b) }))
-      .filter(({ x, y }) => { const a = home.get(x), b = home.get(y); return a && b && a !== b && a.g.kind === 'family' && b.g.kind === 'family' && !(hasParents.has(x) && hasParents.has(y)); });
-    const lines = () => trees.forEach(({ el, svg }) => {
-      const o = el.getBoundingClientRect();
-      if (!o.width) return;
-      const at = (x) => { const q = x.getBoundingClientRect(); return { x: q.left + q.width / 2 - o.left, top: q.top - o.top, bottom: q.bottom - o.top }; };
-      const paths = [];
-      const path = (d, who) => { const p = document.createElementNS(svg.namespaceURI, 'path'); p.setAttribute('d', d); p._who = who; paths.push(p); };
-      const lanes = new Map();
-      for (const { a, b, child } of drop.values()) {
-        if (!el.contains(a.el)) continue;
-        if (!lanes.has(a)) lanes.set(a, lanes.size % 4);
-        const p = at(a.el), c = at(b.el), x = at(people.get(child).el).x, turn = c.top - 12 - lanes.get(a) * 6;
-        path(`M${p.x} ${p.bottom}V${turn}H${x}V${c.top}`, [child, ...a.g.heads.map(key)]);
-      }
-      for (const { x, y } of beside) {
-        const a = home.get(x), b = home.get(y);
-        if (!el.contains(a.el)) continue;
-        const p = at(a.el), q = at(b.el), turn = Math.min(p.top, q.top) - 14;
-        path(`M${at(people.get(x).el).x} ${p.top}V${turn}H${at(people.get(y).el).x}V${q.top}`, [x, y]);
-      }
-      svg.replaceChildren(...paths);
-    });
-    lines();
-    const watch = new ResizeObserver(() => { if (holder.isConnected) lines(); else watch.disconnect(); });
-    trees.forEach((t) => watch.observe(t.el));
-
-    lit = (who, found) => {  // `who` in the middle, or everybody the search found
-      const near = who ? ties.get(who) || new Map() : null;
-      holder.classList.toggle('looking', !!(who || found));
-      for (const [k, p] of people) {
-        const t = near && near.get(k);
-        p.el.classList.toggle('on', found ? found.has(k) : k === who || !!t);
-        p.said.textContent = t ? (t.kind === 'partner' ? 'partner' : t.text) : '';
-      }
-      trees.forEach((t) => t.svg.querySelectorAll('path').forEach((p) => p.classList.toggle('on', !!who && p._who.includes(who))));
-    };
-    for (const [k, p] of people) {
-      p.el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') lit(k); });
-      p.el.addEventListener('pointerleave', () => search());
-      p.el.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) lit(k); });
-      p.el.addEventListener('focusout', () => search());
-    }
-    const search = () => {
-      const q = key(find.value);
-      const found = q ? new Set([...people.keys()].filter((k) => k.split(/\s+/).some((w) => w.startsWith(q)) || k.startsWith(q))) : null;
-      lit(null, found);
-      return found && found.size ? people.get([...found][0]).el : null;
-    };
-    find.oninput = () => { const el = search(); if (el) el.scrollIntoView({ block: 'center' }); };
-    search();
-  };
-  put(v, h('main', { class: 'content' }, sub,
-    h('h2', {}, 'People map ', infoTip('Partners, parents and children you add in someone\'s Details always stay close together. Everyone else is grouped by the photos they share. A bigger picture means more photos.')),
-    h('div', { class: 'row kin-bar' }, find),
-    holder));
-  draw();
-}
-
 // ---------------------------------------------------------------- the People page
 // People with only a few photos are left out of the Everyone list, so it stays short in a big library. They're
 // never lost: the page says how many are hidden, with a button to show them, and search and every name box still
@@ -1016,7 +863,7 @@ function fewHidden(r) {
 async function viewPeople(v) {
   const sub = subTabs([['', 'People'], ['pets', 'Pets'], ['map', 'People map'], ['places', 'Places']], S.sub || '', (k) => { S.sub = k || null; renderView(); });
   if (S.sub === 'places') return viewPlaces(v, sub);
-  if (S.sub === 'map') return viewPeopleMap(v, sub);
+  if (S.sub === 'map') return window.viewPeopleMap(v, sub);
   if (S.sub === 'pets') return window.viewPets(v, sub);
   const r = await guard(() => api('/api/people'));
   if (!r) return;

@@ -48,6 +48,8 @@ SUGGEST_SIM = 0.35          # shown as a guess
 MAX_REFS = 200              # named pictures compared per pet
 SAMPLE = 12
 PAGE = 200
+SHORT_LIST = 20             # up to this many names and groups together, "Automatic" lists them all...
+FEW_PHOTOS = 5              # ...and in a longer list only the ones in this many photos
 SPECIES = {15: "cat", 16: "dog"}  # their numbers among the 80 things the finders know (COCO)
 PERSON = 0
 
@@ -802,19 +804,30 @@ def pets(lib: Library) -> list[dict]:
     return out
 
 
-def groups(lib: Library, offset: int = 0, limit: int = 40) -> dict:
+def least(lib: Library, choice: str = "auto") -> int:
+    """How many photos a pet has to be in to be listed: the number somebody selected, or what "Automatic" means here."""
+    if choice.isdigit():
+        return int(choice)
+    n = lib.conn().execute(f"SELECT COUNT(DISTINCT lower(x.name)) + COUNT(DISTINCT CASE WHEN {UNNAMED} THEN x.cluster_id END)"
+                           f"{FROM} WHERE x.status='ok' AND {LIVE}").fetchone()[0]
+    return FEW_PHOTOS if n > SHORT_LIST else 0
+
+
+def groups(lib: Library, offset: int = 0, limit: int = 40, min_photos: int = 0) -> dict:
+    """The groups without a name that are in at least `min_photos` photos, biggest first."""
     c = lib.conn()
     where = f"{FROM} WHERE x.status='ok' AND {UNNAMED} AND x.cluster_id IS NOT NULL AND {LIVE}"
+    enough = " GROUP BY x.cluster_id HAVING COUNT(DISTINCT x.photo_id)>=?"
     out = []
     for g in c.execute(f"SELECT x.cluster_id id, COUNT(*) pictures, COUNT(DISTINCT x.photo_id) photos, MIN(p.taken_at) first, MAX(p.taken_at) last{where}"
-                       " GROUP BY x.cluster_id ORDER BY pictures DESC, x.cluster_id LIMIT ? OFFSET ?", (limit, offset)).fetchall():
+                       f"{enough} ORDER BY pictures DESC, x.cluster_id LIMIT ? OFFSET ?", (min_photos, limit, offset)).fetchall():
         rows = c.execute(f"SELECT {COLS}{where} AND x.cluster_id=? ORDER BY x.score DESC", (g["id"],)).fetchall()
         guesses = [r["name"] for r in rows if r["name"]]
         guess = max(set(guesses), key=guesses.count) if guesses else None
         species = [r["species"] for r in rows]
         out.append({**dict(g), "species": max(set(species), key=species.count), "sample": [_row(r) for r in rows[:SAMPLE]],
                     "guess": guess if guess and guesses.count(guess) * 2 > len(rows) else None})
-    return {"total": c.execute("SELECT COUNT(DISTINCT x.cluster_id)" + where).fetchone()[0], "groups": out}
+    return {"total": c.execute(f"SELECT COUNT(*) FROM (SELECT 1{where}{enough})", (min_photos,)).fetchone()[0], "groups": out}
 
 
 def pictures(lib: Library, group: int | None = None, name: str | None = None, offset: int = 0) -> dict:

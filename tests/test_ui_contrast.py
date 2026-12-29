@@ -32,6 +32,7 @@ ROUTES = [
     ("#/manage?tool=phones", None),
     ("#/events", None),
     ("#/people", None),
+    ("#/people?sub=places", None),
     ("#/review", None),
     ("#/vault", ("click", "text=Set a passcode")),
 ]

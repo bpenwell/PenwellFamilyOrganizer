@@ -19,8 +19,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, agent_prompt, ahead, ai_tags, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, downloads, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
-               metadata, onecopy, paths, people, pets, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, splitevents, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
+from . import (__version__, agent_prompt, ahead, ai_tags, atlas, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, downloads, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
+               metadata, onecopy, paths, people, pets, photomap, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, splitevents, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress, ready
 from .catalog import Library, now
 from .scanner import ScanJob, pick_folders, picked_folders, unfinished, wants_documents
@@ -2954,12 +2954,16 @@ def early_action(path: str, body: dict) -> dict:
     raise ApiError(404, "Unknown request.")
 
 
-def pets_page(offset: int = 0) -> dict:
+def pets_page(offset: int = 0, choice: str = "auto", every: bool = False) -> dict:
+    """`choice`: which pets to list, "auto" or a number of photos. `every`: the ones it leaves out are shown for now."""
     lib = STATE.require_lib()
+    least = pets.least(lib, choice)
+    groups = pets.groups(lib, offset, min_photos=0 if every else least)
     if offset:
-        return pets.groups(lib, offset)
+        return groups
     job = STATE.pets.status() if STATE.pets and STATE.pets.lib.lib_dir == lib.lib_dir else None
-    return {"support": pets.support(), "job": job, "summary": pets.summary(lib), "pets": pets.pets(lib), **pets.groups(lib)}
+    return {"support": pets.support(), "job": job, "summary": pets.summary(lib), "pets": pets.pets(lib),
+            "least": least, "automatic": pets.least(lib), **groups}
 
 
 def pets_action(path: str, body: dict) -> dict:
@@ -3829,7 +3833,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/printed":
             return self._json(printed_page())
         if path == "/api/pets":
-            return self._json(pets_page(int((params.get("offset") or ["0"])[0])))
+            return self._json(pets_page(int((params.get("offset") or ["0"])[0]), (params.get("few") or ["auto"])[0], bool(params.get("every"))))
         if path == "/api/pets/pictures":
             grp = (params.get("group") or [""])[0]
             return self._json(pets.pictures(STATE.require_lib(), int(grp) if grp else None, (params.get("name") or [""])[0],
@@ -3857,7 +3861,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/places":
             lib = STATE.require_lib()
             data = claude_tags.load_known_places(lib)
-            return self._json({**data, "places": [{**p, "photos": search.place_count(lib, p["name"])} for p in data["places"]]})
+            return self._json({**data, "places": [{**p, "photos": search.place_count(lib, p["name"]), "spot": photomap.place_spot(
+                lib, p["name"], p.get("location") or "", search.place_tag_ids(lib, p["name"]))} for p in data["places"]]})
+        if path == "/api/map":
+            return self._json(_cached_list(STATE.require_lib(), "map", self.path, params, photomap.overview))
+        if path == "/api/map/spot":
+            return self._json(photomap.about(STATE.require_lib(), (params.get("spot") or [""])[0]))
+        if path == "/api/map/names":  # the map in the app, nothing of the library
+            try:
+                x0, y0, x1, y1, zoom = (float(params[k][0]) for k in ("x0", "y0", "x1", "y1", "z"))
+            except (KeyError, ValueError):
+                raise ApiError(400, "That part of the map couldn't be read.")
+            return self._json({"names": atlas.labels(x0, y0, x1, y1, zoom)})
         if path == "/api/stories":
             lib = STATE.require_lib()
             return self._json({"stories": lib.stories((params.get("target") or [None])[0], (params.get("key") or [None])[0])})
@@ -4734,6 +4749,8 @@ def _catalog_generation(lib: Library) -> tuple:
             out.append(head)
     return tuple(out)
 
+
+photomap.generation = _catalog_generation
 
 _looks_gen: list = [None, None, 0.0]
 

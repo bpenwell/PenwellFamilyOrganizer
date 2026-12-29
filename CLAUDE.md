@@ -72,6 +72,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     People. Off until asked for (`meta.pets_state`), models downloaded once, the job waits for every other one; the small pictures are in the table
     itself, so hiding and copies take them along; `web/pets.js` (also the pets beside an open photo: `viewerPets`). Every find gets two closer looks (`_sure`): hair, faces in a crowd
     and ultrasounds look like pets from afar. Raising `LOOK` has every photo looked at again by itself; what the family said stays
+    "Which pets to list": in a long list Automatic shows pets and groups in 5 or more photos (`least`; the family asked for this), 10 on the People page
   * `printed.py` dates printed on the picture (docs/printed-dates.md): two text readers (PP-OCRv6, downloaded once) read them on this computer. Only a suggestion, in
     `printed_dates`: Fix the date offers it for the open photo, Manage › Dates lists them (`accept` makes an ordinary fixed date, with undo). The job looks only at photos
     without a sure date, off until asked for (`meta.printed_state`), then new photos by themselves, waiting for every other job; `web/printed.js`
@@ -85,8 +86,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     `Engine` reads a blank line of the widest size first: with a narrow one first, OpenCV 5.1 ends the whole app on Windows at the next wide one
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
-  * `circles.py` who stands together on the People map (`viewPeopleMap` in people.js): links somebody entered hold tightest (the family asked for this), a couple with their children is a home, and a child
-    with a family has a home of its own under the parents' one, joined by lines; everybody else by the photos they share, measured against how many each is in. Flat on purpose, with no graph library
+  * `circles.py` who stands together on the People map (`web/peoplemap.js`): links somebody entered hold tightest (the family asked for this), a couple with their children is a home, and a child
+    with a family has a home of its own near the parents' one; everybody else by the photos they share, measured against how many each is in. `bonds` says how close every two groups are.
+    The map is one connected drawing (the family asked for it: 2D, no cards in rows, no dots): every group an island of its own color, and the room between two islands follows from `close`,
+    so near and far mean something. Everybody with a name is on it, a bigger picture for more photos. No graph library
   * `diag.py` error ids with stack traces, "Report problem" details (was Copy diagnostics), watches every catalog save (who holds the
     write lock, saves over 2 s logged), finds other copies of the app still running
   * `licensing.py` product keys (docs/licensing.md): offline Ed25519 check of website keys, key in settings.json and on
@@ -209,6 +212,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     leaves the clip out of the catalog and sets `photos.live`; `companions()` finds the clip and edit files, and every
     move, archive, put back, delete, hide and date rename takes them along (only with the last copy when HEIC and JPG
     twins share a clip); `/media/<id>/live` plays it as H.264 cached in `_PhotoLibrary/live/`
+  * `photomap.py` the photo map on People › Places (`web/photomap.js`): photos close together are one picture with a count, zooming in splits them, pressing one shows them (the family asked for this, for the whole
+    world). A photo is where its own location says, else where its Places tag is (`atlas.py`: 240,000 places), else in the middle of its state or country, apart from the others (`WIDE`); the rest are counted. The
+    filter `spot` names squares of the map, worked out the same here and on the page, so the count is what opens. Everything is in the app (`web/map/`, made by hand with `tools/make_map.py` from
+    Natural Earth and GeoNames): never ask a map or address service on the internet, it would learn where the family was. Nothing about it is written on the drive
   * `aimark.py` the "Edited with AI" corner label and EXIF note for AI-changed pictures
   * `foldernames.py` (a doubt or a range in one, "1970-1980 Farm", stays as written: `metadata.vague_date`, shown by the viewer as `date_said`) old folder names ("Fargo trip") stay on photos as tags (closest folder Events, outer ones Keywords, source `file`) when they're first sorted or come
     from another drive; `also_in` keeps the folder a photo that was here already had there (`file_changes` reason `also in`); `catch_up` once for older sorting
@@ -336,7 +343,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);
     the brand kit (icon, favicon, lockups, one-colour mark, share card) is `brand/` at the repo root, copied into the website by `website/tools/make_og.py`
   * `server.py` JSON API + static files; `web/` the single-page UI: `app.js` (tabs: Photos, Videos, Manage; Events, People and Review open from Manage; Manage tools `TOOLS`), `look.css` the album look (loaded last; colours and fonts live there),
-    `people.js` the People page (face sorter, faces in the viewer, People details and map), `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
+    `people.js` the People page (face sorter, faces in the viewer, People details), `peoplemap.js` the People map, `photoedit.js` editing tags, place, event and stories in the viewer and in quick look (`photoEditPanel`),
     `suggest.js` search suggestions, `organize.js` Sort photos page (`window.ORG_PRESET` opens it for one folder), `phones.js` Import page, `vault.js` Hidden photos page (searched, filtered and sorted on the page), its ways in from the Photos tab, and the hide/unlock dialogs, `home.js` On this day, `lucky.js` the Slideshow (full-screen random photos, themes) and A day from the past, `aitags.js` Manage › AI tags, `keys.js` shortcuts, `help.js` Help and Email us (address: `diag.SUPPORT_EMAIL`), `gallery.js` tile size, `videos.js` Videos tab
 * `.github/workflows/build.yml` tests, builds and releases for Windows and Linux; `mac.yml` does the same for Macs beside it and adds the .dmg files to the release
   when they pass, because GitHub's Macs can keep a job waiting for hours: one release at a time, then the newest that waits, so many releases never get Mac files. Never link to
