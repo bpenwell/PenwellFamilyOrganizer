@@ -1,7 +1,6 @@
-"""The other way to the AI behind Hand-Down Drive cloud: straight to Anthropic, with a key of ours.
+"""Claude for Hand-Down Drive cloud straight from Anthropic, with a key of ours in the SSM parameter <prefix>/anthropic-api-key.
 
-Used as soon as the SSM parameter <prefix>/anthropic-api-key holds one, instead of Amazon Bedrock (bedrock.py); take it away and Bedrock is asked
-again. For an AWS account that Bedrock doesn't offer the model to. Anthropic may keep what it gets for up to 30 days, Bedrock keeps nothing:
+Only used when `aiModel` in infra/cdk.json is Anthropic's own name for a model ("claude-haiku-5-5"). Anthropic may keep what it gets for up to 30 days, Bedrock keeps nothing:
 the privacy page has to say the one that is used.
 """
 import time
@@ -9,17 +8,16 @@ import time
 from . import ai_prompt
 from .bedrock import MAX_TOKENS, TIMEOUT, WORST, _error, cost
 
-MODEL = "claude-haiku-5-5"
 LOOK_AGAIN = 60             # seconds until a copy of the function looks for a new or changed key
 
 
 class Anthropic:
-    def __init__(self, key, effort="low", post=ai_prompt.post_messages):
-        self.key, self.effort, self.post = key, effort, post
+    def __init__(self, key, model="claude-haiku-5-5", effort="low", post=ai_prompt.post_messages):
+        self.key, self.model, self.effort, self.post = key, model, effort, post
 
     def ask(self, ctx, images):
         """(the Messages API answer, what it cost), like Bedrock.ask."""
-        body = ai_prompt.build_request(ctx, images, model=MODEL, effort=self.effort, max_tokens=MAX_TOKENS)
+        body = ai_prompt.build_request(ctx, images, model=self.model, effort=self.effort, max_tokens=MAX_TOKENS)
         try:
             answer = self.post(self.key, body, timeout=TIMEOUT)
         except ai_prompt.AIError as e:

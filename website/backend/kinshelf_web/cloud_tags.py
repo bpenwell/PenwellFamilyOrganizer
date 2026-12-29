@@ -2,7 +2,7 @@
 
   POST /api/tag         {context, images} -> {tags, used, limit, left}   Authorization: Bearer <product key>
   POST /api/tag/left    {} -> {open, used, limit, left}                  the same header: what the app says before anything is sent
-  GET  /api/tag/check   {open, works, asks, at, why}                           does the AI answer? Tries one made-up picture now and then
+  GET  /api/tag/check   {open, works, asks, model, at, why}                           does the AI answer? Tries one made-up picture now and then
 
 A plan comes with a number of photos (tiers.json `ai_photos`), shared by everybody on it. The photos of a request are set aside
 before the AI is asked and given back when it fails. Behind that number stands an amount of money for each plan and for the whole service,
@@ -14,6 +14,7 @@ import time
 from . import ai_prompt, licence
 from .anthropic_api import Anthropic, KeyInSSM
 from .bedrock import Bedrock
+from .open_models import OpenModel
 
 MAX_BODY = 4_500_000        # Lambda refuses 6 MB
 MAX_WORDS = 120_000         # letters of context in one request: keeps it far from the price for long ones
@@ -57,14 +58,19 @@ def _day(now=None):
 class CloudTags:
     def __init__(self, app, ai=None):
         self.app, self.s, self.store = app, app.s, app.store
-        self._ai = ai or (Bedrock(app.s.ai_model, app.s.ai_project, app.s.ai_effort) if app.s.ai_project else None)
-        self._key = KeyInSSM(app.s.ssm_prefix) if app.s.ssm_prefix and not ai else lambda: ""
+        s, self._ai, self._key = app.s, ai, None
+        if ai:
+            pass
+        elif s.ai_model.startswith("claude-"):   # Anthropic's own name for a model: asked there, once there is a key of ours
+            self._key = KeyInSSM(s.ssm_prefix) if s.ssm_prefix else None
+        elif s.ai_project:
+            self._ai = Bedrock(s.ai_model, s.ai_project, s.ai_effort) if "anthropic." in s.ai_model else OpenModel(s.ai_model, s.ai_project)
 
     @property
     def ai(self):
-        """Who is asked: Anthropic itself once there is a key of ours for it, else Bedrock, else nobody."""
-        key = self._key()
-        return Anthropic(key, self.s.ai_effort) if key else self._ai
+        """Who is asked. The one setting for it is ai_model (`aiModel` in infra/cdk.json)."""
+        key = self._key() if self._key and not self._ai else ""
+        return Anthropic(key, self.s.ai_model, self.s.ai_effort) if key else self._ai
 
     @ai.setter
     def ai(self, ai):
@@ -172,7 +178,7 @@ class CloudTags:
     def check(self, req):
         last = self.store.counters("AICLOUD", "CHECK")
         now = int(time.time())
-        fresh = now - last.get("at", 0) < (CHECK_EVERY if last.get("works") else CHECK_AGAIN)
+        fresh = last.get("model") == self.s.ai_model and now - last.get("at", 0) < (CHECK_EVERY if last.get("works") else CHECK_AGAIN)
         if self.ai and not fresh and self.store.once_every("ai-check", CHECK_AGAIN):
             why = ""
             try:
@@ -181,8 +187,9 @@ class CloudTags:
             except ai_prompt.AIError as e:
                 why, spent = str(e), e.cost
             self._spent(_day(now), spent)
-            last = {"at": now, "works": not why, "why": why, "micros": spent}
+            last = {"at": now, "works": not why, "why": why, "micros": spent, "model": self.s.ai_model}
             self.store.put_counters("AICLOUD", "CHECK", last)
         works = bool(last.get("works")) if self.ai else self.s.dev
         asks = "anthropic" if isinstance(self.ai, Anthropic) else "bedrock" if self.ai else ""   # the privacy page has to say the same
-        return {"open": self._open(), "works": works, "asks": asks, "at": last.get("at", 0), "why": last.get("why", "") if self.ai else "NotSetUp"}
+        return {"open": self._open(), "works": works, "asks": asks, "model": self.s.ai_model if self.ai else "",
+                "at": last.get("at", 0), "why": last.get("why", "") if self.ai else "NotSetUp"}
