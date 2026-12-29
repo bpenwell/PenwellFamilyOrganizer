@@ -254,10 +254,12 @@ def _ai(lib: Library, unlocked: bool) -> dict | None:
         ai_tags.check_ready(way)
         if not ai_tags.consented(way):
             raise ai_tags.CantRun("")
+        if not ai_tags.checked(lib, way):
+            raise ai_tags.CantRun("")
     except ai_tags.CantRun:
         setup = {"text": "Set up", "page": "tagging"}
     return _row("aitags", ASKED_FOR["aitags"], _live(job), n, "events", takes("aitags", "events", n),
-                setup=setup if unlocked else {"text": "Needs a key", "page": "licence"}, costs=way == "own_key")
+                setup=setup if unlocked else {"text": "Needs a key", "page": "licence"}, costs="plan" if way == "cloud" else True)
 
 
 def _scan(lib: Library, state) -> dict:

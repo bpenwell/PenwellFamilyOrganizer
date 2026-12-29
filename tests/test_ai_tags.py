@@ -101,8 +101,24 @@ def run_job(lib):
     return ai_tags.RUNNER.status(), st
 
 
-def use_own_key():
+def use_own_key(lib=None):
+    """lib: one event of it was tried and kept already."""
     ai_tags.save_settings({"provider": "own_key", "api_key": API_KEY, "agree": "own_key"})
+    if lib:
+        lib.meta_set("ai_checked_own_key", "2026-12-28T10:00:00")
+
+
+def use_cloud(lib, monkeypatch, site=None, seen=None, tried=True):
+    """The cloud, answered by the website's own code with made-up tags."""
+    site = site or App(Settings(licence_key=SIGNING))
+    monkeypatch.setattr(ai_tags, "URLOPEN", site_urlopen(site, [] if seen is None else seen))
+    monkeypatch.setenv("KINSHELF_AI_CLOUD_URL", "https://cloud.test")
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    licensing.save_key(site_licence.make_key(SIGNING, CLAIMS))
+    ai_tags.save_settings({"provider": "cloud", "agree": "cloud"})
+    if tried:
+        lib.meta_set("ai_checked_cloud", "2026-12-28T10:00:00")
+    return site
 
 
 # ------------------------------------------------------------------ settings
@@ -212,7 +228,7 @@ def test_big_events_are_asked_in_pieces(tmp_path):
 def test_own_key_job_tags_events_and_carries_on(lib, monkeypatch):
     fake = FakeAnthropic()
     monkeypatch.setattr(ai_tags, "URLOPEN", fake)
-    use_own_key()
+    use_own_key(lib)
     waiting = len(ai_tags.pending_events(lib))
     assert waiting > 0
     st, _ = run_job(lib)
@@ -248,7 +264,7 @@ def test_hidden_and_archived_photos_are_never_sent(lib, monkeypatch):
     c.commit()
     fake = FakeAnthropic()
     monkeypatch.setattr(ai_tags, "URLOPEN", fake)
-    use_own_key()
+    use_own_key(lib)
     st, _ = run_job(lib)
     assert st["state"] == "done", st
     sent, text = fake.sent_paths(), fake.context_text()
@@ -262,7 +278,7 @@ def test_a_refused_key_stops_with_a_reason(lib, monkeypatch):
         raise urllib.error.HTTPError(req.full_url, 401, "no", {}, io.BytesIO(b'{"error": {"message": "invalid x-api-key"}}'))
 
     monkeypatch.setattr(ai_tags, "URLOPEN", refuse)
-    use_own_key()
+    use_own_key(lib)
     st, _ = run_job(lib)
     assert st["state"] == "failed" and "turned the API key down" in st["message"] and st["error_id"]
 
@@ -276,6 +292,7 @@ def test_unreachable_cloud_says_so(lib, monkeypatch):
     monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
     licensing.save_key(site_licence.make_key(SIGNING, CLAIMS))
     ai_tags.save_settings({"provider": "cloud", "agree": "cloud"})
+    lib.meta_set("ai_checked_cloud", "yes")
     st, _ = run_job(lib)
     assert st["state"] == "failed" and "Couldn't reach Hand-Down Drive cloud" in st["message"]
 
@@ -283,9 +300,10 @@ def test_unreachable_cloud_says_so(lib, monkeypatch):
 # ------------------------------------------------------------------ the cloud, end to end with the website in fake mode
 def site_urlopen(site, seen):
     def urlopen(req, timeout=None):
-        assert req.full_url == "https://cloud.test/api/tag"
-        seen.append(req)
-        status, headers, body = site.handle(Request("POST", "/api/tag", {}, dict(req.header_items()), req.data))
+        path = req.full_url.removeprefix("https://cloud.test")
+        if path == "/api/tag":
+            seen.append(json.loads(req.data)["context"])
+        status, headers, body = site.handle(Request("POST", path, {}, dict(req.header_items()), req.data))
         if status >= 400:
             raise urllib.error.HTTPError(req.full_url, status, "x", headers, io.BytesIO(body))
         return io.BytesIO(body)
@@ -293,20 +311,125 @@ def site_urlopen(site, seen):
 
 
 def test_cloud_job_through_the_website(lib, monkeypatch):
-    site = App(Settings(licence_key=SIGNING))  # no Anthropic key, local: made-up answers
     seen = []
-    monkeypatch.setattr(ai_tags, "URLOPEN", site_urlopen(site, seen))
-    monkeypatch.setenv("KINSHELF_AI_CLOUD_URL", "https://cloud.test")
-    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
-    key = site_licence.make_key(SIGNING, CLAIMS)
-    licensing.save_key(key)
-    ai_tags.save_settings({"provider": "cloud", "agree": "cloud"})
-    waiting = len(ai_tags.pending_events(lib))
+    site = use_cloud(lib, monkeypatch, seen=seen)
+    waiting = ai_tags.pending_events(lib)
+    photos = sum(ai_tags._previews_in(lib, waiting).values())
     st, _ = run_job(lib)
-    assert st["state"] == "done" and st["events_done"] == waiting and st["applied"] > 0, st
-    assert seen and seen[0].get_header("Authorization") == "Bearer " + key
+    assert st["state"] == "done" and st["events_done"] == len(waiting) and st["skipped"] == 0 and st["applied"] > 0, st
+    assert not ai_tags.pending_events(lib)
     assert all(f.startswith("ai-cloud-") for f in os.listdir(os.path.join(lib.lib_dir, "claude-tags")))
-    assert site.store.counters("AIUSE#" + CLAIMS["email"], "TOTAL")["photos"] > 0
+    # small events are asked together, never more than 12 photos at a time, and each photo counts once
+    assert any(c["mode"] == "several" for c in seen) and len(seen) < len(waiting)
+    assert site.store.counters("AIUSE#" + CLAIMS["email"], "TOTAL")["photos"] == photos
+    # every event got its own name, not its neighbour's
+    for ev in waiting:
+        name = lib.conn().execute("SELECT name FROM events WHERE id=?", (ev["id"],)).fetchone()[0]
+        assert name.startswith(ev["folder"].split("/")[-1]), (name, ev["folder"])
+
+
+def test_used_up_photos_end_the_job_calmly(lib, monkeypatch):
+    site = use_cloud(lib, monkeypatch)
+    monkeypatch.setattr(ai_prompt, "MAX_IMAGES", 3)
+    site.store.count("AIUSE#" + CLAIMS["email"], "TOTAL", photos=19_995)
+    st, _ = run_job(lib)
+    assert st["state"] == "stopped" and "used up" in st["message"] and not st["error_id"], st
+    assert os.listdir(os.path.join(lib.lib_dir, "claude-tags"))  # what was done stays
+    site.store.put_counters("AICLOUD", "SWITCH", {"off": 1})
+    st, _ = run_job(lib)
+    assert st["state"] == "stopped" and "switched off" in st["message"]
+
+
+def test_a_refusal_for_several_events_costs_only_one_of_them(lib, monkeypatch):
+    use_cloud(lib, monkeypatch)
+    real, bad = ai_tags.ask, ai_tags.pending_events(lib)[1]["id"]
+
+    def ask(way, ctx, images, *a):
+        if bad in [e["event_id"] for e in ctx.get("events") or [ctx]]:
+            raise ai_prompt.AIError("The AI declined.", 422)
+        return real(way, ctx, images, *a)
+
+    monkeypatch.setattr(ai_tags, "ask", ask)
+    st, _ = run_job(lib)
+    assert [e["id"] for e in ai_tags.pending_events(lib)] == [bad], st
+
+
+def test_a_small_plan_gets_a_look_at_every_event():
+    ctx = {"event_id": 1, "mode": "event", "photos": [{"n": n, "path": f"P/{n}.jpg"} for n in range(1, 301)]}
+    reqs = ai_tags.requests_for(ctx, dict.fromkeys(range(1, 301), "gone.jpg"), first_look=True)
+    assert len(reqs) == 1 and ai_tags.LIST_MOST <= len(reqs[0][0]["photos"]) <= ai_tags.LIST_MOST + 12
+
+
+def test_less_is_sent_than_the_library_knows(lib):
+    c = lib.conn()
+    p = c.execute("SELECT id, event_id FROM photos WHERE folder='Pictures/2005 Lake Trip'").fetchone()
+    c.execute("UPDATE photos SET lat=44.387612, lon=-68.204321 WHERE id=?", (p["id"],))
+    lib.set_tag(p["id"], "People", "Sam", "user", 1, "ok")
+    c.execute("INSERT INTO people(name, birth_date) VALUES ('Sam', '2001-03-14') ON CONFLICT(name) DO UPDATE SET birth_date='2001-03-14'")
+    c.commit()
+    ctx, _ = ai_tags.event_context(lib, c.execute("SELECT * FROM events WHERE id=?", (p["event_id"],)).fetchone())
+    said = json.dumps(ctx)
+    assert ctx["people"] == {"Sam": "2001"} and "03-14" not in said and "44.39" in said and "44.3876" not in said
+
+
+# ------------------------------------------------------------------ one event first
+def test_one_event_is_tried_before_the_rest(lib, monkeypatch):
+    use_cloud(lib, monkeypatch, tried=False)
+    with pytest.raises(ai_tags.CantRun, match="Try one event first"):
+        ai_tags.start(lib)
+    st = ai_tags.try_view(lib)
+    ev = st["event"]
+    assert not st["checked"] and st["answer"] is None and 0 < len(ev["photos"]) <= 12
+    assert ai_tags.try_view(lib, {ev["event_id"]})["event"]["event_id"] != ev["event_id"]  # "Show me another"
+    before = lib.conn().execute("SELECT COUNT(*) FROM photo_tags").fetchone()[0]
+    a = ai_tags.try_one(lib, ev["event_id"])["answer"]
+    assert a["name"]["name"] and a["photos"][0]["tags"] == [{"group": "Keywords", "name": "test tag", "sure": True},
+                                                          {"group": "Things", "name": "tree", "sure": False}]
+    # only shown: nothing in the library or on the drive, and still there when the page is opened again
+    folder = os.path.join(lib.lib_dir, "claude-tags")
+    assert lib.conn().execute("SELECT COUNT(*) FROM photo_tags").fetchone()[0] == before and not os.listdir(folder)
+    assert ai_tags.try_view(lib)["answer"]["event_id"] == ev["event_id"]
+    # thrown away: no trace, and the rest still can't be started
+    ai_tags.try_done(lib, keep=False, rest=False)
+    assert ai_tags.try_view(lib)["answer"] is None and not os.listdir(folder)
+    with pytest.raises(ai_tags.CantRun):
+        ai_tags.start(lib)
+    # kept, without the rest
+    ai_tags.try_one(lib, ev["event_id"])
+    ai_tags.try_done(lib, keep=True, rest=False)
+    assert len(os.listdir(folder)) == 1 and ev["event_id"] not in [e["id"] for e in ai_tags.pending_events(lib)]
+    assert ai_tags.try_view(lib)["checked"]
+    with pytest.raises(ai_tags.CantRun, match="gone"):
+        ai_tags.try_done(lib, keep=True, rest=False)
+
+
+def test_a_big_event_that_was_tried_is_finished_by_the_job(lib, monkeypatch):
+    monkeypatch.setattr(ai_prompt, "MAX_IMAGES", 1)
+    seen = []
+    use_cloud(lib, monkeypatch, seen=seen, tried=False)
+    n = ai_tags._previews_in(lib, ai_tags.pending_events(lib))
+    big = max(n, key=n.get)
+    assert n[big] > 1
+    ai_tags.try_one(lib, big)
+    ai_tags.try_done(lib, keep=True, rest=True)
+    ai_tags.RUNNER.thread.join(60)
+    assert ai_tags.RUNNER.status()["state"] == "done" and not ai_tags.pending_events(lib)
+    assert [c["mode"] for c in seen if c.get("event_id") == big].count("event") == 1  # what was paid for isn't asked again
+
+
+def test_a_photo_hidden_after_the_try_leaves_no_trace(lib, monkeypatch):
+    use_cloud(lib, monkeypatch, tried=False)
+    ev = ai_tags.pick(lib, set())["event"]
+    ai_tags.try_one(lib, ev["event_id"])
+    gone = ev["photos"][0]
+    lib.conn().execute("DELETE FROM photos WHERE id=?", (gone["id"],))
+    lib.conn().commit()
+    assert gone["path"] not in json.dumps(ai_tags.try_view(lib))
+    ai_tags.try_done(lib, keep=True, rest=False)
+    folder = os.path.join(lib.lib_dir, "claude-tags")
+    for f in os.listdir(folder):
+        with open(os.path.join(folder, f)) as fh:
+            assert gone["path"] not in fh.read()
 
 
 # ------------------------------------------------------------------ over HTTP: the Viewer lock
@@ -351,7 +474,7 @@ def test_http_routes_and_viewer_lock(server):
     # the free Viewer looks but can't change or run anything
     licensing.set_override("off")
     assert call(server, "/api/ai/settings")[0] == 200
-    for path in ("/api/ai/settings", "/api/ai/run", "/api/ai/worklist", "/api/ai/import"):
+    for path in ("/api/ai/settings", "/api/ai/run", "/api/ai/try", "/api/ai/try/done", "/api/ai/worklist", "/api/ai/import"):
         st, d = call(server, path, {"provider": "cloud"})
         assert st == 402 and d["licence_needed"], path
     assert ai_tags.settings_view()["provider"] == "own_key"
@@ -514,26 +637,38 @@ def test_ui_three_ways_consent_and_a_run(lib, monkeypatch):
             errors = []
             pg.on("pageerror", lambda e: errors.append(str(e)))
             pg.goto(url + "#/manage")
-            open_tool(pg, "tagging")
-            pg.wait_for_selector(".ait-way")
-            assert pg.locator(".ait-way").count() == 3
+            pg.wait_for_selector("#tabs button[data-tab=manage]")
+            pg.evaluate("openTab('review')")  # no AI has looked yet: the page leads there instead of "All caught up"
+            pg.click("button:has-text('Get AI tags')")
+            pg.wait_for_selector(".ait-others")
+            assert pg.locator(".ait-way").count() == 3 and not pg.is_visible(".ait-way")  # the cloud first, the others folded away
             assert pg.is_checked(".ait-way[data-way=cloud] input")
+            assert pg.is_disabled("button:has-text('Try this event')")  # the cloud needs a product key
+            pg.click(".ait-others summary")
             text = pg.inner_text(".ait-ways")
             assert "Recommended" in text and "Your own API key" in text and "Your own AI agent" in text
             assert "Claude" not in pg.inner_text(".manage-tool")
             pg.click(".ait-way[data-way=files]")
             pg.wait_for_selector("button:has-text('Copy the prompt'):enabled")
-            # your own key: paste, save (masked), agree once, run
+            # your own key: paste, save (masked), agree once, try one event
             pg.click(".ait-way[data-way=own_key]")
             pg.wait_for_selector("input.ait-key")
             pg.fill("input.ait-key", API_KEY)
             pg.click("button:has-text('Save key')")
             pg.wait_for_selector("label:has-text('API key saved (sk-ant-')")
             assert API_KEY not in pg.content()
-            pg.click("button:has-text('Start tagging')")
+            first = pg.inner_text(".ait-try")
+            pg.click("button:has-text('Show me another')")
+            pg.wait_for_function("(was) => document.querySelector('.ait-try') && document.querySelector('.ait-try').innerText !== was", arg=first)
+            pg.click("button:has-text('Try this event')")
             pg.wait_for_selector(".modal:has-text('Before you start')")
             assert "hidden or archived photos" in pg.inner_text(".modal")
             pg.click(".modal button:has-text('Agree and start')")
+            # what it said: a sure tag, and one it would ask about. Nothing is saved yet
+            pg.wait_for_selector(".ait-tag:has-text('test tag')")
+            assert pg.locator(".ait-tag.unsure:has-text('tree ?')").count() and len(fake.requests) == 1
+            assert not os.listdir(os.path.join(lib.lib_dir, "claude-tags"))
+            pg.click("button:has-text('Keep these and tag the rest')")
             pg.wait_for_selector(".ait-job :text('Tagged')", timeout=30000)
             assert fake.requests and not errors, errors
             browser.close()
@@ -547,7 +682,7 @@ def test_ui_three_ways_consent_and_a_run(lib, monkeypatch):
 def test_done_is_only_said_with_what_was_done(lib, monkeypatch):
     """The page stops asking once it hears "done": said before the words were there, it stayed without them."""
     monkeypatch.setattr(ai_tags, "URLOPEN", FakeAnthropic())
-    ai_tags.save_settings({"provider": "own_key", "api_key": API_KEY, "agree": "own_key"})
+    use_own_key(lib)
     real, heard = claude_tags.review_count, []
     monkeypatch.setattr(claude_tags, "review_count", lambda c: (heard.append(ai_tags.RUNNER.status()["state"]), real(c))[1])
     st, _ = run_job(lib)
@@ -557,7 +692,7 @@ def test_done_is_only_said_with_what_was_done(lib, monkeypatch):
 
 def test_starting_with_nothing_to_tag_says_so(lib, monkeypatch):
     monkeypatch.setattr(ai_tags, "URLOPEN", FakeAnthropic())
-    use_own_key()
+    use_own_key(lib)
     st, _ = run_job(lib)
     left = lib.conn().execute("SELECT COUNT(*) FROM photo_tags WHERE status='review'").fetchone()[0]
     assert f"{left:,} waiting" in st["message"]  # the same number the page over there shows
