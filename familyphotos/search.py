@@ -785,6 +785,11 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
         ids = place_tag_ids(lib, params["place"][0])
         where.append(_tagged(ids) if ids else "0")
         args.extend(ids)
+    if params.get("spot"):  # a picture on the map of People › Places, or "none": the photos without a place
+        from . import photomap
+
+        where.append("p.id IN (SELECT value FROM json_each(?))")
+        args.append(json.dumps(photomap.members(lib, params["spot"][0])))
     if params.get("person"):  # one person's or pet's photos, opened from the People page
         where.append("p.id IN (SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id WHERE pt.status!='rejected'"
                      " AND t.grp IN ('People','Pets') AND t.name=? COLLATE NOCASE)")

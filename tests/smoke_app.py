@@ -89,6 +89,7 @@ def works(program: str, work: str) -> None:
         assert "libheif" in call("/api/notices")["text"], "the open-source notices aren't in the app"
         assert any(v["version"] == st["version"] for v in call("/api/changelog")["versions"]), "What's new isn't in the app"
         assert b"Hand-Down Drive" in call("/", raw=True)
+        assert "Brazil" in str(call("/api/map/names?x0=0&y0=0&x1=1048576&y1=1048576&z=2")) and len(call("/map/world.bin", raw=True)) > 1e6, "the map isn't in the app"
         d = call("/api/drives")["drives"][0]
         call("/api/scan", {"volume_id": d["volume_id"], "store": "drive"})
         lib = wait_for(lambda: (lambda s: s["library"] if (s["scan"] or {}).get("state") == "done" else None)(call("/api/status")), 120, "the scan")
