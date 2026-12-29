@@ -359,7 +359,7 @@ class HandDownDriveSiteStack(cdk.Stack):
     def _ai(self, fn, model):
         """The AI behind POST /api/tag: a Bedrock project that keeps nothing (ai_setup/setup.py makes it), and permission for the site to ask
         this one model through it. No key. SETUP goes up to have a deploy try again when the first one couldn't finish."""
-        SETUP = "4"
+        SETUP = "5"
         us, claude, mantle = model.startswith("us."), "anthropic." in model, model.startswith("google.")   # Gemma is only on bedrock-mantle
         bedrock = lambda kind, name, **kw: self.format_arn(service="bedrock", resource=kind, resource_name=name, **kw)  # noqa: E731
         setup = lambda_.Function(
@@ -370,7 +370,8 @@ class HandDownDriveSiteStack(cdk.Stack):
         if mantle:
             projects = self.format_arn(service="bedrock-mantle", resource="project", resource_name="*")
             setup.add_to_role_policy(iam.PolicyStatement(resources=[projects], actions=[
-                "bedrock-mantle:" + a for a in ("ListProjects", "CreateProject", "GetProject", "UpdateProject", "CreateInference")]))
+                "bedrock-mantle:" + a for a in ("ListProjects", "CreateProject", "GetProject", "UpdateProject", "CreateInference",
+                                          "ListTagsForResource")]))   # reading a project reads its tags too
         else:
             # the US profile sends a request to whichever of these three has room
             may_ask = [bedrock("foundation-model", model.removeprefix("us."), region=r, account="")
@@ -402,7 +403,7 @@ class HandDownDriveSiteStack(cdk.Stack):
     def _compare_ais(self, models):
         """Other AIs on Bedrock that can look at photos, each asked once about the same public photos when a deploy first names it, or when RUN
         goes up (website/backend/kinshelf_web/ai_compare.py). "name=8" asks 8 times and says how many answers were good. Their tags, time and cost are in the deploy's outputs."""
-        RUN = "2"
+        RUN = "3"
         log = logs.LogGroup(self, "AiCompareLogs", retention=logs.RetentionDays.ONE_MONTH, removal_policy=cdk.RemovalPolicy.DESTROY)
         ask = lambda_.Function(
             self, "AiCompare", runtime=lambda_.Runtime.PYTHON_3_13, architecture=lambda_.Architecture.ARM_64,
@@ -418,7 +419,7 @@ class HandDownDriveSiteStack(cdk.Stack):
         token = cr.Provider(self, "AiCompareProvider", on_event_handler=ask).service_token
         for m in models:
             m, _, times = m.partition("=")
-            name = "".join(w.capitalize() for w in re.split(r"\W+", m))
+            name = "".join(w.capitalize() for w in re.split(r"\W+", m)) + ("Steady" if times else "")
             said = cdk.CustomResource(self, "Compare" + name, resource_type="Custom::AiCompare", service_token=token, properties={"Model": m, "Run": RUN, **({"Times": times} if times else {})})
             said.node.add_dependency(ask.role)
             cdk.CfnOutput(self, "Says" + name, value=said.get_att_string("Says"))
