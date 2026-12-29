@@ -64,7 +64,8 @@ Run `python website/orders.py resend <email>`. If `find` shows a bounce-looking 
 > Yes, and you only pay the difference. Open your keys page at handdowndrive.com/account and press **Move to Family**. Your own key keeps working,
 > and you can send 4 more keys right away.
 
-The button isn't there while a launch price makes both keys cost the same (through January 10, 2027). It comes back by itself.
+While the launch price makes both keys cost the same (through January 10, 2027), the move is free: one press and no payment page. After that it
+costs the difference again by itself. After a free move, refunding the first payment is all there is to refund.
 
 It can be refunded on its own within 30 days: they are back on Personal, and the family keys stop. Refunding the first payment stops their key, so
 refund the second one too. An email called "REFUND NEEDED" says which payment that is.

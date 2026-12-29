@@ -248,6 +248,8 @@ It works for 7 days and is only for you. If you didn't ask for it, ignore this e
 def upgraded(s, was, tier, order, link):
     """A Personal key became a Family key (upgrades.py). There's nothing to paste, so the key isn't in it."""
     cents = order.get("amount_paid") if order.get("amount_paid") is not None else order.get("amount") or 0
+    money = (f"Changed your mind? For 30 days you can get the {_money(s, cents)} back and return to {was['name']}: {_contact(s)}." if cents else
+             f"This move was free, because both keys cost the same right now. Questions? To reach us, {_contact(s)}.")
     return (f"You now have Hand-Down Drive {tier['name']}", f"""Thank you. Your {was['name']} key is now a {tier['name']} key.
 
 NOTHING TO CHANGE IN THE APP
@@ -258,7 +260,7 @@ SEND KEYS TO YOUR FAMILY
 You have {tier['invites']} keys to give. Open your keys page and type each person's email address:
 {_keys_page(s, link)}
 {LINK_NOTE}
-Changed your mind? For 30 days you can get the {_money(s, cents)} back and return to {was['name']}: {_contact(s)}.
+{money}
 {_sold_by()}""")
 
 

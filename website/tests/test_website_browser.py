@@ -320,6 +320,21 @@ def test_a_personal_key_moves_to_family_on_the_keys_page(shop):
     page.wait_for_selector("#ac-members:has-text('kid@example.com')")
 
 
+def test_a_personal_key_moves_to_family_free_during_the_deal(shop):
+    app, page, url = shop
+    page.goto(url)
+    pay_page(page, '#tiers [data-tier="personal"]')
+    page.click("#mc-pay")
+    page.wait_for_url("**/thanks*")
+    app.s.tiers["deal"] = {"tier": "family", "name": "Launch price", "price_cents": 3900, "last_day": "January 10", "ends": "2999-01-01T00:00:00Z"}
+    page.goto(f"{url}/account#link={app._link(app.store.get_user('ann@example.com'))}")
+    page.wait_for_selector("#up-go")
+    assert page.inner_text("#up-go") == "Move to Family for free" and "through January 10" in page.inner_text("#up-text")
+    page.click("#up-go")
+    page.wait_for_selector("#iv-msg:has-text('You have Family now')")
+    assert not page.is_visible("#ac-upgrade") and "(0 of 4 sent)" in page.inner_text("#ac-count")
+
+
 def test_the_deal_says_what_it_costs_after_and_goes_away(shop):
     import time
     from datetime import datetime

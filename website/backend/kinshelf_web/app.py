@@ -21,7 +21,7 @@ Routes (all JSON):
   POST /api/link                        {email} -> emails a link to that person's keys page
   POST /api/session                     {link} -> {token, account}: open the keys page from the emailed link
   GET  /api/account                     your plan, your keys, your invites  (session)
-  POST /api/upgrade                     a Personal key becomes a Family key for the difference in price -> {url} (upgrades.py)  (session)
+  POST /api/upgrade                     a Personal key becomes a Family key for the difference in price -> {url}, or {moved} while there is none (upgrades.py)  (session)
   POST /api/signout                     ends every link and session for this email  (session)
   POST /api/invites                     {email} the buyer sends a family member a key  (session)
   POST /api/invites/resend              {email} send that family member their key again  (session)

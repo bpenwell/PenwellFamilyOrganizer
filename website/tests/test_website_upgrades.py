@@ -111,12 +111,80 @@ def test_the_offer_follows_the_prices(shop):
     assert shop.call("POST", "/api/upgrade", email=ANN)[0] == 409
 
 
-def test_a_launch_price_hides_the_offer_until_there_is_a_difference_again(shop):
+def deal(shop, on=True):
+    shop.app.s.tiers["deal"] = {"tier": "family", "name": "Launch price", "price_cents": 3900, "last_day": "January 10",
+                                "ends": "2999-01-01T00:00:00Z" if on else "2020-01-01T00:00:00Z"}
+
+
+def test_the_move_is_free_while_both_cost_the_same(shop):
     shop.pay(shop.open())
-    shop.app.s.tiers["deal"] = {"tier": "family", "name": "Launch price", "price_cents": 3900, "last_day": "January 10", "ends": "2999-01-01T00:00:00Z"}
-    assert "upgrade" not in shop.call("GET", "/api/account", email=ANN)[1] and shop.call("POST", "/api/upgrade", email=ANN)[0] == 409
-    shop.app.s.tiers["deal"]["ends"] = "2020-01-01T00:00:00Z"
-    assert shop.call("GET", "/api/account", email=ANN)[1]["upgrade"]["price_cents"] == 3000
+    old = shop.user()["licences"][0]
+    deal(shop)
+    assert shop.call("GET", "/api/account", email=ANN)[1]["upgrade"] == {
+        "name": "Family", "price_cents": 0, "keys": 4, "from": "Personal", "last_day": "January 10"}
+    asked = len(shop.asked)
+    st, out = shop.call("POST", "/api/upgrade", {"price_cents": 0}, email=ANN)
+    assert st == 200 and out["moved"] and len(shop.asked) == asked   # Stripe never hears of it
+    new, = shop.user()["licences"]
+    assert shop.plan() == ("family", 4) and new["id"] == old["id"] and shop.works(old["key"]) and shop.works(new["key"])
+    text = shop.mails()[-1]["text"]
+    assert "This move was free" in text and "$" not in text
+    assert shop.call("POST", "/api/upgrade", {"price_cents": 0}, email=ANN)[0] == 409   # pressed again
+    deal(shop, on=False)
+    assert shop.plan() == ("family", 4) and shop.call("POST", "/api/invites", {"email": KID}, email=ANN)[0] == 200   # theirs to keep
+    shop.app.numbers._cache = None
+    s = shop.call("GET", "/api/numbers", headers={"Authorization": "Bearer " + make_session(shop.app.s.session_key)})[1]["sales"]
+    fresh = Shop()
+    fresh.pay(fresh.open())
+    f = fresh.call("GET", "/api/numbers", headers={"Authorization": "Bearer " + make_session(fresh.app.s.session_key)})[1]["sales"]
+    assert (s["orders"], s["upgrades"], s["revenue"], s["left"]) == (1, 1, 3900, f["left"])   # no money, and no fee either
+
+
+def test_a_page_left_open_over_the_end_of_the_deal_never_surprises(shop):
+    shop.pay(shop.open())
+    st, out = shop.call("POST", "/api/upgrade", {"price_cents": 0}, email=ANN)
+    assert st == 409 and "price has changed" in out["error"] and shop.plan() == ("personal", 0)
+    deal(shop)
+    assert shop.call("POST", "/api/upgrade", {"price_cents": 3000}, email=ANN)[0] == 409
+    deal(shop, on=False)
+    assert shop.call("POST", "/api/upgrade", {"price_cents": 3000}, email=ANN)[1]["url"].startswith("https://checkout.stripe.com/")
+
+
+def test_a_refund_after_a_free_move_owes_nothing_more(shop):
+    first = shop.pay(shop.open())
+    deal(shop)
+    shop.call("POST", "/api/upgrade", {}, email=ANN)
+    shop.call("POST", "/api/invites", {"email": KID}, email=ANN)
+    kid = shop.store.get_user(KID)["licences"][0]["key"]
+    shop.refund(first)
+    assert shop.plan() == (None, 0) and not shop.works(shop.user()["licences"][0]["key"]) and not shop.works(kid)
+    assert "You also paid" not in shop.mails()[-1]["text"] and shop.mails(OWNER) == []
+
+
+def test_a_free_move_pressed_twice_at_once_promises_no_refund(shop):
+    shop.pay(shop.open())
+    deal(shop)
+    out = shop.call("POST", "/api/upgrade", {}, email=ANN)[1]
+    again = {**shop.store.get_order(out["session"]), "id": "ord_again", "status": "pending"}
+    for k in ("emails_left", "claimed_at", "paid_at"):
+        again.pop(k, None)
+    n = len(shop.mails())
+    shop.store.put_order(again)
+    shop.app.fulfill("ord_again")
+    assert shop.plan() == ("family", 4) and len(shop.mails()) == n and shop.mails(OWNER) == []
+    assert shop.user()["licences"][0]["upgrades"] == [out["session"]]
+
+
+def test_a_free_move_stands_when_its_email_cant_be_sent(shop, monkeypatch):
+    shop.pay(shop.open())
+    deal(shop)
+
+    def broken(*a, **kw):
+        raise OSError("no mail")
+    monkeypatch.setattr(shop.app.mail, "send", broken)
+    st, out = shop.call("POST", "/api/upgrade", {}, email=ANN)
+    assert st == 200 and out["moved"] and shop.plan() == ("family", 4)
+    assert shop.store.get_order(out["session"])["emails_left"] == ["upgraded"]   # orders.py resend
 
 
 def test_who_gets_no_offer(shop):

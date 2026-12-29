@@ -114,8 +114,10 @@ function render(a) {
   upgrade = a.upgrade || null;
   $("#ac-upgrade").classList.toggle("hidden", !upgrade || (!!asking && !noSeat && !asking.full));
   if (upgrade) {
-    $("#up-text").textContent = `Pay the ${money(upgrade.price_cents)} difference and your key becomes a ${upgrade.name} key, with ${upgrade.keys} more keys to send. Your own key keeps working.`;
-    $("#up-go").textContent = `Move to ${upgrade.name} for ${money(upgrade.price_cents)}`;
+    const free = !upgrade.price_cents;   // while a launch price makes both plans cost the same
+    $("#up-text").textContent = (free ? `${upgrade.name} costs the same as ${upgrade.from} through ${upgrade.last_day}, so moving is free. Your key` : `Pay the ${money(upgrade.price_cents)} difference and your key`)
+      + ` becomes a ${upgrade.name} key, with ${upgrade.keys} more keys to send. Your own key keeps working.`;
+    $("#up-go").textContent = `Move to ${upgrade.name} for ${free ? "free" : money(upgrade.price_cents)}`;
   }
   $("#ac-owner").classList.toggle("hidden", !owner || !a.invites_allowed || (!!asking && !noSeat));
   if (owner && a.invites_allowed) {
@@ -194,10 +196,17 @@ $("#invite").addEventListener("submit", async (e) => {
 
 $("#up-go").addEventListener("click", async (e) => {
   const go = e.currentTarget;
-  go.disabled = true; say($("#up-msg"), "Opening the payment page…");
+  const { name, price_cents } = upgrade;
+  go.disabled = true; say($("#up-msg"), price_cents ? "Opening the payment page…" : "Moving your key…");
   try {
-    const { url } = await api("upgrade", {});
-    kTrack("checkout_started", { tier: "family", upgrade: true, value: upgrade.price_cents / 100, currency: "USD" });
+    const { url, moved } = await api("upgrade", { price_cents });
+    if (moved) {
+      await open();
+      say($("#up-msg"), ""); go.disabled = false;
+      say($("#iv-msg"), `You have ${name} now. Type a relative's email above to send them a key.`, "good");
+      return;
+    }
+    kTrack("checkout_started", { tier: "family", upgrade: true, value: price_cents / 100, currency: "USD" });
     location.href = url;
   } catch (err) { say($("#up-msg"), err.message, "bad"); go.disabled = false; }
 });
