@@ -194,7 +194,7 @@ def page(lib: Library, group: str = "sure", kept: bool = False, limit: int = 60,
         f"SELECT p.id, p.path, p.folder, p.filename, p.kind, p.taken_at, p.date_source, p.width, p.height, p.size, p.thumb, p.status,"
         f" p.shot_why FROM photos p WHERE {where} ORDER BY p.taken_at IS NULL, p.taken_at DESC, p.id LIMIT ? OFFSET ?",
         (going, max(1, min(limit, 1000)), max(0, offset))).fetchall()
-    used = held(lib, [r["id"] for r in rows])
+    used = held(lib, [r["id"] for r in rows], by_hand=True)
     n = {r[0]: r[1] for r in c.execute(f"SELECT p.shot, COUNT(*) FROM photos p WHERE {live} AND {listed_sql()} GROUP BY p.shot", (going,))}
     n_kept = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {live} AND p.shot > 0 AND p.shot_ok=1", (going,)).fetchone()[0]
     return {"items": [{**dict(r), "why": WHY.get(r["shot_why"], ""), "held": used.get(r["id"])} for r in rows],
@@ -202,16 +202,21 @@ def page(lib: Library, group: str = "sure", kept: bool = False, limit: int = 60,
             "all": len(clearable(lib, leaving)) if not kept and level == SURE else 0}
 
 
-def clearable(lib: Library, leaving=()) -> list[int]:
-    """Every sure one nobody did anything with: what "Clear all" is about. The same rule as for thumbnails (`toolpics.held`)."""
+def to_clear(lib: Library, leaving=()) -> dict:
+    """Every sure one on the list: `ids`, what "Clear all" takes, and `used`, the ones somebody did something with by hand, which go only
+    when the box in its dialog is ticked. A name the app or the AI found by itself is no reason to leave one out: that left hundreds behind."""
     from .toolpics import held
 
     c = lib.conn()
     ensure_schema(c)
     ids = [r[0] for r in c.execute(f"SELECT p.id FROM photos p WHERE {LIVE} AND {STAYS} AND p.shot={SURE} AND p.shot_ok=0 ORDER BY p.id",
                                    (json.dumps(sorted(leaving)),))]
-    used = held(lib, ids)
-    return [i for i in ids if i not in used]
+    used = held(lib, ids, by_hand=True)
+    return {"ids": [i for i in ids if i not in used], "used": [i for i in ids if i in used]}
+
+
+def clearable(lib: Library, leaving=()) -> list[int]:
+    return to_clear(lib, leaving)["ids"]
 
 
 class Finder:

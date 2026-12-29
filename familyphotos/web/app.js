@@ -3838,8 +3838,9 @@ function deleteFlow(sets, after, opts = {}) {
     if (await archiveJob('delete', sets, n, after, e.currentTarget, last.lastOk(), { done: opts.done })) shut();
   } }, many ? 'Delete for good…' : 'Delete for good');
   const last = many ? null : lastCopyCheck(sets, del, false);
-  modal(`Archive or delete ${files}?`, h('div', { class: 'archive-choice' },
+  return modal(`Archive or delete ${files}?`, h('div', { class: 'archive-choice' },
     opts.intro ? h('p', {}, opts.intro) : null,
+    opts.also || null,
     h('p', {}, h('b', {}, 'Archive'), ` sets ${n === 1 ? 'it' : 'them'} aside on this drive. You can put ${n === 1 ? 'it' : 'them'} back any time. `,
         kept ? infoTip('Either way, their tags, stories and best date go to the photo you keep.') : null),
     h('p', {}, h('b', {}, 'Delete for good'), ` removes ${n === 1 ? 'it' : 'them'} from the drive. That can't be undone.`),

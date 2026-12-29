@@ -3517,7 +3517,7 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             one = {k: v[0] for k, v in params.items()}
             if one.get("all") == "1":  # what "Clear all" is about
-                return self._json({"ids": screenshots.clearable(lib, _leaving(lib))})
+                return self._json(screenshots.to_clear(lib, _leaving(lib)))
             return self._json(screenshots.page(lib, one.get("group", "sure"), one.get("kept") == "1", int(one.get("limit") or 60), int(one.get("offset") or 0), _leaving(lib)))
         if path == "/api/blurry":
             lib = STATE.require_lib()

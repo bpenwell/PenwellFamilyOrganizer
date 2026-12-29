@@ -139,17 +139,55 @@ def test_clear_all_leaves_what_somebody_did_something_with(lib, env):  # noqa: F
     c.execute("INSERT INTO stories(target, target_key, body, created_at) VALUES ('photo','A/Screenshot_story.png','Our first chat','2024-01-01')")
     c.execute("UPDATE photos SET priority=1 WHERE id=?", (ids["heart"],))
     c.execute("UPDATE photos SET date_source='user' WHERE id=?", (ids["date"],))
-    lib.set_tag(ids["person"], "People", "Alex", "claude", 0.9, "ok")
+    lib.set_tag(ids["person"], "People", "Alex", "user")
     lib.set_tag(ids["tag"], "Keywords", "recipe", "user")
     c.commit()
     screenshots.set_ok(lib, [ids["kept"]])
     assert screenshots.clearable(lib) == [ids["plain"]]
+    assert set(screenshots.to_clear(lib)["used"]) == {ids[n] for n in ("story", "heart", "person", "tag", "date")}
     p = screenshots.page(lib)
     assert (p["sure"], p["maybe"], p["kept"], p["all"]) == (6, 1, 1, 1)
     assert {x["filename"]: x["held"] for x in p["items"]}["Screenshot_story.png"] == "Has a story"
     # one that is being archived right now is gone from the list, the counts and "Clear all"
     p = screenshots.page(lib, leaving={ids["plain"]})
     assert (p["sure"], p["all"], len(p["items"])) == (5, 0, 5) and screenshots.count(lib, {ids["plain"]}) == 6
+
+
+def test_clear_all_takes_what_only_the_app_put_a_name_on(lib, env):  # noqa: F811
+    """A person or pet found by itself, the AI's tags and the name of a whole event left hundreds of screenshots behind."""
+    from familyphotos import faces, pets
+
+    for n in range(200):
+        pic(env, f"A/Screenshot_{n}.png")
+    scan(lib)
+    c = lib.conn()
+    faces.ensure_schema(c)
+    pets.ensure_schema(c)
+    ids = [r[0] for r in c.execute("SELECT id FROM photos WHERE shot=2 ORDER BY id")]
+    eid = c.execute("INSERT INTO events(folder, name, place, source, status) VALUES ('A', 'Lake trip', 'Lakeside', 'user', 'confirmed')").lastrowid
+    c.execute(f"UPDATE photos SET event_id=? WHERE id IN ({','.join(map(str, ids[:100]))})", (eid,))
+    for i in ids[:100]:
+        lib.set_tag(i, "Events", "Lake trip", "user")
+        lib.set_tag(i, "Places", "Lakeside", "user")
+    for i in ids[100:130]:
+        c.execute("INSERT INTO faces (photo_id, person, person_source) VALUES (?, 'Alex', 'auto')", (i,))
+        lib.set_tag(i, "People", "Alex", "face", 0.8)
+    for i in ids[130:160]:
+        lib.set_tag(i, "People", "Alex", "claude", 0.9)
+    for i in ids[160:180]:
+        c.execute("INSERT INTO pets (photo_id, name, source) VALUES (?, 'Rex', 'auto')", (i,))
+        lib.set_tag(i, "Pets", "Rex", "pet", 0.8)
+    c.commit()
+    assert len(ids) == 200 and screenshots.to_clear(lib) == {"ids": ids, "used": []}
+    # what the page counts is what "Clear all" takes
+    p = screenshots.page(lib)
+    assert p["sure"] == p["all"] == p["total"] == screenshots.count(lib) == 200 and not any(x["held"] for x in p["items"])
+    # named by hand is another matter
+    c.execute("INSERT INTO faces (photo_id, person, person_source) VALUES (?, 'Alex', 'user')", (ids[0],))
+    c.execute("INSERT INTO pets (photo_id, name, source) VALUES (?, 'Rex', 'user')", (ids[1],))
+    lib.set_tag(ids[2], "Events", "Birthday", "user")
+    c.commit()
+    assert screenshots.to_clear(lib) == {"ids": ids[3:], "used": ids[:3]}
 
 
 def test_a_picture_is_on_one_list_only(lib, env):  # noqa: F811
