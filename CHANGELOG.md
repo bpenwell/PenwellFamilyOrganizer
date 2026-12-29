@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.96.0 — 2026-12-29
+
+You can now email the names you share to your family straight from the app.
+
+- In Share people, select who gets it from your family plan and press Send. No email program needed.
+- The file is locked and our website doesn't keep it. You still give them the code yourself, by phone or text.
+
 ## 2.95.0 — 2026-12-29
 
 You can now see your photos on a map of the world: photos taken close together show as one picture with a count.
