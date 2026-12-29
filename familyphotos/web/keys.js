@@ -49,6 +49,7 @@
       [['Delete'], 'Remove the suggestion from the picked photos'],
       [['Esc'], 'Unpick them all'],
       [['k'], 'Bigger view: keep the suggestion (x removes it)'],
+      [['+'], 'Bigger view: zoom in (- zooms out, 0 fits the photo again; the mouse wheel zooms too)'],
     ]],
     ['Swipe review (Duplicates, Blurry, Screenshots)', [
       [['1'], '…', '9', 'Keep that photo, archive or delete the rest of the set'],

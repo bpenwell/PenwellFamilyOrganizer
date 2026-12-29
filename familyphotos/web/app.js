@@ -4769,6 +4769,7 @@ function cleanupPanel() {
 // item from the list and moves on), opts.keys { key: (item, done) => … } extra keys. opts.edit(item) gives
 // the photo ({ id, … }) to edit: a panel beside the picture (photoedit.js) adds and renames tags, sets the
 // place and event and adds stories. The panel folds away (key I) so the picture can fill the screen.
+// The wheel, + - 0, a double-click and a drag zoom like on the photo's own page (addZoom).
 function quickLook(list, idx, opts) {
   let i = idx;
   const img = h('img', { alt: '' });
@@ -4784,11 +4785,18 @@ function quickLook(list, idx, opts) {
   };
   const show = () => {
     const it = list[i];
+    stage._zoomReset();  // every picture starts fitted
+    img.style.width = img.style.height = '';
     img.src = opts.src(it);
     const full = opts.full ? opts.full(it) : null;
     if (full) {  // the preview shows at once; the full picture replaces it when it has loaded
       const big = new Image();
-      big.onload = () => { if (list[i] === it && bg.isConnected) img.src = full; };
+      big.onload = () => {
+        if (list[i] !== it || !bg.isConnected) return;
+        // zoomed in already: the sharp picture takes exactly the place of the preview, so nothing jumps
+        if (stage.classList.contains('zoomed')) { img.style.width = `${img.offsetWidth}px`; img.style.height = `${img.offsetHeight}px`; }
+        img.src = full;
+      };
       big.src = full;
     }
     img.alt = it.filename || '';
@@ -4811,14 +4819,20 @@ function quickLook(list, idx, opts) {
     if (k === 'Escape' || k === ' ') close();
     else if (k === 'ArrowRight') go(1);
     else if (k === 'ArrowLeft') go(-1);
-    else if (panel && (k === 'i' || k === 'I') && !e.ctrlKey && !e.metaKey && !e.altKey) togglePanel();
+    else if (e.ctrlKey || e.metaKey || e.altKey) used = false;  // Ctrl and + is the browser's own zoom
+    else if (k === '+' || k === '=') stage._zoomBy(1.25);
+    else if (k === '-' || k === '_') stage._zoomBy(0.8);
+    else if (k === '0') stage._zoomReset();
+    else if (panel && (k === 'i' || k === 'I')) togglePanel();
     else if (opts.keys && opts.keys[k.toLowerCase()]) opts.keys[k.toLowerCase()](list[i], done);
     else used = false;
     if (used) { e.preventDefault(); e.stopPropagation(); }
   };
-  const bg = h('div', { class: 'ql-bg' + (panel ? ' ql-editing' + (PREF.get('qlpanel', true) ? '' : ' ql-panel-off') : ''), role: 'dialog', 'aria-label': 'Quick look', onclick: (e) => { if (e.target === bg || e.target.classList.contains('ql-stage')) close(); } },
+  const stage = h('div', { class: 'ql-stage' });
+  addZoom(stage, img);
+  const bg = h('div', { class: 'ql-bg' + (panel ? ' ql-editing' + (PREF.get('qlpanel', true) ? '' : ' ql-panel-off') : ''), role: 'dialog', 'aria-label': 'Quick look', onclick: (e) => { if (e.target === bg || (e.target === stage && !stage.classList.contains('zoomed'))) close(); } },  // a drag that ends beside a zoomed picture doesn't close it
     h('div', { class: 'ql-main' },
-      h('div', { class: 'ql-stage' }, img,
+      add(stage, img,
         h('button', { class: 'ql-nav prev', 'aria-label': 'Previous', onclick: () => go(-1) }, icon('left')),
         h('button', { class: 'ql-nav next', 'aria-label': 'Next', onclick: () => go(1) }, icon('right')),
         panel ? h('button', { class: 'ql-panel-toggle', 'aria-label': 'Show or hide the details', title: 'Tags, place, event and stories: show or hide (key I)', onclick: togglePanel }, withIcon('info', 'Edit details')) : null,
