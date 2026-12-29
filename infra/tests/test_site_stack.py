@@ -197,6 +197,7 @@ def test_the_site_may_ask_gemma_through_our_project_and_nothing_else():
     assert [st["Action"] for st in api] == ["bedrock-mantle:CreateInference"]   # it can't make projects or change what they keep
     assert {"Fn::GetAtt": ["AiProject", "ProjectId"]} in api[0]["Resource"]["Fn::Join"][1]
     setup = next(v for k, v in mine.items() if k.startswith("AiSetupServiceRole"))
+    assert "bedrock-mantle:ListTagsForResource" in str(setup)   # without it AWS doesn't even list projects
     assert "marketplace" not in str(setup) and "AccountDataRetention" not in str(setup)
     t.resource_count_is("AWS::Events::Rule", 0)
 
@@ -330,7 +331,7 @@ def test_other_ais_are_compared_only_when_named():
     make().resource_count_is("Custom::AiCompare", 0)
     t = make(aiCompare="google.gemma-4-31b=8 us.amazon.nova-2-lite-v1:0")
     t.resource_count_is("Custom::AiCompare", 2)
-    t.has_output("SaysGoogleGemma431b", {})
+    t.has_output("SaysGoogleGemma431bSteady", {})
     t.has_resource_properties("Custom::AiCompare", {"Model": "google.gemma-4-31b", "Times": "8"})
     words = str(next(p for k, p in t.find_resources("AWS::IAM::Policy").items() if k.startswith("AiCompareServiceRole")))
     assert "foundation-model/amazon.nova-2-lite-v1:0" in words and "foundation-model/*" not in words and "marketplace" not in words
