@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.92.1 — 2026-12-29
+
+Fixed: "Clear all" on the Screenshots page could leave hundreds of screenshots behind.
+
+- It no longer skips a screenshot because the app found a person or pet in it, or because it belongs to an event you named.
+- Tick a box to also take the ones you used yourself, for example with a story, a heart or a tag.
+
 ## 2.92.0 — 2026-12-29
 
 Splitting events that hold photos from different times is much clearer: you see the photos and dates of each part before you decide.
