@@ -328,13 +328,13 @@ def test_manage_says_what_is_next_and_keeps_the_place(page):
     assert steps == ["screenshots", "dupes", "blurry", "events", "review", "dates"]
     review = page.locator(".step[data-place=review]")  # AI tags were never used: nothing somebody finished
     assert "idle" in review.get_attribute("class") and "Nothing yet" in review.inner_text()
-    assert page.inner_text(".manage-count") == "0 done · 2 to do · 4 nothing yet"  # every box is counted
+    assert page.inner_text(".manage-count") == "0 done\n2 to do\n4 nothing yet"  # every box is counted
     assert page.locator(".step[data-tool=dupes] .info-tip").get_attribute("data-tip")
     # the explanations of tools sit behind ⓘ, and every tool shows up once
     tools = page.locator(".step.tool-card").evaluate_all("cs => cs.map(c => c.dataset.tool)")
     assert len(tools) == len(set(tools))
     words = page.evaluate("dupesSummary({ dupes: 6, dupes_tiers: { exact: 1, same: 2, similar: 3 } })")
-    assert words == "6 extra photos: 1 exact copy + 2 nearly identical + 3 look-alikes"
+    assert words == "1 exact copy · 2 nearly identical · 3 look-alikes"
     page.click(".box-page > .back")
     page.click(".next-go")
     page.wait_for_selector(".manage-guide .guide-title:has-text('Duplicates')")
@@ -525,7 +525,7 @@ def test_steps_keep_their_place_and_number_and_get_one_tick(page):
     assert [k for k, *_ in after] == [k for k, *_ in before]
     assert [n for _, n, _ in after] == ["1", "tick", "3", "4", "5", "6"]
     assert [t for *_, t in after] == [0, 1, 0, 0, 0, 0]
-    assert page.inner_text(".manage-count") == "1 done · 1 to do · 4 nothing yet"
+    assert page.inner_text(".manage-count") == "1 done\n1 to do\n4 nothing yet"
     assert not page.errors
 
 

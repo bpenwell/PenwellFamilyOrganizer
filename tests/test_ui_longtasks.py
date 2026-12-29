@@ -1,4 +1,4 @@
-"""Browser test for Manage › Clean up › Long tasks (longtasks.js)."""
+"""Browser test for Manage › Long tasks (longtasks.js)."""
 import os
 import threading
 
@@ -126,3 +126,38 @@ def test_activity_leads_to_the_list(page):  # noqa: F811
     page.click(".modal button:text-is('See all tasks')")
     page.wait_for_selector(".lt-bar")
     assert "tool=longtasks" in page.url and page.locator(".modal").count() == 0
+
+
+def test_long_tasks_has_its_own_box_and_a_row_where_its_finds_end_up(page):  # noqa: F811
+    page.click("#tabs button[data-tab=manage]")
+    page.wait_for_selector(".box-card[data-box=tasks] .st-line:has-text('ready to start')")
+    shot(page, "hub")
+    page.click(".box-card[data-box=tasks]")
+    page.wait_for_selector(".lt-bar")
+    page.click(".back:text-is('Manage')")
+    for box in ("clean", "checklist"):
+        page.click(f".box-card[data-box={box}]")
+        row = page.wait_for_selector(".box-row[data-tool=tasksrow]:has-text('ready to start')")
+        shot(page, box)
+        assert "tasksrow" == page.locator(".box-list > button").last.get_attribute("data-tool")
+        row.click()
+        page.wait_for_selector(".lt-bar")
+        page.click(".back:text-is('Manage')")
+    assert not page.errors, page.errors
+
+
+def test_every_count_is_on_a_line_of_its_own(page):  # noqa: F811
+    page.click("#tabs button[data-tab=manage]")
+    page.wait_for_selector(".box-card[data-box=clean] .st-line")
+    page.evaluate("""() => {
+      Object.assign(manageSummary, { screenshots: 1240, dupes: 6, dupes_tiers: { exact: 1, same: 2, similar: 3 }, blurry: 12, faces_off: false, faces_groups: 4, faces_guesses: 9 });
+      S.lib.stats.review = 7; clearTimeout(followTimer);
+      document.querySelector('.box-cards').replaceWith(boxCards(manageSummary));
+    }""")
+    lines = lambda box: page.locator(f"[data-box={box}] .st-line").all_inner_texts()  # noqa: E731
+    assert lines("clean")[:3] == ["1,240 screenshots", "6 extra photos", "12 blurry"]
+    assert lines("people") == ["4 groups to name", "7 tags to check"]
+    tops = page.locator("[data-box=clean] .st-line").evaluate_all("ls => ls.map(l => l.getBoundingClientRect().top)")
+    assert tops == sorted(set(tops))
+    shot(page, "lines")
+    assert not page.errors, page.errors

@@ -191,7 +191,9 @@ button.tool-card.waiting:hover { box-shadow: 5px 5px 0 var(--accent); }
 .waiting .tool-icon { background: var(--accent); color: var(--accent-ink); border-color: var(--accent-deep); }
 .tool-status { font-family: var(--type); font-weight: 700; color: var(--muted); margin-top: 2px; }
 .tool-status.todo { color: var(--accent); }
-.tool-status.todo::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .55em; border-radius: 50%; background: var(--stamp); vertical-align: .08em; }
+.st-line { display: block; }
+.tool-status.todo .st-line { padding-left: 1.1em; text-indent: -1.1em; }
+.tool-status.todo .st-line::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .55em; border-radius: 50%; background: var(--stamp); vertical-align: .08em; }
 .all-clear { padding: 14px 18px; border: 2px dashed var(--line-strong); border-radius: 4px; color: var(--muted); font-family: var(--type); background: color-mix(in srgb, var(--card) 50%, transparent); }
 .crumb { max-width: none; padding: 14px 16px 0; }
 
