@@ -4,6 +4,12 @@ People › Pets finds the dogs and cats in the photos, groups the ones that look
 somebody presses **Look for pets**; after that new photos are looked at by themselves, behind every other task. Code: `familyphotos/pets.py`,
 `familyphotos/web/pets.js`.
 
+## Which pets are listed
+
+"Which pets to list" on the page works like "Who to list" on People: up to `SHORT_LIST` (20) names and groups together, Automatic lists them all; in a longer list only
+the ones in `FEW_PHOTOS` (5) or more photos, because many small groups are other people's pets. On People it is 10. It goes for named pets and for the groups to name, and only for what the page shows:
+grouping, naming and search leave nothing out. A pet with guesses to check, or named since the app opened, is always listed.
+
 ## Why not the face finder
 
 YuNet and SFace were made for people. On 800 close-up pet photos (Oxford-IIIT Pets) YuNet called something a face in 11% of the dog

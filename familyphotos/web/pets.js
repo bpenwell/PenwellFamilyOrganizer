@@ -1,6 +1,8 @@
 /* pets.js: the Pets page (People › Pets). The dogs and cats found in the photos (pets.py), grouped by look and named like
  * faces. Loaded after app.js and people.js and uses their helpers. */
-const PETS_UI = { left: new Map(), drafts: new Map(), shown: 0, poll: null };
+const PETS_UI = { left: new Map(), drafts: new Map(), shown: 0, poll: null, every: false };
+const PET_FEW = [5, 10, 20, 50];
+const PETS_KEEP = new Set();  // named since the app opened: listed, however few photos they're in
 const petSrc = (p) => `/pet/${p.id}`;
 const petWord = (n) => plural(n, 'picture');
 const openPet = (p, list) => openFacePhoto(p.photo_id, null, (list || []).map((x) => ({ id: null, photo_id: x.photo_id })));
@@ -11,6 +13,7 @@ const petsOpen = (v) => S.view === 'people' && S.sub === 'pets' && v.isConnected
 function savePets(v, say, path, body, done) {
   return saveInTurn(say, async () => {
     const r = await api(path, body, SAVE_WAIT);
+    if (r.name) PETS_KEEP.add(r.name.toLowerCase());
     S.tagsCache = null;
     toast(done(r) + (r.new_auto ? ` The app then found ${plural(r.new_auto, 'more picture')}.` : ''));
     return r;
@@ -88,6 +91,7 @@ function petGroupCard(g, v) {
       const every = await ids;
       if (before) await before(every);
       const out = await api(path, { ...body, pet_ids: every.filter((i) => !left.has(i)) }, SAVE_WAIT);
+      if (out.name) PETS_KEEP.add(out.name.toLowerCase());
       PETS_UI.left.delete(key); PETS_UI.drafts.delete(key); S.tagsCache = null;
       toast(done(out) + (out.new_auto ? ` The app then found ${plural(out.new_auto, 'more picture')}.` : ''));
       return out;
@@ -188,25 +192,50 @@ function petRow(p, v) {
     } }, 'Delete') : null));
 }
 
+// Which pets to list, like "Who to list" on the People page. Pets in only a few photos (often somebody else's) are left out of a long
+// list, with a name or without. Always listed: one with guesses to check, or just named.
+function petsToList(v, r, few) {
+  const choose = h('select', { 'aria-label': 'Which pets to list' },
+    h('option', { value: 'auto' }, r.automatic ? `Automatic (${r.automatic} or more photos)` : 'Automatic (every pet)'),
+    PET_FEW.map((n) => h('option', { value: n }, `${n} or more photos`)), h('option', { value: 0 }, 'Every pet'));
+  choose.value = String(PREF.get('petsMin', 'auto'));
+  choose.addEventListener('change', () => {
+    PREF.set('petsMin', choose.value === 'auto' ? 'auto' : +choose.value);
+    PETS_UI.every = false;
+    PETS_UI.shown = 0;
+    refreshPets(v);
+  });
+  const hidden = r.summary.groups - r.total;
+  const left = [few.length ? plural(few.length, 'pet') : '', hidden ? plural(hidden, 'group') : ''].filter(Boolean).join(' and ');
+  return h('div', { class: 'row small pets-few', style: { margin: '10px 0' } }, h('label', {}, 'Which pets to list ', choose),
+    infoTip('Nothing is deleted, and search still finds every pet. A pet with guesses to check is always listed.'),
+    left && !PETS_UI.every ? h('span', { class: 'muted' }, `${left} not listed`) : null,
+    left || PETS_UI.every ? h('button', { onclick: () => { PETS_UI.every = !PETS_UI.every; PETS_UI.shown = 0; refreshPets(v); } }, PETS_UI.every ? 'Show fewer' : 'Show every pet') : null);
+}
+
 async function renderPets(v) {
-  const r = await guard(() => api('/api/pets'));
+  const which = `few=${PREF.get('petsMin', 'auto')}${PETS_UI.every ? '&every=1' : ''}`;
+  const r = await guard(() => api(`/api/pets?${which}`));
   if (!r || !petsOpen(v)) return;
   while (r.groups.length < Math.min(PETS_UI.shown, r.total)) {  // as many as were shown before the page was drawn again
-    const g2 = await api('/api/pets?offset=' + r.groups.length).catch(() => null);
+    const g2 = await api(`/api/pets?${which}&offset=${r.groups.length}`).catch(() => null);
     if (!g2 || !g2.groups.length) break;
     r.groups.push(...g2.groups);
   }
   if (!petsOpen(v)) return;
   PETS_UI.names = r.pets.map((p) => p.name);
   PETS_UI.shown = r.groups.length;
+  const few = r.pets.filter((p) => p.photos < r.least && !p.suggested && !PETS_KEEP.has(p.name.toLowerCase()));
+  const listed = PETS_UI.every ? r.pets : r.pets.filter((p) => !few.includes(p));
   const box = h('div', { class: 'facegroups' }, r.groups.map((g) => petGroupCard(g, v)));
   const more = r.total > r.groups.length ? h('button', { onclick: () => { PETS_UI.shown += 40; refreshPets(v); } }, 'Show more groups') : null;
   put(v, h('main', { class: 'content pets-page' }, PETS_UI.tabs,
     h('datalist', { id: 'petlist' }, PETS_UI.names.map((n) => h('option', { value: n }))),
     h('h2', {}, 'Pets'),
     petStatus(v, r),
-    r.pets.length ? [h('h2', {}, 'Your pets'), h('div', { class: 'panel people-list' }, h('table', { class: 'list' },
-      h('tr', {}, ['', 'Name', 'Photos', 'Pictures', ''].map((x) => h('th', {}, x))), r.pets.map((p) => petRow(p, v))))] : null,
+    r.pets.length || r.summary.groups ? petsToList(v, r, few) : null,
+    listed.length ? [h('h2', {}, 'Your pets'), h('div', { class: 'panel people-list' }, h('table', { class: 'list' },
+      h('tr', {}, ['', 'Name', 'Photos', 'Pictures', ''].map((x) => h('th', {}, x))), listed.map((p) => petRow(p, v))))] : null,
     r.total ? [h('h2', {}, `Name these pets (${plural(r.total, 'group')}) `,
       infoTip('Look-alike pets can be mixed up. One pet can have several groups. Give them all the same name.')),
     h('p', { class: 'muted small' }, 'Click a picture of a different pet to leave it out, then name the rest.'), box, more] : null,

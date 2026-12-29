@@ -91,6 +91,32 @@ def test_find_group_and_name(lib):
     assert row(lib, pet_id(lib, LAKE % 2))["source"] == "user" and paths_of(lib, "Rex") == having("rex")
 
 
+def crowd(lib, sizes):
+    """Groups of made-up look-alikes, in that many photos each; a name instead of a number gives the pet that name."""
+    c = lib.conn()
+    ids = [r[0] for r in c.execute("SELECT id FROM photos WHERE status='ok' ORDER BY id")]
+    for i, (who, n) in enumerate(sizes):
+        assert n <= len(ids)
+        first = c.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM pets").fetchone()[0]
+        look = np.random.default_rng(first).normal(size=SIZE).astype(np.float32)  # like no other group
+        look = (look / np.linalg.norm(look)).tobytes()
+        c.executemany("INSERT INTO pets(id, photo_id, x, y, w, h, score, species, embedding, name, source, cluster_id, status)"
+                      " VALUES (?,?,.1,.1,.2,.2,.9,'dog',?,?,?,?,'ok')",
+                      [(first + k, ids[k], look, who, "user" if who else None, None if who else first) for k in range(n)])
+    c.commit()
+
+
+def test_automatic_lists_pets_from_five_photos_once_the_list_is_long(lib):
+    crowd(lib, [(None, 6), (None, 5), (None, 4), ("Rex", 7)] + [(None, 2)] * 16)
+    assert pets.least(lib) == 0  # 19 groups and a name: short enough to show whole
+    crowd(lib, [(None, 2)])
+    assert pets.least(lib) == 5 and pets.least(lib, "0") == 0 and pets.least(lib, "10") == 10
+    g = pets.groups(lib, min_photos=5)
+    assert g["total"] == 2 and [x["photos"] for x in g["groups"]] == [6, 5]
+    assert pets.groups(lib, 1, min_photos=5)["groups"][0]["photos"] == 5
+    assert pets.groups(lib)["total"] == 20 == pets.summary(lib)["groups"]
+
+
 def test_pets_are_not_people(lib):
     """A pet's name is no person: it isn't on the People list, and no face gets it."""
     run_pets(lib)
