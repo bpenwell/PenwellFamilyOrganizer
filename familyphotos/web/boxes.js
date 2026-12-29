@@ -1,16 +1,26 @@
 'use strict';
-/* The boxes on Manage (Your checklist, Import, Clean up, Folders, People and tags, Share and back up, Settings and help), and the page each
+/* The boxes on Manage (Your checklist, Long tasks, Import, Clean up, Folders, People and tags, Share and back up, Settings and help), and the page each
    one opens: a short list of choices. Everything in TOOLS and PLACES (app.js) belongs to one box; a new tool that isn't
    named here shows under Settings and help › More settings, so nothing gets lost. */
 
 const openTool = (k) => { S.view = 'manage'; S.tool = k; renderView(); watchJobs(); };
 const boxKey = (k) => `box-${k}`;
 
+// Counts and statuses, each on a line of its own (the family asked for this): whatever a status puts between " · "
+const statusLines = (text) => String(text).split(' · ').map((s) => h('span', { class: 'st-line' }, s));
+const statusEl = (text, todo) => h('span', { class: 'tool-status small' + (todo ? ' todo' : '') }, statusLines(text));
+
+// Long tasks has a box of its own, and a row at the end of Clean up and of the checklist: those lists fill up from its tasks
+const TASKS_ROW = { tool: 'longtasks', id: 'tasksrow', line: 'The app looks for more to clean up by itself. Start or resume it here.', status: true };
+
 // A choice is a tool or a place (by its key), with its own title or line where the box says it better.
 const BOXES = [
   { key: 'checklist', icon: 'checklist', title: 'Your checklist', blurb: 'Tidy your photos, one step at a time.', items: [], page: (v, b) => checklistPage(v, b),
     when: () => !emptyLibrary(),
     status: (m) => { if (!('dupes' in m)) return ''; const n = stepCounts(m).todo; return n ? `${n} to do` : 'All done'; } },
+  // beside the checklist: that is what you do, this is what the app does by itself. It has one page, so the box opens it
+  { key: 'tasks', icon: 'longtasks', title: 'Long tasks', blurb: 'What the app can do by itself, and how long it takes.', items: [{ tool: 'longtasks' }], opens: 'longtasks',
+    when: () => !emptyLibrary(), status: () => taskCounts() },
   { key: 'import', icon: 'import', title: 'Import', blurb: 'From a phone, a memory card or another drive.',
     items: [
       { tool: 'phones', title: 'Phone photos', line: 'Over your home Wi-Fi' },
@@ -19,8 +29,8 @@ const BOXES = [
       { tool: 'merge', line: 'From a relative\'s drive, or a file they emailed you' },
     ] },
   { key: 'clean', icon: 'clean', title: 'Clean up', blurb: 'Screenshots, copies, blurry photos and dates.',
-    items: [{ tool: 'longtasks' }, { tool: 'screenshots' }, { tool: 'dupes' }, { tool: 'blurry' }, { tool: 'thumbs' }, { tool: 'dates' }, { place: 'archive' }, { tool: 'deleted', when: (m) => m.deleted > 0 }],
-    status: (m) => [m.paused ? `${plural(m.paused, 'task')} paused` : '', m.screenshots ? plural(m.screenshots, 'screenshot') : '', m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
+    items: [{ tool: 'screenshots' }, { tool: 'dupes' }, { tool: 'blurry' }, { tool: 'thumbs' }, { tool: 'dates' }, { place: 'archive' }, { tool: 'deleted', when: (m) => m.deleted > 0 }, TASKS_ROW],
+    status: (m) => [m.screenshots ? plural(m.screenshots, 'screenshot') : '', m.dupes ? plural(m.dupes, 'extra photo') : '', m.blurry ? `${m.blurry.toLocaleString()} blurry` : '',
       m.file_dates ? `${plural(m.file_dates, 'date')} to fix` : '', m.early ? `${plural(m.early, 'date')} can't be right` : '', m.printed ? `${plural(m.printed, 'printed date')} to check` : '', m.dates ? `${plural(m.dates, 'date')} to save` : ''].filter(Boolean).join(' · ') },
   { key: 'folders', icon: 'folder', title: 'Folders', blurb: 'Move photos into your own folders, or sort them all.',
     items: [{ tool: 'labels', title: 'Your folders' }, { tool: 'organize', line: 'Into folders by year, event, person or place.', status: true }, { tool: 'original', line: 'Open a folder by the name it had before it was sorted.' }, { tool: 'samefolders' }],
@@ -47,7 +57,7 @@ const boxByTool = (tool) => BOXES.find((b) => boxKey(b.key) === tool);
 
 // The way back from a page that isn't in the checklist: to the box it's in
 window.boxBack = (key) => {
-  if (key === 'progress') return backButton('Manage', () => openTab('manage'));  // opened from the card on Manage
+  if (key === 'progress' || key === 'longtasks') return backButton('Manage', () => openTab('manage'));  // each has its own way in on Manage
   const b = boxOf(key);
   return backButton(b.title, () => openTool(boxKey(b.key)));
 };
@@ -61,10 +71,10 @@ window.openImport = () => {
 function boxCards(m) {
   return h('div', { class: 'box-cards' }, BOXES.filter((b) => !b.when || b.when()).map((b) => {
     const st = b.status ? b.status(m) : '';
-    return h('button', { class: 'tool-card box-card' + (b.key === 'settings' && updateReady() ? ' shine' : ''), 'data-box': b.key, onclick: () => openTool(boxKey(b.key)) },
+    return h('button', { class: 'tool-card box-card' + (b.key === 'settings' && updateReady() ? ' shine' : ''), 'data-box': b.key, onclick: () => openTool(b.opens || boxKey(b.key)) },
       h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon(b.icon)),
       h('span', { class: 'tool-text' }, h('b', {}, b.title), h('span', { class: 'muted' }, b.blurb),
-        st ? h('span', { class: 'tool-status small todo' }, st) : null));
+        st ? statusEl(st, true) : null));
   }));
 }
 
@@ -81,7 +91,7 @@ function boxRow(i, m) {
   return h('button', attrs,
     h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon(i.icon || pic)),
     h('span', { class: 'tool-text' }, h('b', {}, i.title || title), h('span', { class: 'muted' }, i.line || line)),
-    status ? h('span', { class: 'tool-status small' + (todo ? ' todo' : '') }, status) : null,
+    status ? statusEl(status, todo) : null,
     h('span', { class: 'step-go', 'aria-hidden': 'true' }, icon('right')));
 }
 
@@ -118,4 +128,5 @@ function boxPage(v, b) {
   Promise.all([loadManageSummary(), typeof licenceStatus === 'function' ? licenceStatus() : null])
     .then(([m]) => { if (here()) { draw(m); followCounts(here, (x) => { if (!list.querySelector(':focus-visible')) draw(x); }); } })
     .catch(() => {});
+  if (b.items.includes(TASKS_ROW)) followTasks(here, () => { if (!list.querySelector(':focus-visible')) draw(manageSummary); });
 }

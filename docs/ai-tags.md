@@ -49,7 +49,7 @@ Only after the family presses Start and agrees once on this computer (the dialog
 Never: full-size photos or videos, hidden photos (they aren't in the catalog), archived or missing photos, face
 data, or anything else on the computer. The AI is told not to guess who someone is from a face.
 
-With the cloud, the website passes the request to the Anthropic API and returns the answer; it keeps no previews,
+With the cloud, the website passes the request to the AI on Amazon Bedrock and returns the answer; it keeps no previews,
 only a count of requests per product key per month (`AIUSE#<key id>` / `<YYYY-MM>`).
 
 ## Your own AI agent (`files`)
@@ -86,15 +86,15 @@ The POSTs change settings or the library, so the free Viewer gets 402 (`licensin
 
 ## The website's side of the cloud
 
-`website/backend/kinshelf_web/cloud_tags.py`. The AI is Claude Haiku 5.5 on Amazon Bedrock (`bedrock.py`), asked with the
-function's own AWS role, or by Anthropic itself (`anthropic_api.py`) once the SSM parameter `anthropic-api-key` holds a key of ours. The rules it gets are `ai_prompt.SYSTEM`, the same words as in the
+`website/backend/kinshelf_web/cloud_tags.py`. The AI is Google's open model Gemma 4 31B on Amazon Bedrock (`open_models.py`), asked with the
+function's own AWS role. `aiModel` in `infra/cdk.json` swaps it (infra/README.md, "AI tags"): Claude on Bedrock is asked in `bedrock.py`, at Anthropic in `anthropic_api.py`. The rules it gets are `ai_prompt.SYSTEM`, the same words as in the
 prompt for your own AI agent.
 
 | | |
 | --- | --- |
 | `POST /api/tag` | `{context, images}` with the product key as `Authorization: Bearer`; answers `{tags, used, limit, left}` |
 | `POST /api/tag/left` | `{open, used, limit, left}`: what the app says before anything is sent |
-| `GET /api/tag/check` | `{open, works, asks, at, why}`: does the AI answer, and is it asked at `anthropic` or `bedrock`? It tries one drawing of a sailboat, at most every 6 hours |
+| `GET /api/tag/check` | `{open, works, asks, model, at, why}`: does the AI answer, which one is it, and is it asked at `anthropic` or `bedrock`? It tries one drawing of a sailboat, at most every 6 hours |
 
 * **How much somebody has**: `ai_photos` in `tiers.json` (20,000 Personal, 40,000 Family) for each plan, counted for everybody on it
   together (`AIUSE#<email>` / `TOTAL`). One preview is one photo. They are set aside before the AI is asked, in one step, so two computers
@@ -103,6 +103,7 @@ prompt for your own AI agent.
   Over the day's or month's: 423, and the log says `AI TAGS STOPPED`, which sends the alarm email.
 * **Nothing is kept**: no previews, names or answers are saved or logged. Bedrock is asked through a project of its own whose
   retention mode is `none`; without that project the cloud stays closed. Asked straight, Anthropic may keep them for up to 30 days.
+* **An answer that can't be read** is asked for once more when there is time.
 * **What the app gets**: 401 no key, 403 taken back or not in the plan, 402 used up, 413 too big, 422 the AI answered without tags (skip these photos),
   423 switched off or full for today, 429 too fast or busy (try again), 503 something is wrong.
 
@@ -113,7 +114,7 @@ are in `infra/README.md`, "AI tags". On your own computer `website/dev_server.py
 
 `open_models.py` asks other AIs on Bedrock the same thing (Gemma 4, Kimi, Qwen3 VL, Nova 2 Lite and more). To compare them, name them in `aiCompare` in
 `infra/cdk.json`: the next deploy shows each one the same 12 public photos with our real instructions (`ai_compare.py`) and puts its tags, time and
-cost in the deploy's outputs (`Says…`). It costs a few cents. Take the names out again afterwards; the customers' photos never go through it.
+cost in the deploy's outputs (`Says…`). It costs a few cents. `name=4` asks each of the app's three questions 4 times instead and says how many answers were good. Take the names out again afterwards; the customers' photos never go through it.
 
 The app finds the cloud at `licensing.SITE_URL` when it is set, else `ai_tags.CLOUD_URL`; from source
 `KINSHELF_AI_CLOUD_URL` overrides it (tests, a local `dev_server.py`).

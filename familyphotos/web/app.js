@@ -3070,40 +3070,21 @@ async function viewEvents(v) {
   const status = h('select', {}, [['', 'All events'], ['untagged', 'No name yet'], ['review', 'Needs a check'], ['tagged', 'Named by AI'], ['confirmed', 'Confirmed']].map(([k, l]) => h('option', { value: k }, l)));
   if (S.eventsStatus) { status.value = S.eventsStatus; S.eventsStatus = null; }  // Manage's "Events" step
   const box = h('div', { class: 'events' }, h('div', { class: 'muted' }, 'Loading…'));
+  const split = splitEvents({ reload: () => load(), unnamed: () => { status.value = 'untagged'; load(); box.scrollIntoView({ block: 'center' }); } });
   put(v, h('main', { class: 'content' },
-    regroupPanel(),
     h('div', { class: 'row' }, h('h2', { style: { margin: 0 } }, 'Events'), infoTip('An event is a group of photos from the same folder, taken close together. Name it yourself, or let AI tags suggest a name.'), status),
-    h('div', { style: { height: '12px' } }), box));
+    h('div', { style: { height: '12px' } }), split.el, box));
   const load = async () => {
-    const r = await guard(() => api('/api/events' + (status.value ? `?status=${status.value}` : '')));
-    if (!r) return;
+    const asked = status.value;
+    const r = await guard(() => api('/api/events' + (asked ? `?status=${asked}` : '')));
+    await Promise.race([split.ready, new Promise((ok) => { setTimeout(ok, 1000); })]);  // both come in at once, so nothing moves under the mouse
+    if (!r || asked !== status.value) return;
     put(box);
     if (!r.events.length) add(box, h('div', { class: 'empty' }, 'No events here.'));
     for (const e of r.events.slice(0, 600)) add(box, eventCard(e, load));
   };
   status.addEventListener('change', load);
   load();
-}
-
-function regroupPanel() {
-  const box = h('div', { class: 'panel', style: { display: 'none' } });
-  const describe = (r) => [
-    h('b', {}, r.applied ? 'Done. ' : r.events_split === 1 ? '1 event mixes photos from different years, or photos with known and guessed dates.' : `${r.events_split.toLocaleString()} events mix photos from different years, or photos with known and guessed dates.`),
-    r.applied ? `${plural(r.photos_moved, 'photo')} moved into ${plural(r.new_events, 'new event')}, which the AI can name next.` : '',
-    !r.applied ? h('p', { class: 'small' },
-      `This moves ${plural(r.photos_moved, 'photo')} into ${plural(r.new_events, 'new event')}. The biggest part of each event keeps its name. `
-      + (r.claude_tags_removed ? 'The photos that move lose the name, place and event tags the AI suggested. ' : '')
-      + 'Your own tags stay, and events you named don\'t change.') : null,
-    !r.applied && r.examples.length ? h('ul', { class: 'small' }, r.examples.map((e) => h('li', {}, `${e.event}: keeps ${e.keeps}; splits off ${e.split_off.join(' and ')}`))) : null,
-    !r.applied ? h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => {
-      const done = await guard(() => api('/api/events/regroup', { apply: true }));
-      if (done) { put(box, describe(done)); S.tagsCache = null; await refreshLib(); setReviewCount(S.lib.stats.review); }
-    } }, `Fix ${plural(r.events_split, 'event')}`)) : null,
-  ];
-  api('/api/events/regroup', { apply: false }).then((r) => {
-    if (r.events_split) { put(box, describe(r)); box.style.display = ''; }
-  }).catch(() => {});
-  return box;
 }
 
 const EVENT_STATUS = { untagged: ['No name yet', ' grey'], review: ['Needs a check', ' warnb'], tagged: ['Named by AI', ''], confirmed: ['Confirmed', ' ok'] };
@@ -3113,7 +3094,7 @@ function eventCard(e, reload) {
   const [statusText, statusCls] = EVENT_STATUS[e.status] || [e.status, ''];
   const body = h('div', { class: 'body' });
   const showView = () => put(body,
-    h('div', { class: 'row' }, h('b', { class: 'ev-name' }, e.name || (e.folder || '(top of drive)').split('/').pop()), h('span', { class: 'spacer' }), h('span', { class: 'badge' + statusCls }, statusText)),
+    h('div', { class: 'row' }, h('b', { class: 'ev-name' }, eventTitle(e)), h('span', { class: 'spacer' }), h('span', { class: 'badge' + statusCls }, statusText)),
     e.place ? h('div', { class: 'small' }, e.place.split('/').join(' › ')) : null,
     h('div', { class: 'small muted' }, `${e.start_at ? fmtDate(e.start_at) : 'Unknown date'}${e.end_at && e.end_at.slice(0, 10) !== (e.start_at || '').slice(0, 10) ? ' – ' + fmtDate(e.end_at) : ''} · ${e.photo_count} ${e.photo_count === 1 ? 'item' : 'items'}`),
     h('div', { class: 'small muted ev-folder', title: e.folder }, e.folder || '(top of drive)'),
@@ -3666,7 +3647,7 @@ const TOOLS = [
   ['run', 'transcribe', 'transcribe', 'Speech', 'Search what people say in your home videos.',
     (m) => (m.speech ? `${window.speechHours(m.speech.hours)} of long videos to do` : ''), panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
   ['run', 'longtasks', 'longtasks', 'Long tasks', 'Everything that takes a while, and how long. Start or resume it here.',
-    (m) => (m.paused ? `${m.paused.toLocaleString()} paused` : ''), panelOf('longTasksPanel'), () => typeof window.longTasksPanel === 'function'],
+    () => window.taskCounts(), panelOf('longTasksPanel'), () => typeof window.longTasksPanel === 'function'],
   ['more', 'jobs', 'jobs', 'Activity', 'See what the app is working on, or pause it.',
     (m) => m.jobs || '', panelOf('jobsPanel', 'panel jobs'), () => typeof window.jobsPanel === 'function'],
   ['more', 'videos', 'videos', 'Video thumbnails', 'The small picture you see for each video.',
@@ -4061,8 +4042,7 @@ function dupesSummary(m) {
   const parts = [t.exact ? `${t.exact.toLocaleString()} exact ${t.exact === 1 ? 'copy' : 'copies'}` : '',
     t.same ? `${t.same.toLocaleString()} nearly identical` : '',
     t.similar ? `${t.similar.toLocaleString()} look-alike${t.similar === 1 ? '' : 's'}` : ''].filter(Boolean);
-  // separate piles: no photo is in two of them, so they add up
-  return parts.length < 2 ? parts.join('') : `${plural(m.dupes, 'extra photo')}: ${parts.join(' + ')}`;
+  return parts.join(' · ');  // separate piles: no photo is in two of them
 }
 const mp = (x) => (x.width && x.height ? x.width * x.height / 1e6 : 0);
 // Picture size for the Duplicates and Blurry pages (2.8): the pictures fill the width at this size or
@@ -4790,6 +4770,7 @@ function cleanupPanel() {
 // item from the list and moves on), opts.keys { key: (item, done) => … } extra keys. opts.edit(item) gives
 // the photo ({ id, … }) to edit: a panel beside the picture (photoedit.js) adds and renames tags, sets the
 // place and event and adds stories. The panel folds away (key I) so the picture can fill the screen.
+// The wheel, + - 0, a double-click and a drag zoom like on the photo's own page (addZoom).
 function quickLook(list, idx, opts) {
   let i = idx;
   const img = h('img', { alt: '' });
@@ -4805,11 +4786,18 @@ function quickLook(list, idx, opts) {
   };
   const show = () => {
     const it = list[i];
+    stage._zoomReset();  // every picture starts fitted
+    img.style.width = img.style.height = '';
     img.src = opts.src(it);
     const full = opts.full ? opts.full(it) : null;
     if (full) {  // the preview shows at once; the full picture replaces it when it has loaded
       const big = new Image();
-      big.onload = () => { if (list[i] === it && bg.isConnected) img.src = full; };
+      big.onload = () => {
+        if (list[i] !== it || !bg.isConnected) return;
+        // zoomed in already: the sharp picture takes exactly the place of the preview, so nothing jumps
+        if (stage.classList.contains('zoomed')) { img.style.width = `${img.offsetWidth}px`; img.style.height = `${img.offsetHeight}px`; }
+        img.src = full;
+      };
       big.src = full;
     }
     img.alt = it.filename || '';
@@ -4832,14 +4820,20 @@ function quickLook(list, idx, opts) {
     if (k === 'Escape' || k === ' ') close();
     else if (k === 'ArrowRight') go(1);
     else if (k === 'ArrowLeft') go(-1);
-    else if (panel && (k === 'i' || k === 'I') && !e.ctrlKey && !e.metaKey && !e.altKey) togglePanel();
+    else if (e.ctrlKey || e.metaKey || e.altKey) used = false;  // Ctrl and + is the browser's own zoom
+    else if (k === '+' || k === '=') stage._zoomBy(1.25);
+    else if (k === '-' || k === '_') stage._zoomBy(0.8);
+    else if (k === '0') stage._zoomReset();
+    else if (panel && (k === 'i' || k === 'I')) togglePanel();
     else if (opts.keys && opts.keys[k.toLowerCase()]) opts.keys[k.toLowerCase()](list[i], done);
     else used = false;
     if (used) { e.preventDefault(); e.stopPropagation(); }
   };
-  const bg = h('div', { class: 'ql-bg' + (panel ? ' ql-editing' + (PREF.get('qlpanel', true) ? '' : ' ql-panel-off') : ''), role: 'dialog', 'aria-label': 'Quick look', onclick: (e) => { if (e.target === bg || e.target.classList.contains('ql-stage')) close(); } },
+  const stage = h('div', { class: 'ql-stage' });
+  addZoom(stage, img);
+  const bg = h('div', { class: 'ql-bg' + (panel ? ' ql-editing' + (PREF.get('qlpanel', true) ? '' : ' ql-panel-off') : ''), role: 'dialog', 'aria-label': 'Quick look', onclick: (e) => { if (e.target === bg || (e.target === stage && !stage.classList.contains('zoomed'))) close(); } },  // a drag that ends beside a zoomed picture doesn't close it
     h('div', { class: 'ql-main' },
-      h('div', { class: 'ql-stage' }, img,
+      add(stage, img,
         h('button', { class: 'ql-nav prev', 'aria-label': 'Previous', onclick: () => go(-1) }, icon('left')),
         h('button', { class: 'ql-nav next', 'aria-label': 'Next', onclick: () => go(1) }, icon('right')),
         panel ? h('button', { class: 'ql-panel-toggle', 'aria-label': 'Show or hide the details', title: 'Tags, place, event and stories: show or hide (key I)', onclick: togglePanel }, withIcon('info', 'Edit details')) : null,

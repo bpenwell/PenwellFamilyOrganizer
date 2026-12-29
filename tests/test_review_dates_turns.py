@@ -284,3 +284,42 @@ def test_fix_date_accepts_month_and_year_then_undo_on_the_dates_page(page):
     page.click(".fd-plan button:has-text('Undo')")
     page.wait_for_selector("text=No dates waiting. When you fix")
     assert not page.errors
+
+
+def test_photo_opened_from_ai_suggestions_can_be_zoomed(page):
+    def zoom():
+        return float(page.eval_on_selector(".ql-stage img", "i => i.style.scale || '1'"))
+
+    page.goto(page.url0 + "#/review")
+    page.locator(".rv-group", has_text="home").first.locator(".rv-img").first.click()
+    page.wait_for_function("() => { const i = document.querySelector('.ql-stage img'); return i && i.src.includes('/media/') && i.naturalWidth; }")
+    where = "i => { const r = i.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }"
+    x, y = page.eval_on_selector(".ql-stage img", where)
+    page.mouse.move(x, y)
+    page.mouse.wheel(0, -100)
+    page.wait_for_function("document.querySelector('.ql-stage.zoomed')")
+    assert zoom() > 1.1
+    # a double-click fits it again, another one zooms in, and a drag moves it around without closing it
+    page.mouse.dblclick(x, y)
+    assert zoom() == 1
+    page.mouse.dblclick(x, y)
+    assert zoom() == 2.5
+    page.mouse.down()
+    page.mouse.move(x - 90, y - 60, steps=4)
+    page.mouse.up()
+    assert page.eval_on_selector(".ql-stage img", "i => i.style.translate") not in ("", "0px 0px", "0px")
+    assert page.locator(".ql-bg").count() == 1
+    # the buttons under the photo stay in reach
+    assert page.evaluate("""() => { const b = document.querySelector('.ql-acts .rv-yes'), r = b.getBoundingClientRect();
+      return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }""")
+    page.keyboard.press("0")
+    assert zoom() == 1
+    page.keyboard.press("+")
+    assert zoom() == 1.25
+    page.keyboard.press("-")
+    assert zoom() == 1
+    # the next photo starts fitted
+    page.keyboard.press("+")
+    page.keyboard.press("k")
+    page.wait_for_function("() => { const i = document.querySelector('.ql-stage img'); return !i || !i.style.scale; }")
+    assert not page.errors

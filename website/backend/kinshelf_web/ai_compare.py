@@ -8,6 +8,7 @@ import re
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 from . import ai_prompt
 from .open_models import OpenModel
@@ -28,14 +29,21 @@ def clean(text):
     return re.sub(r"\d{12}", "…", re.sub(r"arn:aws\S*?:([\w-]+/)", r"\1", " ".join(str(text).split())))
 
 
-def compare(model, ask=None, photo=_photo, clock=time.monotonic):
+def question(photo, mode="event"):
     with ThreadPoolExecutor(6) as pool:
         images = [{"n": n, "media_type": "image/jpeg", "data": d} for n, d in enumerate(pool.map(photo, PHOTOS), 1)]
-    ctx = {"event_id": 1, "mode": "event", "folder": "Pictures", "photo_count": len(images),
-           "photos": [{"n": im["n"], "path": f"Pictures/{im['n']}.jpg", "date_source": "file"} for im in images]}
+    photos = [{"n": im["n"], "path": f"Pictures/{im['n']}.jpg", "date_source": "file"} for im in images]
+    if mode == "several":   # every photo an event of its own, the most there can be
+        return {"mode": mode, "events": [{"event_id": p["n"], "folder": "Pictures", "photo_count": 1} for p in photos],
+                "photos": [{**p, "event_id": p["n"]} for p in photos]}, images
+    return {"event_id": 1, "mode": mode, "folder": "Pictures", "photo_count": len(images), "photos": photos}, images
+
+
+def compare(model, ask=None, photo=_photo, clock=time.monotonic):
+    ctx, images = question(photo)
     began = clock()
     try:
-        answer, spent = (ask or OpenModel(model, timeout=PATIENCE).ask)(ctx, images)
+        answer, spent = (ask or partial(OpenModel(model).once, timeout=PATIENCE))(ctx, images)
         took, used = clock() - began, answer["usage"]
         head = f"{took:.0f} s, {used['input_tokens']} in, {used['output_tokens']} out, ${spent / 1e6:.4f}"
     except Exception as e:   # noqa: BLE001  a test never breaks the deploy
@@ -49,8 +57,31 @@ def compare(model, ask=None, photo=_photo, clock=time.monotonic):
     return clean(f"{head} | " + " | ".join(said))[:ROOM]
 
 
+def steady(model, times, ask=None, photo=_photo, clock=time.monotonic):
+    """Each of the app's three questions `times` times at once: how many first answers can be used, and how long they take."""
+    def once(q):
+        began = clock()
+        try:
+            answer, _ = (ask or partial(OpenModel(model).once, timeout=PATIENCE))(*q)
+            tags = ai_prompt.to_tag_file(ai_prompt.read_reply(answer), q[0])
+            n, named = len(tags["photos"]), sum("name" in e or "general_place" in e or "place" in e for e in tags["events"])
+            return clock() - began, "" if n == len(q[1]) else f"{n} photos", answer["usage"]["output_tokens"], named
+        except Exception as e:   # noqa: BLE001
+            return clock() - began, clean(e)[:120], 0, 0
+    said = []
+    for mode in ("event", "photos", "several"):
+        q = question(photo, mode)
+        with ThreadPoolExecutor(times) as pool:
+            got = list(pool.map(once, [q] * times))
+        took = sorted(g[0] for g in got)
+        said.append(f"{mode}: {sum(not g[1] for g in got)} of {times} good, {took[0]:.0f} to {took[-1]:.0f} s, {max(g[2] for g in got)} out at most, "
+                    f"{min(g[3] for g in got)} events with a name or place at least" + "".join("; " + w for w in sorted({g[1] for g in got if g[1]})[:3]))
+    return " | ".join(said)
+
+
 def handler(event, context):
-    model = event["ResourceProperties"]["Model"]
-    said = "" if event["RequestType"] == "Delete" else compare(model)
+    model, times = event["ResourceProperties"]["Model"], int(event["ResourceProperties"].get("Times") or 0)
+    said = "" if event["RequestType"] == "Delete" else steady(model, times) if times else compare(model)
     print("AI COMPARE", model, said, flush=True)
-    return {"PhysicalResourceId": "compare-" + re.sub(r"\W", "-", model), "Data": {"Says": said or "-"}}
+    name = re.sub(r"\W", "-", model)
+    return {"PhysicalResourceId": f"compare-{name}-{times}", "Data": {"Says": said or "-"}}

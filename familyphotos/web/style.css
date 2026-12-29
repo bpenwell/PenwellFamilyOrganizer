@@ -433,6 +433,33 @@ button.busy::after { content: ""; display: inline-block; width: 10px; height: 10
 .modal .tg-not { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
 .tg .fd-says:empty { display: none; }
 
+/* events that hold photos from different times (splitevents.js) */
+.split-ev { padding: 18px 20px; margin-bottom: 18px; }
+main .split-ev h3 { font-family: var(--serif); font-size: 18px; margin: 0; }
+.split-ev h3:focus, .split-ev li:focus { outline: none; }
+.split-ev p { margin: 6px 0 0; max-width: 68ch; }
+.split-ev .se-do { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; }
+.split-ev .se-do button { min-height: 40px; padding: 0 16px; }
+.split-ev .se-list { list-style: none; margin: 16px 0 0; padding: 0; }
+.split-ev .se-list > li { border-top: 1px solid var(--line); padding: 14px 0; }
+.se-head { display: flex; align-items: flex-start; gap: 12px; }
+.se-head > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.se-head h4 { margin: 0; font-size: 15px; }
+.se-head button { flex: 0 0 auto; min-height: 32px; }
+.se-parts { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 14px 20px; }
+.se-pics { display: grid; grid-template-columns: repeat(3, 72px); gap: 4px; height: 72px; margin-bottom: 7px; }
+.se-pics img, .se-pics .icon-box { width: 72px; height: 72px; object-fit: cover; border-radius: 2px; background: var(--line); }
+.se-pics .icon-box { display: grid; place-items: center; }
+.se-when { font-weight: 600; }
+.se-more { align-self: center; }
+@media (max-width: 600px) {
+  .se-parts { grid-template-columns: 1fr; }
+  .se-parts > li:not(.se-more) { display: grid; grid-template-columns: auto 1fr; gap: 0 12px; align-items: center; }
+  .se-pics { grid-template-columns: repeat(auto-fit, 56px); grid-auto-flow: column; height: 56px; margin: 0; }
+  .se-pics img, .se-pics .icon-box { width: 56px; height: 56px; }
+  .se-pics > :nth-child(n+3) { display: none; }
+}
+
 /* search home: one big box, like a search engine */
 main.hero { margin: 0 auto; padding: 12vh 24px 60px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
 .hero-title { font-size: 34px; font-weight: 650; margin: 0; letter-spacing: -.01em; }
@@ -712,20 +739,20 @@ a.as-button:hover { filter: brightness(1.06); }
   .ql-panel { width: auto; max-height: 45vh; border-left: none; border-top: 3px solid var(--accent); }
 }
 /* full-screen views: the page behind them stays put (no scrolling the grid under a photo) */
-html:has(body > .viewer), html:has(body > .lucky), html:has(body > .sw-bg) { overflow: hidden; scrollbar-gutter: stable; background: #0b0806; }
-.viewer, .lucky, .sw-bg { overscroll-behavior: contain; }
-/* mouse-wheel zoom in the viewer (addZoom in app.js) */
-.viewer .stage { overflow: hidden; }
-.viewer .stage img { transition: transform .2s, scale .12s, translate .12s; }
-.viewer .stage.zoomed img { cursor: grab; }
-.viewer .stage.zoomed.dragging img { cursor: grabbing; transition: transform .2s; }
-.viewer .stage.zoomed ~ .nav:not(:hover, :focus-visible) { opacity: .45; }
+html:has(body > .viewer), html:has(body > .lucky), html:has(body > .sw-bg), html:has(body > .ql-bg) { overflow: hidden; scrollbar-gutter: stable; background: #0b0806; }
+.viewer, .lucky, .sw-bg, .ql-bg { overscroll-behavior: contain; }
+/* mouse-wheel zoom in the viewer and in quick look (addZoom in app.js) */
+.viewer .stage, .ql-stage { overflow: hidden; }
+.viewer .stage img, .ql-stage img { transition: transform .2s, scale .12s, translate .12s; }
+.viewer .stage.zoomed img, .ql-stage.zoomed img { cursor: grab; }
+.viewer .stage.zoomed.dragging img, .ql-stage.zoomed.dragging img { cursor: grabbing; transition: transform .2s; }
+.viewer .stage.zoomed ~ .nav:not(:hover, :focus-visible), .ql-stage.zoomed .ql-nav:not(:hover, :focus-visible) { opacity: .45; }
 /* the arrows never move, not even while pressed (a button that shifts under the pointer loses the click),
    and there is none where there is no photo to go to */
 .viewer .nav:active:not(:disabled), .ql-nav:active:not(:disabled) { transform: none; }
 .viewer .nav:disabled, .ql-nav:disabled { visibility: hidden; }
-.viewer .stage { touch-action: pan-y pinch-zoom; }
-.viewer .stage.zoomed { touch-action: none; }
+.viewer .stage, .ql-stage { touch-action: pan-y pinch-zoom; }
+.viewer .stage.zoomed, .ql-stage.zoomed { touch-action: none; }
 .viewer .vcount { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 8px;
   color: #f6e9d2; font-size: 13px; white-space: nowrap; pointer-events: none; }
 .viewer .vcount span, .viewer .vcount button { padding: 4px 10px; border-radius: 99px; background: rgba(28,18,10,.55); }
