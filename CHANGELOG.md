@@ -2,6 +2,18 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.92.0 — 2026-12-29
+
+Splitting events that hold photos from different times is much clearer: you see the photos and dates of each part before you decide.
+
+- Open Manage › People and tags › Events. "Keep together" leaves an event as it is.
+- You can undo a split until you leave the page. Your photo files stay where they are.
+
+You can now zoom in on a photo you open from AI suggestions.
+
+- Turn the mouse wheel or double-click the photo, then drag to look around.
+- Double-click again to see the whole photo.
+
 ## 2.91.0 — 2026-12-29
 
 Long tasks now has its own box on Manage, and every count there is on its own line.
