@@ -352,3 +352,34 @@ def test_the_email_is_checked_here_before_anything_is_accepted(monkeypatch):
     for email in ("dad@example.com", "", None):
         with pytest.raises(sharefile.CantShare, match="isn't the email"):
             sharefile.check_email(email)
+
+
+def test_the_website_emails_the_locked_file_and_never_gets_its_code(tmp_path, monkeypatch):
+    from familyphotos import licensing
+
+    monkeypatch.setenv("FAMILYPHOTOS_DOWNLOADS", str(tmp_path))
+    raw = sharefile.seal({"v": 1, "people": []}, "ABCD-EFGH-JKLM")
+    (tmp_path / "Shared people.hdpeople").write_bytes(raw)
+    calls = []
+
+    def post(path, body):
+        calls.append((path, body))
+        return {"emails": ["dad@example.com", 5], "max_file": 4000} if path.endswith("relatives") else {"sent": ["dad@example.com"], "failed": [{"email": "mia@example.com", "why": "No"}, 5]}
+    monkeypatch.setattr(sharefile, "_key", lambda: "")
+    assert sharefile.relatives(post) == {"emails": [], "max_file": 0} and not calls  # no key: nothing is asked
+    with pytest.raises(sharefile.CantShare):
+        sharefile.send("Shared people.hdpeople", ["dad@example.com"], 3, "Mia", post)
+    monkeypatch.setattr(sharefile, "_key", lambda: "KEY")
+    assert sharefile.relatives(post) == {"emails": ["dad@example.com"], "max_file": 4000}
+    out = sharefile.send("Shared people.hdpeople", ["dad@example.com", "mia@example.com"], 3, "Mia", post)
+    assert out == {"sent": ["dad@example.com"], "failed": [{"email": "mia@example.com", "why": "No"}]}
+    path, body = calls[-1]
+    assert path == "/api/shares/send" and set(body) == {"key", "to", "people", "from", "file"} and base64.b64decode(body["file"]) == raw
+    with pytest.raises(sharefile.CantShare, match="Downloads"):
+        sharefile.send("../settings.json", ["dad@example.com"], 3, "Mia", post)
+
+    def offline(path, body):
+        raise ValueError(licensing._NO_SITE)
+    assert sharefile.relatives(offline)["emails"] == []
+    with pytest.raises(sharefile.CantShare, match="can't tell whether"):
+        sharefile.send("Shared people.hdpeople", ["dad@example.com"], 3, "Mia", offline)

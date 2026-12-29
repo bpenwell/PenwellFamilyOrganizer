@@ -197,6 +197,30 @@ Don't know {owner_email}? Then ignore this email; nothing happens.
         paid=False, invited_by=owner_email))
 
 
+def shared_people(s, name, people, sender, file):
+    """The locked file from Share people, for somebody on the same family plan. The code is never known here, so it can't be in it."""
+    who = f"{people} people" if people != 1 else "1 person"
+    return (f"{name} shared family names with you", f"""{name} ({sender}) shared the names of {who} in your family photos with you.
+They're in the file attached to this email. {name} sent it with Hand-Down Drive.
+
+HOW TO ADD THEM
+1. On your computer, save the attached file ({file}) to your Downloads folder.
+2. Open Hand-Down Drive and go to Manage, People and tags, People. Press "Open shared people".
+3. Select the file and type the code. {name} gives you the code by phone or text.
+
+You'll see who is in it before anything is added.
+
+THE FILE IS LOCKED
+Only the code opens it. We don't have the code, so we can't open the file, and we didn't keep a copy.
+
+Don't have Hand-Down Drive on this computer yet? Get it here:
+{_download(s)}
+
+Questions about the names or the code? Reply to this email and {name} gets it.
+Don't know {name}? Then ignore this email; nothing happens.
+""")
+
+
 def unlock_request(s, who, link):
     head = f"{who} wants to unlock Hand-Down Drive with a key from you." if who else \
         "You asked to unlock Hand-Down Drive on a computer."

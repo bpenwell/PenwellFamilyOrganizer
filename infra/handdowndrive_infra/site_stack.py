@@ -223,7 +223,7 @@ class HandDownDriveSiteStack(cdk.Stack):
             actions=["kms:Decrypt"], resources=["*"],
             conditions={"StringEquals": {"kms:ViaService": f"ssm.{self.region}.amazonaws.com"}}))
         fn.add_to_role_policy(iam.PolicyStatement(
-            actions=["ses:SendEmail"],
+            actions=["ses:SendEmail", "ses:SendRawEmail"],   # raw: an email with a file, from Share people
             resources=[self.format_arn(service="ses", resource="identity", resource_name="*")]))
         fn.add_to_role_policy(iam.PolicyStatement(   # GET /api/ready: may SES email everyone yet
             actions=["ses:GetAccount"], resources=["*"]))
@@ -324,7 +324,7 @@ class HandDownDriveSiteStack(cdk.Stack):
                 mail_from_domain=f"bounce.{domain}" if ours else None)   # SPF passes for our own name, not amazonses.com
             if bounces:   # the API may use the set before the domain starts to: no email is refused in between
                 grant = iam.Policy(self, "MayUseBounceAlerts", roles=[fn.role], statements=[iam.PolicyStatement(
-                    actions=["ses:SendEmail"], resources=[self.format_arn(
+                    actions=["ses:SendEmail", "ses:SendRawEmail"], resources=[self.format_arn(
                         service="ses", resource="configuration-set", resource_name=bounces.configuration_set_name)])])
                 identity.node.add_dependency(grant)
             if ours:

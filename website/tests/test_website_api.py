@@ -755,10 +755,10 @@ class FlakyMail(Outbox):
         super().__init__()
         self.broken = broken
 
-    def send(self, to, subject, text, html=None):
+    def send(self, to, subject, text, html=None, **kw):
         if self.broken(to):
             raise RuntimeError("MessageRejected")
-        super().send(to, subject, text, html)
+        super().send(to, subject, text, html, **kw)
 
 
 def test_a_key_email_that_fails_is_sent_when_stripe_tries_again():
@@ -1240,3 +1240,91 @@ def test_shares_in_dynamodb_are_written_once_and_expire():
     assert s.put_shares("a@example.com", {"v": 0, "rows": [{"id": "x"}]}, 99) and s.put_shares("a@example.com", {"v": 1, "rows": []}, 99)
     assert calls[0][1]["Item"]["expires"] == 99 and calls[0][1]["Item"]["v"] == 1 and "v = :v" in calls[0][1]["ConditionExpression"]
     assert calls[1][0] == "delete" and calls[1][1]["Key"]["pk"] == "SHARES#a@example.com"
+
+
+def shared_file(size=200):
+    return b'{"app": "hand-down-drive-people", "v": 1, "salt": "c2FsdA", "nonce": "bm9uY2U"}\n' + b"\x01" * size
+
+
+def family(app):
+    buy(app)
+    tok, _ = session(app, "owner@example.com")
+    for who in ("mia@example.com", "dad@example.com"):
+        assert call(app, "POST", "/api/invites", {"email": who}, tok)[0] == 200
+    return tok, *(key_from(app, f"{n}@example.com") for n in ("owner", "mia", "dad"))
+
+
+def send_shared(app, sender, to, raw=None, **kw):
+    body = {"key": sender, "to": to, "from": "Ann\n ", "people": 3, "file": base64.b64encode(raw or shared_file()).decode(), **kw}
+    return call(app, "POST", "/api/shares/send", body)
+
+
+def test_a_shared_file_is_emailed_to_the_family_plan_and_not_kept(app):
+    tok, owner, mia, dad = family(app)
+    who = lambda key: call(app, "POST", "/api/shares/relatives", {"key": key})  # noqa: E731
+    assert who(owner)[1]["emails"] == ["mia@example.com", "dad@example.com"]
+    assert who(mia)[1]["emails"] == ["owner@example.com"]   # the other relatives' addresses aren't theirs to see
+    assert who("KS1.x.y")[0] == 400
+    before = len(app.mail.sent)
+    st, d = send_shared(app, owner, ["mia@example.com", " Dad@example.com", "dad@example.com"])
+    assert st == 200 and d == {"sent": ["mia@example.com", "dad@example.com"], "failed": []}
+    mails = app.mail.sent[before:]
+    assert [m["to"] for m in mails] == ["mia@example.com", "dad@example.com"]   # one each, once
+    assert all(m["attached"] == "Shared people.hdpeople" and m["bytes"] == len(shared_file()) and m["reply_to"] == "owner@example.com" for m in mails)
+    assert mails[0]["subject"] == "Ann shared family names with you" and "3 people" in mails[0]["text"] and "by phone or text" in mails[0]["text"]
+    assert call(app, "POST", "/api/shares/waiting", {"key": dad})[1]["shares"][0]["from"] == "Ann"   # their app says so too
+    assert "c2FsdA" not in json.dumps([app.store.shares, app.store.users, app.store._counters, app.store._once])
+    st, d = send_shared(app, owner, ["mia@example.com"])   # pressed twice
+    assert st == 200 and not d["sent"] and "a moment ago" in d["failed"][0]["why"] and len(app.mail.sent) == before + 2
+
+
+def test_sharing_by_email_reaches_nobody_outside_the_family_and_carries_nothing_else(app):
+    from kinshelf_web import app as mod
+    tok, owner, mia, dad = family(app)
+    before = len(app.mail.sent)
+    for to in (["stranger@example.com"], ["mia@example.com", "stranger@example.com"], ["owner@example.com"], [], "mia@example.com", [5], None):
+        assert send_shared(app, owner, to)[0] == 400
+    good = ["mia@example.com"]
+    head = b'{"app": "hand-down-drive-people", "v": 1, "salt": "c2FsdA", "nonce": "bm9uY2U"'
+    for raw in (b"MZ a program", b"{}\nx", b"[]\nx", head + b"}\n", head + b', "note": "buy pills"}\nx', b"\n", shared_file(mod.SHARE_FILE)):
+        assert send_shared(app, owner, good, raw)[0] == 400
+    for bad in ({"file": "not base64!"}, {"file": None}, {"people": "3"}, {"people": 0}, {"from": 5}, {"key": "KS1.x.y"}):
+        assert send_shared(app, owner, good, **bad)[0] == 400
+    assert len(app.mail.sent) == before and app.store.shares == {}
+    assert call(app, "POST", "/api/invites/remove", {"email": "mia@example.com"}, tok)[0] == 200
+    assert send_shared(app, mia, ["owner@example.com"])[0] == 400 and send_shared(app, owner, good)[0] == 400   # key taken back
+
+
+def test_shared_file_emails_have_a_daily_limit_and_a_failed_one_can_be_tried_again(app, monkeypatch):
+    from kinshelf_web import app as mod
+    tok, owner, mia, dad = family(app)
+    monkeypatch.setattr(mod, "SHARE_GAP", 0)
+    monkeypatch.setattr(mod, "SHARES_A_DAY", 3)
+    app.mail = FlakyMail(lambda to: to.startswith("mia"))
+    st, d = send_shared(app, owner, ["mia@example.com", "dad@example.com"])
+    assert st == 200 and d["sent"] == ["dad@example.com"] and "didn't go out" in d["failed"][0]["why"] and set(app.store.shares) == {"dad@example.com"}
+    app.mail.broken = lambda to: False
+    assert send_shared(app, owner, ["mia@example.com"])[1]["sent"] == ["mia@example.com"]
+    st, d = send_shared(app, owner, ["dad@example.com"])
+    assert not d["sent"] and "tomorrow" in d["failed"][0]["why"]
+
+
+def test_an_email_with_a_file_goes_to_ses_whole():
+    from email import message_from_bytes, policy
+
+    from kinshelf_web.mailer import Ses
+    calls = []
+    ses = Ses.__new__(Ses)
+    ses.client = type("C", (), {"send_email": lambda self, **kw: calls.append(kw)})()
+    ses.sender, ses.reply_to = "Hand-Down Drive <keys@example.com>", "help@example.com"
+    ses.send("dad@example.com", "Zoë shared", "Hello Zoë", attach=("Shared people.hdpeople", bytes(range(256))), reply_to="ann@example.com")
+    m = message_from_bytes(calls[0]["Content"]["Raw"]["Data"], policy=policy.default)
+    (file,) = m.iter_attachments()
+    assert m["Subject"] == "Zoë shared" and m["Reply-To"] == "ann@example.com" and "Hello Zoë" in m.get_body().get_content()
+    assert file.get_filename() == "Shared people.hdpeople" and file.get_content() == bytes(range(256))
+
+
+def test_the_site_knows_the_files_the_app_makes():
+    from kinshelf_web import app as mod
+    text = (Path(__file__).resolve().parents[2] / "familyphotos" / "sharefile.py").read_text("utf-8")
+    assert f'APP = "{mod.SHARE_APP}"' in text and mod.SHARE_NAME.endswith(re.search(r'ENDING = "(.+?)"', text).group(1))

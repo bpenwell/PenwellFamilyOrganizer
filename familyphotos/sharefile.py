@@ -1,6 +1,6 @@
 """People › Share people: a locked file with the names and a few face pictures of the people somebody picked, for a relative to
-add to their own library without having the drive. It goes from one person to the other (by email, for example): Hand-Down
-Drive's website never gets it.
+add to their own library without having the drive. The family emails it itself, or has the website email it to people on their own
+family plan (`send`): it goes through locked, isn't kept there, and its code never leaves this computer.
 
 * **What is in it** (`collect`): each person's name; up to PICTURES small face pictures of them, unless those are left out; and which
   photos they are in, as fingerprints with the place of the face. No photo, no file name, no date and no face code: whoever opens it
@@ -13,7 +13,7 @@ Drive's website never gets it.
 * **Names a relative sent** were given by that relative (`_from_others`): they are offered with who they came from, and not ticked.
 * **Locked** with a code the app makes (`new_code`), shown once and never saved: scrypt and AES-256-GCM, like hidden photos.
 * **The invitation** (`tell`, `waiting`, `answer`): when both are on one family plan, the website tells the other person's app that somebody shared
-  people. It gets both emails (from the keys), the name typed, how many people and when; never the file, its code or who is in it.
+  people. It gets both emails (from the keys), the name typed, how many people and when; never the code or who is in it.
 * **Opening** (`open_file`) trusts nothing in it: every value is checked and it is never opened as a database. It becomes a small library in
   the app data folder (`Shared`, a `merge.Source`), so Names and tags brings it in with the same questions, the same care for what was
   set by hand here, and the same undo.
@@ -305,6 +305,44 @@ def tell(to: str, people_n: int, sender: str, post=None) -> dict:
         why = str(e)
         return {"told": False, "why": "The website can't be reached right now, so only your email tells them." if why == licensing._NO_SITE else why}
     return {"told": True, "why": ""}
+
+
+def _line(x) -> str:
+    return re.sub(r"[\x00-\x1f\x7f\s]+", " ", x).strip()[:300] if isinstance(x, str) else ""
+
+
+def relatives(post=None) -> dict:
+    """Who the website can email the file to: {"emails", "max_file"}. Nobody without a key, without a family plan or offline."""
+    key, none = _key(), {"emails": [], "max_file": 0}
+    if not key:
+        return none
+    try:
+        got = (post or licensing._site_post)("/api/shares/relatives", {"key": key})
+    except ValueError:
+        return none
+    emails, most = got.get("emails"), got.get("max_file")
+    if not isinstance(emails, list) or type(most) is not int:
+        return none
+    return {"emails": [e for e in map(_line, emails[:50]) if e], "max_file": most}
+
+
+def send(name: str, to: list, people_n: int, sender: str, post=None) -> dict:
+    """Have the website email the locked file to people on this family plan: {"sent": emails, "failed": [{"email", "why"}]}. The code isn't sent along."""
+    key = _key()
+    if not key:
+        raise CantShare("This needs a working product key.")
+    sealed = read_file(name)
+    body = {"key": key, "to": [str(e) for e in to], "people": people_n, "from": _name(sender) or "Your family", "file": base64.b64encode(sealed).decode("ascii")}
+    try:
+        got = (post or _post_slowly)("/api/shares/send", body)
+    except ValueError as e:
+        raise CantShare("We can't tell whether the email went out. Ask them before you send it again." if str(e) == licensing._NO_SITE else str(e)) from e
+    sent, failed = (x if isinstance(x, list) else [] for x in (got.get("sent"), got.get("failed")))
+    return {"sent": [_line(e) for e in sent], "failed": [{"email": _line(f.get("email")), "why": _line(f.get("why"))} for f in failed if isinstance(f, dict)]}
+
+
+def _post_slowly(path: str, body: dict) -> dict:
+    return licensing._site_post(path, body, timeout=180)  # a few MB over a slow connection
 
 
 def waiting(post=None) -> list[dict]:

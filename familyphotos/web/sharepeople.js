@@ -1,6 +1,6 @@
 'use strict';
-/* People › Share people, and opening a file somebody sent (sharefile.py). The file is locked on this computer and sent by the
-   family itself. The website only passes on that something was shared (sharefile.tell), never what. Bringing it in is Names and tags (merge.js). */
+/* People › Share people, and opening a file somebody sent (sharefile.py). The file is locked on this computer. The website emails it to
+   people on the same family plan (sharefile.send), or the family sends it itself; either way the website can't open it. Bringing it in is Names and tags (merge.js). */
 
 (() => {
   const ENDING = '.hdpeople';
@@ -22,6 +22,7 @@
     const box = h('div', { class: 'share-people' }, h('p', { class: 'muted' }, 'Getting the list of people…'));
     const go = h('button', { class: 'primary share-make', disabled: true }, 'Make the file');
     const close = modal('Share people', box, (x) => [h('button', { onclick: x }, 'Cancel'), go], 'sticky');
+    const family = api('/api/share/relatives').catch(() => ({ emails: [], max_file: 0 }));  // asked now, so it's there once the file is made
     const r = await guard(() => api('/api/share'));
     if (!r) return close();
     // people who are only on photos in a folder labelled Work, Property ... aren't offered
@@ -58,7 +59,7 @@
     };
     agreed.addEventListener('change', says);
     put(box,
-      h('p', {}, 'Send the names you gave to someone in your family. They don\'t need your drive. ', infoTip('The app makes one locked file for you to email. In it are the names, small pictures of their faces, and which photos they are in. None of your photos go along, and nothing is sent to Hand-Down Drive.')),
+      h('p', {}, 'Send the names you gave to someone in your family. They don\'t need your drive. ', infoTip('The app makes one locked file to email. In it are the names, small pictures of their faces, and which photos they are in. None of your photos go along, and only someone with the code can open it.')),
       h('div', { class: 'row' }, h('b', {}, 'Who do you want to share?'), all),
       r.people.length > 12 ? find : null,
       h('div', { class: 'share-who' }, r.people.map((p) => {
@@ -79,11 +80,46 @@
       if (!made) return;
       PREF.set('shareFrom', from.value.trim());
       close();
-      shareMade(made);
+      shareMade(made, family);
     });
   };
 
-  function shareMade(made) {
+  // The people on their family plan, to tick and send to with one button. The code stays here: the sender gives it to them.
+  function sendForThem(made, emails) {
+    const boxes = emails.map((e) => h('input', { type: 'checkbox', value: e, onchange: () => says() }));
+    const lines = boxes.map((b) => h('span', { class: 'small', role: 'status' }));
+    const to = () => boxes.filter((b) => b.checked && !b.disabled).map((b) => b.value);
+    const who = h('p', { class: 'small share-goes', role: 'status' });
+    const err = h('p', { class: 'bad small', role: 'alert', hidden: true });
+    const go = h('button', { class: 'primary share-send', onclick: async () => {
+      const list = to();
+      err.hidden = true;
+      boxes.forEach((b) => { b.dataset.was = b.disabled ? '1' : ''; b.disabled = true; });  // what is being sent can't change meanwhile
+      let r = null;
+      try { r = await busy(go, 'Sending…', () => api('/api/share/send', { file: made.file, to: list, people: made.people, from: made.from })); } catch (e) { err.textContent = e.message; err.hidden = false; }
+      boxes.forEach((b, i) => {
+        b.disabled = b.dataset.was === '1';
+        if (!r) return;
+        const no = r.failed.find((f) => f.email === b.value);
+        if (r.sent.includes(b.value)) { b.disabled = true; put(lines[i], withIcon('check', 'Sent')); } else if (no) { put(lines[i], no.why); lines[i].classList.add('bad'); }
+        if (r.sent.includes(b.value)) lines[i].classList.remove('bad');
+      });
+      says();
+    } });
+    const says = () => {
+      const list = to();
+      go.disabled = !list.length;
+      go.textContent = list.length ? `Send to ${plural(list.length, 'person', 'people')}` : 'Send';
+      who.textContent = list.length ? `Goes to ${list.join(', ')}.` : boxes.some((b) => b.disabled) ? 'Now give them the code below.' : 'Select at least one person.';
+    };
+    says();
+    return h('div', { class: 'share-send-box' },
+      h('div', { class: 'share-family' }, boxes.map((b, i) => h('label', { class: 'share-line' }, b, h('span', {}, b.value, ' ', lines[i])))),
+      who, err, h('div', { class: 'row' }, go,
+        infoTip('Our website emails them the locked file and doesn\'t keep it. It never gets the code, so it can\'t open the file. It does get your name and email address, theirs, and the number of people.')));
+  }
+
+  async function shareMade(made, family) {
     const to = h('input', { type: 'email', class: 'share-to', placeholder: 'dad@example.com', 'aria-label': 'Their email address' });
     const told = h('p', { class: 'small share-told', role: 'status', hidden: true });
     let last = '';
@@ -122,19 +158,30 @@
     const copyText = h('button', { class: 'link small share-copy-text', onclick: async () => {
       try { await navigator.clipboard.writeText(text); copyText.textContent = 'Copied. Paste it into a new email.'; tell(); } catch (x) { toast('The text couldn\'t be copied. Write a few words of your own instead.'); }
     } }, 'Copy the text instead');
+    const codeStep = h('li', {}, h('b', {}, 'Give them this code another way, '), 'such as by phone or text. The file can\'t be opened without it.',
+      h('div', { class: 'recovery-code share-code', tabindex: 0 }, made.code), h('div', { class: 'row' }, copyOf(made.code)),
+      h('p', { class: 'small warn' }, 'You only see the code once. If it gets lost, make a new file.'));
+    const byHand = [
+      h('li', {}, h('b', {}, 'Write the email. '), 'Type their address, then select the email you use.',
+        h('div', { class: 'row' }, to), h('div', { class: 'row share-via' }, via, copyText), told,
+        h('p', { class: 'small muted' }, 'If they\'re on your family plan, their app tells them too. ', infoTip('For that, our website gets your email address and theirs, your name and the number of people. It never gets the code or who is in the file. It deletes the note once they answer, or after 30 days.'))),
+      h('li', {}, h('b', {}, 'Add the file to it. '), `In the email, press the paperclip and select "${made.file}" from your Downloads folder.`,
+        h('div', { class: 'row' }, h('button', { class: 'share-show', onclick: () => guard(() => api('/api/share/show', { file: made.file })) }, 'Show the file')))];
+    const steps = h('div', { class: 'share-steps' }, h('ol', {}, h('li', { class: 'muted share-asking' }, 'Looking up your family plan…'), codeStep));
     modal('Send it to your family', h('div', { class: 'share-made' },
       made.size > TOO_BIG ? h('p', { class: 'warn share-too-big' }, `This file is ${fmtBytes(made.size)}, too big for most email. Press Done, then share fewer people at a time or leave out the face pictures.`) : null,
-      h('ol', {},
-        h('li', {}, h('b', {}, 'Write the email. '), 'Type their address, then select the email you use.',
-          h('div', { class: 'row' }, to), h('div', { class: 'row share-via' }, via, copyText), told,
-          h('p', { class: 'small muted' }, 'If they\'re on your family plan, their app tells them too. ', infoTip('For that, our website gets your email address and theirs, your name and the number of people. It never gets the file, the code, or who is in it. It deletes the note once they answer, or after 30 days.'))),
-        h('li', {}, h('b', {}, 'Add the file to it. '), `In the email, press the paperclip and select "${made.file}" from your Downloads folder.`,
-          h('div', { class: 'row' }, h('button', { class: 'share-show', onclick: () => guard(() => api('/api/share/show', { file: made.file })) }, 'Show the file'))),
-        h('li', {}, h('b', {}, 'Give them this code another way, '), 'such as by phone or text. The file can\'t be opened without it.',
-          h('div', { class: 'recovery-code share-code', tabindex: 0 }, made.code), h('div', { class: 'row' }, copyOf(made.code)),
-          h('p', { class: 'small warn' }, 'You only see the code once. If it gets lost, make a new file.'))),
+      steps,
       h('p', { class: 'small muted share-needs' }, 'They need a product key to add the names. ', infoTip('The Family plan comes with keys to send to relatives. Each person gets a key of their own by email.'))),
-    (close) => [h('button', { class: 'primary', onclick: close }, 'Done')], 'sticky');
+    (close) => [h('button', { class: 'primary share-finish', onclick: close }, 'Done')], 'sticky');
+    const plan = await family;
+    if (!plan.emails.length || made.size > plan.max_file) {
+      put(steps, plan.emails.length && made.size <= TOO_BIG ? h('p', { class: 'small muted share-by-hand-why' }, 'This file is too big for us to send, so email it yourself. Or share fewer people at a time.') : null, h('ol', {}, byHand, codeStep));
+      return;
+    }
+    const finish = document.querySelector('.share-finish');
+    if (finish) finish.classList.remove('primary');  // Send is the button to press here
+    put(steps, h('ol', {}, h('li', {}, h('b', {}, 'Select who gets it. '), 'They get an email with the file in it.', sendForThem(made, plan.emails)), codeStep),
+      h('details', { class: 'small share-by-hand' }, h('summary', {}, 'Send it to someone else, from your own email'), h('ol', {}, byHand)));
   }
 
   // ---------------------------------------------------------------- opening one

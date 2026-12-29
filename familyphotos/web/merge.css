@@ -46,6 +46,9 @@
 .share-line > span { flex: 1; min-width: 200px; }
 .share-made ol { margin: 0; padding-left: 22px; display: grid; gap: 16px; }
 .share-made .row { margin-top: 8px; }
+.share-send-box { display: grid; gap: 8px; margin-top: 8px; }
+.share-family { display: grid; gap: 6px; max-height: 30vh; overflow: auto; overflow-wrap: anywhere; }
+.share-steps, .share-by-hand[open] { display: grid; gap: 12px; }
 .share-to, .share-code-in { font: inherit; min-width: 0; }
 .share-to { flex: 1 1 200px; }
 .share-via .as-button.other { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

@@ -278,7 +278,7 @@ def test_bounced_emails_reach_the_owner():
     # sending with a default configuration set needs its own permission, in place before the domain uses it
     identity = list(t.find_resources("AWS::SES::EmailIdentity").values())[0]
     grant = t.to_json()["Resources"][identity["DependsOn"][0]]["Properties"]["PolicyDocument"]["Statement"][0]
-    assert grant["Action"] == "ses:SendEmail" and "configuration-set/" in json.dumps(grant["Resource"])
+    assert grant["Action"] == ["ses:SendEmail", "ses:SendRawEmail"] and "configuration-set/" in json.dumps(grant["Resource"])
 
 
 def test_no_alarms_without_an_alert_email():
