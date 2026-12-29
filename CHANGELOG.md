@@ -14,6 +14,12 @@ You can now zoom in on a photo you open from AI suggestions.
 - Turn the mouse wheel or double-click the photo, then drag to look around.
 - Double-click again to see the whole photo.
 
+You can now get AI tags without setting anything up, and see what the AI says about one event before it does the rest.
+
+- Open Manage, People and tags, AI tags, and press "Try this event". Nothing is saved until you say so.
+- Your key comes with 20,000 photos, or 40,000 to share on a Family plan.
+- After you agree, small previews go through us to an AI, and nobody keeps them. Hidden photos never go.
+
 ## 2.91.0 — 2026-12-29
 
 Long tasks now has its own box on Manage, and every count there is on its own line.
