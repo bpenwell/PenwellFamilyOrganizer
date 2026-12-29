@@ -1,12 +1,28 @@
 [
   {
+    "slug": "move-picasa-to-new-computer",
+    "title": "How to move Picasa to a new computer without losing the names",
+    "description": "Copying your photos to a new PC can leave Picasa's face names, albums and edits behind. How to save the names in the photos, move everything, and check it worked.",
+    "summary": "Copying the photos can leave the names behind. Save them inside the photos first, then move everything and check.",
+    "published": "2026-12-29",
+    "picture_alt": "A drawn old computer with 12,000 photos, the names Grandma Jo and Theo, albums and edits. On the new computer the photos have arrived, but names, albums and edits have question marks.",
+    "related": [
+      "guide-picasa-alternative-windows",
+      "guide-copy-photos-with-names",
+      "guide-label-scanned-photos"
+    ]
+  },
+  {
     "slug": "scanned-photos-wrong-date",
     "title": "Scanned photos show the wrong date: how to fix it in Windows",
     "description": "Old prints you scanned show up under the day you scanned them. How to change the date taken for one photo or a whole folder in Windows, and what to do when you only know the year.",
     "summary": "Change one photo or a whole folder in Windows, also when you only know the year.",
     "published": "2026-12-27",
     "picture_alt": "A drawn photo of children fishing with their grandfather. The computer says it was taken on December 3, 2026, the day it was scanned. It was really taken in July 1974.",
-    "related": ["guide-label-scanned-photos", "guide-parents-photos"]
+    "related": [
+      "guide-label-scanned-photos",
+      "guide-parents-photos"
+    ]
   },
   {
     "slug": "google-photos-names",
@@ -15,7 +31,10 @@
     "summary": "The names you gave to faces aren't inside the photos you download. Make an album for each person first.",
     "published": "2026-12-27",
     "picture_alt": "A drawn folder list: a photo named IMG_2041.jpg and its JSON file inside the folder Photos from 2019, and the same photo in a folder named Theo.",
-    "related": ["guide-copy-photos-with-names", "guide-phone-photos-to-pc-without-cable"]
+    "related": [
+      "guide-copy-photos-with-names",
+      "guide-phone-photos-to-pc-without-cable"
+    ]
   },
   {
     "slug": "aae-mov-files-iphone-photos",
@@ -24,6 +43,9 @@
     "summary": "One iPhone photo can be four files on a computer. Here is what each one does, and which to keep.",
     "published": "2026-12-27",
     "picture_alt": "Four files that belong to one iPhone photo: IMG_1234.HEIC is the photo, IMG_1234.MOV is the moving part, IMG_1234.AAE is the list of edits, and IMG_E1234.HEIC is the edited photo.",
-    "related": ["guide-phone-photos-to-pc-without-cable", "guide-copy-photos-with-names"]
+    "related": [
+      "guide-phone-photos-to-pc-without-cable",
+      "guide-copy-photos-with-names"
+    ]
   }
 ]
