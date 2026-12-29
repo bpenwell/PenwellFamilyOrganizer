@@ -116,7 +116,7 @@ def test_a_waiting_task_says_what_it_waits_for(page):  # noqa: F811
     faces.progress(1000, 1000)
     faces.note = "Almost done: putting faces that look alike together"
     going = [True]
-    best = jobs.register(jobs.Job("bestshot", "Picking the Best Shots", busy=lambda: going[0] and faces.label))
+    best = jobs.register(jobs.Job("bestshot", "Selecting the Best Shots", busy=lambda: going[0] and faces.label))
     best.progress(1, 1000)
     t = threading.Thread(target=best.checkpoint, daemon=True)
     t.start()

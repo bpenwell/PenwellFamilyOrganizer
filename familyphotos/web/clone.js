@@ -167,7 +167,7 @@ function cloneLabels(list, on, tick, made) {  // `made`: for a copy that was mad
   return h('fieldset', { class: 'clone-labels' }, h('legend', {}, 'Which photos go along'),
     list.map((l, i) => tick(`clone-l${i}`, on.has(l.name), (v) => { if (v) on.add(l.name); else on.delete(l.name); },
       h('b', {}, l.name), h('span', { class: 'small muted' }, ` · ${plural(l.files, 'photo')}${l.documents ? ` and ${plural(l.documents, 'document')}` : ''}, ${fmtBytes(l.bytes)}`))),
-    h('p', { class: 'small muted clone-labels-stay' }, !on.size ? 'Pick at least one.' : stay.length ? `${cloneNames(stay)} ${stay.length === 1 ? 'stays' : 'stay'} on this drive.${made ? '' : ` The copy won't show that ${stay.length === 1 ? 'it exists' : 'they exist'}.`} ` : 'Everything goes along. ', folders),
+    h('p', { class: 'small muted clone-labels-stay' }, !on.size ? 'Select at least one.' : stay.length ? `${cloneNames(stay)} ${stay.length === 1 ? 'stays' : 'stay'} on this drive.${made ? '' : ` The copy won't show that ${stay.length === 1 ? 'it exists' : 'they exist'}.`} ` : 'Everything goes along. ', folders),
     there.length ? h('p', { class: 'small warn clone-there' }, `${there.map((l) => `${plural(l.there, `${l.name} photo`)}`).join(' and ')} ${there.length === 1 && there[0].there === 1 ? 'is' : 'are'} on this copy already, and will stay there.`) : null);
 }
 
@@ -196,7 +196,7 @@ function cloneOthers(est, tick) {
   const size = (list) => fmtBytes(list.reduce((n, o) => n + o.bytes, 0));
   return h('details', { class: 'clone-others', open: CLONE.others, ontoggle: (e) => { CLONE.others = e.currentTarget.open; } },
     h('summary', {}, 'Add folders that aren\'t in your library',
-      h('span', { class: 'small muted' }, picked.length ? ` · ${picked.length} of ${all.length} picked, ${size(picked)}` : ` · ${all.length}, ${size(all)}`),
+      h('span', { class: 'small muted' }, picked.length ? ` · ${picked.length} of ${all.length} selected, ${size(picked)}` : ` · ${all.length}, ${size(all)}`),
       media ? h('span', { class: 'small warn' }, ` · ${plural(media, 'photo')} in them`) : null),
     all.length > 1 ? tick('clone-all', all.every((o) => o.work || CLONE.extras.has(o.name)), (v) => { CLONE.extras = new Set(v ? all.filter((o) => !o.work).map((o) => o.name) : []); },
       h('b', {}, all.some((o) => o.work) ? 'All but the ones you left out' : 'All of it'), h('span', { class: 'small muted' }, ` · ${size(all.filter((o) => !o.work))}`)) : null,

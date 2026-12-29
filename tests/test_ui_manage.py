@@ -66,9 +66,9 @@ def test_blurry_pages_percent_and_scroll_kept(page):
     assert "% blurry" in page.locator(".blur-pct").first.inner_text()
     # pick one, then the page; there's no "select all" that reaches photos on other pages (2.3)
     page.locator(".blur-tile .blur-foot").nth(2).click()
-    page.wait_for_selector("text=1 picked")
-    assert page.locator(".blur-bar button:has-text('Pick all')").count() == 0
-    page.click(".blur-bar button:has-text('Pick this page')")
+    page.wait_for_selector("text=1 selected")
+    assert page.locator(".blur-bar button:has-text('Select all')").count() == 0
+    page.click(".blur-bar button:has-text('Select this page')")
     page.wait_for_function("parseInt(document.querySelector('.blur-bar b').textContent) === 24")
     # the action bar stays in view after scrolling down
     page.mouse.wheel(0, 900)
@@ -95,7 +95,7 @@ def test_duplicates_select_all_and_delete_with_progress(page, env):  # noqa: F81
     page.wait_for_selector(".dup")
     assert page.locator(".dup-name").first.inner_text().endswith(".jpg")  # the file name is shown on its own
     page.locator(".dup", has_text="IMG_1001 copy.jpg").locator(".pick").check()
-    page.wait_for_selector(".sticky-bar b:has-text('1 photo picked to remove')")
+    page.wait_for_selector(".sticky-bar b:has-text('1 photo selected to remove')")
     page.click(".sticky-bar button.danger")
     # one question for a few photos: archive or delete
     page.wait_for_selector(".modal:has-text('Archive or delete 1 file?')")
@@ -178,7 +178,7 @@ def test_photos_tab_multi_select_archive(page, env):  # noqa: F811
     tiles = page.locator(".cell")
     tiles.nth(0).click(modifiers=["Control"])
     tiles.nth(1).click(modifiers=["Control"])
-    page.wait_for_selector(".actionbar b:has-text('2 picked')")
+    page.wait_for_selector(".actionbar b:has-text('2 selected')")
     page.click(".actionbar button:has-text('Archive or delete')")
     page.click(".modal button.primary:has-text('Archive 2 files')")
     page.wait_for_selector("#toast:has-text('Archived 2 files')")

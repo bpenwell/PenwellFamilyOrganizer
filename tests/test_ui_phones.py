@@ -188,7 +188,7 @@ def test_an_import_under_way_takes_over_the_page(page):
     page.wait_for_selector(".ph-focus-view .ph-phone[data-phase=preparing]", timeout=10000)
     text = page.locator(".ph-focus-view").inner_text()
     assert "iPhone is getting the photos ready to send" in text and "so far" in text and "Keep the phone unlocked" in text
-    assert page.locator(".ph-flow li.now").inner_text().endswith("Pick")
+    assert page.locator(".ph-flow li.now").inner_text().endswith("Select")
     assert page.locator(".ph-flow li.done").count() == 1
     for gone in SETUP:
         assert not page.locator(gone).first.is_visible(), gone
@@ -227,14 +227,14 @@ def test_every_stage_shows_the_steps_and_only_cancel(page):
             page.screenshot(path=os.path.join(os.environ["PHONE_SHOTS"], f"flow-{phase}.png"))
 
     say("choosing")
-    workflow("choosing", "Pick")
+    workflow("choosing", "Select")
     say("cancelled")  # the picker was closed without picking: back to the code
     page.wait_for_selector(".ph-qr:visible")
     assert not page.locator(".ph-cancel").is_visible()
     say("picker_failed")
-    workflow("picker_failed", "Pick")
+    workflow("picker_failed", "Select")
     say("preparing")
-    workflow("preparing", "Pick")
+    workflow("preparing", "Select")
     say("checking", total=10)
     workflow("checking", "Save")
     say("held", total=10)

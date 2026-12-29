@@ -109,7 +109,7 @@ function petGroupCard(g, v) {
     g.pictures > g.sample.length ? h('div', { class: 'small muted' }, `+ ${(g.pictures - g.sample.length).toLocaleString()} more`) : null,
     g.guess ? h('div', { class: 'small muted' }, `Might be ${g.guess}. `, h('button', { class: 'link', onclick: () => { name.value = g.guess; PETS_UI.drafts.set(key, g.guess); name.focus(); } }, 'Use that name')) : null,
     h('div', { class: 'row', style: { marginTop: '6px' } }, name, h('button', { class: 'primary', onclick: save }, 'Name'),
-      h('button', { onclick: () => petSorter(v, `${petWord(g.pictures)} that look alike`, 'Pick the ones that are the same pet, then type the name.', `group=${g.id}`) }, 'See all…'),
+      h('button', { onclick: () => petSorter(v, `${petWord(g.pictures)} that look alike`, 'Select the ones that are the same pet, then type the name.', `group=${g.id}`) }, 'See all…'),
       h('button', { class: 'link', title: 'For something that isn\'t a pet, or somebody else\'s. The photos stay as they are.', onclick: () => send(`Leaving out ${petWord(g.pictures)}`, '/api/pets/ignore', {}, (r) => `Left out ${petWord(r.changed)}. The photos stay as they are.`) }, 'Not our pet')));
   return card;
 }
@@ -120,14 +120,14 @@ function petSorter(v, title, help, query, pet) {
   let list = [], total = 0;
   const grid = h('div', { class: 'faces sorter-grid pet-grid' });
   const count = h('span', { class: 'small muted', 'aria-live': 'polite' });
-  const name = h('input', { type: 'text', list: 'petlist', placeholder: pet ? 'Move them to… (any name)' : 'What\'s their name?', 'aria-label': 'Name for the picked pictures' });
+  const name = h('input', { type: 'text', list: 'petlist', placeholder: pet ? 'Move them to… (any name)' : 'What\'s their name?', 'aria-label': 'Name for the selected pictures' });
   const buttons = [];
   const more = h('button', { onclick: () => load(true) }, 'Show more');
   const say = () => {
-    count.textContent = `${petWord(total)}${picked.size ? ` · ${picked.size.toLocaleString()} picked` : ''}`;
+    count.textContent = `${petWord(total)}${picked.size ? ` · ${picked.size.toLocaleString()} selected` : ''}`;
     buttons.forEach((b) => { b.disabled = !picked.size; });
   };
-  const draw = () => { put(grid, list.length ? list.map((p) => petTile(p, picked, 'picked', list, 'Click to pick.')) : h('div', { class: 'muted small' }, 'No pictures here now.')); more.hidden = list.length >= total; say(); };
+  const draw = () => { put(grid, list.length ? list.map((p) => petTile(p, picked, 'picked', list, 'Click to select.')) : h('div', { class: 'muted small' }, 'No pictures here now.')); more.hidden = list.length >= total; say(); };
   const load = async (add) => {
     const r = await guard(() => api(`/api/pets/pictures?${query}&offset=${add ? list.length : 0}`));
     if (!r) return;
@@ -153,10 +153,10 @@ function petSorter(v, title, help, query, pet) {
     return b;
   };
   const typed = () => { const n = name.value.trim(); if (!n) { toast('Type a name first.'); name.focus(); return null; } return { name: n }; };
-  const nameBtn = act(pet ? 'Move picked' : 'Name picked', 'primary', '/api/pets/name', typed, 'Naming', petNamed);
+  const nameBtn = act(pet ? 'Move selected' : 'Name selected', 'primary', '/api/pets/name', typed, 'Naming', petNamed);
   name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !nameBtn.disabled) { e.preventDefault(); nameBtn.click(); } });
   const body = h('div', { class: 'pet-sorter' }, h('p', { class: 'small muted' }, help),
-    h('div', { class: 'row' }, h('button', { onclick: () => { list.forEach((p) => picked.add(p.id)); draw(); } }, 'Pick all'), h('button', { onclick: () => { picked.clear(); draw(); } }, 'Unpick all'), count),
+    h('div', { class: 'row' }, h('button', { onclick: () => { list.forEach((p) => picked.add(p.id)); draw(); } }, 'Select all'), h('button', { onclick: () => { picked.clear(); draw(); } }, 'Unselect all'), count),
     grid, more,
     h('div', { class: 'row pet-actions' },
       pet ? act(`Yes, ${pet}`, '', '/api/pets/confirm', () => ({}), 'Saving', (r) => `${petWord(r.changed)} saved as ${pet}.`) : null,
@@ -181,7 +181,7 @@ function petRow(p, v) {
     h('td', { class: 'avatar' }, h('img', { src: `/pet/${p.pet_id}`, alt: '' })),
     h('td', {}, name),
     h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = ''; S.f.person = p.name; S.view = 'photos'; S.sub = null; window.scrollTo(0, 0); showLibrary(); } }, plural(p.photos, 'photo'))),
-    h('td', {}, h('button', { class: p.suggested ? '' : 'link', onclick: () => petSorter(v, `${p.name}'s pictures`, `The ones the app is least sure of come first. Pick the right ones and press "Yes, ${p.name}", or the wrong ones and press "Not ${p.name}".`, `name=${encodeURIComponent(p.name)}`, p.name) },
+    h('td', {}, h('button', { class: p.suggested ? '' : 'link', onclick: () => petSorter(v, `${p.name}'s pictures`, `The ones the app is least sure of come first. Select the right ones and press "Yes, ${p.name}", or the wrong ones and press "Not ${p.name}".`, `name=${encodeURIComponent(p.name)}`, p.name) },
       p.suggested ? `Check ${plural(p.suggested, 'guess', 'guesses')}` : petWord(p.pictures))),
     h('td', { class: 'row-actions' }, org ? h('button', { class: 'link bad', onclick: () => {
       if (confirm(`Take the name ${p.name} off ${plural(p.photos, 'photo')}? The photos stay, and you can name the pictures again.`)) savePets(v, `Deleting the name ${p.name}`, '/api/pets/delete', { name: p.name }, () => `The name ${p.name} is gone. The photos stay.`);
@@ -211,7 +211,7 @@ async function renderPets(v) {
       infoTip('Look-alike pets can be mixed up. One pet can have several groups. Give them all the same name.')),
     h('p', { class: 'muted small' }, 'Click a picture of a different pet to leave it out, then name the rest.'), box, more] : null,
     r.summary.loose ? h('div', { class: 'panel row', style: { marginTop: '12px' } }, h('span', {}, `${petWord(r.summary.loose)} without a group`),
-      h('button', { onclick: () => petSorter(v, 'Pictures without a group', 'These look like no other pet the app found. Pick some and type a name.', '') }, 'Go through them…')) : null));
+      h('button', { onclick: () => petSorter(v, 'Pictures without a group', 'These look like no other pet the app found. Select some and type a name.', '') }, 'Go through them…')) : null));
 }
 // ---------------------------------------------------------------- pets in the photo viewer
 // Below the faces, each pet the app found in the photo: who it is, or a box to name it, and "Not our pet" for a wrong one.

@@ -31,7 +31,7 @@ function copyStop(q, d) {
     return { title: 'Check your other drive first?', only, line: `${other} looks like a second copy of this drive, but the app hasn't checked that everything is on it.`,
       check: `Check ${x.name} first`, go: `${d.go} without checking`,
       ways: [`reads both drives and shows what is missing on ${x.name}. That can take hours.`,
-        `${d.now(files, here)}. Pick this if you know that ${x.name} has your photos.`] };
+        `${d.now(files, here)}. Select this if you know that ${x.name} has your photos.`] };
   }
   if (x.why === 'is a copy') return { title: 'This drive is a second copy', only, line: `If you ${d.verb} ${files} here, this drive won't match ${x.name} any more.`, check: '', go: `${d.go} anyway` };
   const n = plural(q.uncovered, 'file');

@@ -116,7 +116,7 @@ def merge(lib: Library, old: str, into: str) -> dict:
     old_name = find(lib, old) or old.strip()
     into = re.sub(r"\s+", " ", into.strip())
     if not old_name or not into:
-        raise ValueError("Pick two people.")
+        raise ValueError("Select two people.")
     if several_people(into):
         raise ValueError(f'"{into}" looks like several people. Use one name per person.')
     target = find(lib, into)

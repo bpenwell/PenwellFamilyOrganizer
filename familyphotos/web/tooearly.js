@@ -50,7 +50,7 @@ window.earlyPanel = (changed) => {
         h('div', { class: 'small warn' }, x.people.map((p) => h('div', {}, `${p.name} was born ${p.born}`))),
         x.date ? h('label', { class: 'check-line' }, tick, ' ', h('b', {}, x.label)) : h('div', { class: 'small muted' }, 'No better date found'),
         x.date ? h('div', { class: 'small muted' }, x.why) : null,
-        h('div', { class: 'row small pd-more' }, h('button', { class: 'link', onclick: () => fixDateDialog([x.id], again) }, x.date ? 'Another date…' : 'Pick a date…'),
+        h('div', { class: 'row small pd-more' }, h('button', { class: 'link', onclick: () => fixDateDialog([x.id], again) }, x.date ? 'Another date…' : 'Select a date…'),
           h('button', { class: 'link', title: 'Keep this date and take the photo off this list', onclick: async () => { if (await guard(() => api('/api/early/ok', { ids: [x.id] }))) again(); } }, 'Date is right')));
       if (tick) {
         tick.addEventListener('change', () => { if (tick.checked === x.sure) flipped.delete(x.id); else flipped.add(x.id); tile.classList.toggle('on', tick.checked); count(); });

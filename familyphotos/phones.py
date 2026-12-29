@@ -1571,7 +1571,7 @@ class WifiReceiver:
                         self.listing = self.list_known(False)
                 except (OSError, sqlite3.Error) as e:
                     diag.record("Import with Immich", e)
-                    raise CantImport("Hand-Down Drive couldn't get ready for Immich. Choose Hand-picked, or restart the app and try again.") from None
+                    raise CantImport("Hand-Down Drive couldn't get ready for Immich. Choose Selected photos, or restart the app and try again.") from None
 
     def hello(self, device: str) -> None:
         """A phone reached this computer (its page, or LocalSend)."""
@@ -2750,7 +2750,7 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
       <li>Press and hold the <b>tabs</b> button (two squares, bottom right or top right).</li>
       <li>Tap <b>Close This Tab</b>.</li>
     </ol>
-    <p class="muted small">Safari keeps copies of the photos you picked until this tab is closed, sometimes longer, and
+    <p class="muted small">Safari keeps copies of the photos you selected until this tab is closed, sometimes longer, and
       this page can't remove them. LocalSend clears its own copies.</p>
   </details>
 </div>
@@ -2784,7 +2784,7 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
   <p>This happens when the phone runs out of space while it copies the photos for sending, or when a photo
     stored in iCloud can't be downloaded. Nothing was sent and nothing was changed.</p>
   <ul>
-    <li>Pick fewer at a time: about 100 photos, or a few videos.</li>
+    <li>Select fewer at a time: about 100 photos, or a few videos.</li>
     <li>Close this tab and scan the code on the computer again. That lets the phone remove
       its copies.</li>
   </ul>
@@ -2811,8 +2811,8 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
     <p>To send the originals:</p>
     <ol>
       <li>Tap <b>Choose again</b>, then <b>Photo Library</b>.</li>
-      <li>Tap <b>Options</b>, pick <b>Current</b>, then go back to the photos.</li>
-      <li>Pick the same photos and tap <b>Add</b>.</li>
+      <li>Tap <b>Options</b>, select <b>Current</b>, then go back to the photos.</li>
+      <li>Select the same photos and tap <b>Add</b>.</li>
     </ol>
   </div>
   <button class="big" id="copies-again">Choose again</button>
@@ -2834,7 +2834,7 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
   </div>
   <ol class="how" role="list">
     <li id="ls-open">Open <b>LocalSend</b>. <span class="muted">The first time, allow it to use your local network and your photos.</span></li>
-    <li>Tap <b>Send</b>, then <b>Media</b>, and pick your photos.</li>
+    <li>Tap <b>Send</b>, then <b>Media</b>, and select your photos.</li>
     <li>Tap <b>__NAME__</b>.</li>
   </ol>
   <p class="muted">Live Photos arrive as still photos.</p>
@@ -2845,10 +2845,10 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
 <details id="fallback">
   <summary>Can't use the app? Send from this page instead</summary>
   <div class="card">
-    <p class="hide" id="opt-tip">In the photo picker, tap <b>Options</b> and pick <b>Current</b> before you tap Add.
+    <p class="hide" id="opt-tip">In the photo picker, tap <b>Options</b> and select <b>Current</b> before you tap Add.
       That sends the originals.</p>
     <button class="big" id="pick" type="button">Choose photos and videos</button>
-    <p class="muted small" id="batch-tip">About 100 at a time works best. The phone copies what you pick before sending
+    <p class="muted small" id="batch-tip">About 100 at a time works best. The phone copies what you select before sending
       it, and needs free space for that. Keep this page open until it says Done.</p>
   </div>
 </details>
@@ -2955,7 +2955,7 @@ function timeLeft(s) {
   if (s < 60) return 'less than a minute left';
   return m < 60 ? `about ${m} min left` : m % 60 ? `about ${Math.floor(m / 60)} h ${m % 60} min left` : `about ${m / 60} h left`;
 }
-const STEPS = ['Connect the phone', 'Pick photos', 'Saving to the drive', 'Done'];
+const STEPS = ['Connect the phone', 'Select photos', 'Saving to the drive', 'Done'];
 const stepText = (i) => `Step ${i + 1} of ${STEPS.length} · ${STEPS[i]}`;
 const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };  // read out only when it changes
 
@@ -3095,7 +3095,7 @@ function waitingText() {
   const ready = phase === 'preparing';
   say('wait-step', stepText(1));
   say('wait-title', ready ? 'Getting the photos ready to send…' : 'Choose your photos…');
-  say('wait-detail', (ready ? 'The phone first copies every photo you picked.' : 'After you tap Add, the phone first copies every photo you picked.')
+  say('wait-detail', (ready ? 'The phone first copies every photo you selected.' : 'After you tap Add, the phone first copies every photo you selected.')
     + ' With hundreds of photos, or videos, that takes a few minutes. Keep this page open and the screen on.');
   say('wait-time', ready ? `${mmss(Math.max(1, (Date.now() - readySince) / 1000))} so far` : '');
 }
@@ -3172,7 +3172,7 @@ function showFinish(c) {
   let title, line = '';
   if (cut) {
     title = `Stopped: ${many(c.sent)} of ${many(queue.length - c.have - c.skipped)} saved`;
-    line = gone ? `${why}${rescan} and pick the same photos. What already arrived is skipped.`
+    line = gone ? `${why}${rescan} and select the same photos. What already arrived is skipped.`
       : problem || (c.sent ? 'What was saved is on the photo drive. The rest is only on this phone.' : 'Nothing was sent.');
   } else if (c.failed) {
     title = tally(c.sent, here, c.failed);
@@ -3479,8 +3479,8 @@ async function readable(f) {
 }
 let silent = 0;            // files in a row the phone never handed over
 const SILENT_MAX = 3;      // so many: it's the phone, not the photo, and the rest would each take as long
-const PHONE_STUCK = 'The phone has stopped handing over the photos. It may be out of space. Close this tab, scan the code on the computer again and pick fewer, about 100. What already arrived is skipped.';
-const UNREADABLE = 'The phone can\'t read it. Open it in Photos so it downloads, then pick it again';
+const PHONE_STUCK = 'The phone has stopped handing over the photos. It may be out of space. Close this tab, scan the code on the computer again and select fewer, about 100. What already arrived is skipped.';
+const UNREADABLE = 'The phone can\'t read it. Open it in Photos so it downloads, then select it again';
 
 // what does the computer have of this file? False: it isn't a file to send now (or the computer can't say)
 async function recheck(f, mine) {
@@ -3508,7 +3508,7 @@ async function recheck(f, mine) {
 async function sendOne(f) {
   const turn = f.turn = (f.turn || 0) + 1;
   const mine = () => f.state === 'sending' && f.turn === turn;  // not stopped (and started again) meanwhile
-  if (!f.file.size) { fail(f, 'The phone gave an empty file. Open it in Photos so it downloads, then pick it again'); return; }
+  if (!f.file.size) { fail(f, 'The phone gave an empty file. Open it in Photos so it downloads, then select it again'); return; }
   if (f.recheck && !(await recheck(f, mine))) return;
   const r = await send(f);
   if (r.status === 200 && r.data.removed) { silent = 0; f.state = 'have'; f.removed = true; f.sent = 0; setRow(f, 'Left out', 'ok'); draw(); return; }

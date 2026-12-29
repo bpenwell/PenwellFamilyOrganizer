@@ -48,7 +48,7 @@ Have your ID and a phone with **Microsoft Authenticator** ready.
 1. In the portal, search for **Artifact Signing Accounts** and open the one that was just made.
 2. **Identity validations**: change the *Organization* dropdown to **Individual**, then **New identity › Public**.
    (Greyed out? Wait a few minutes for step 2 to take effect and reload.)
-3. Pick your billing account, check the filled-in details and the certificate preview, **Create**.
+3. Select your billing account, check the filled-in details and the certificate preview, **Create**.
 4. When the status says **Action Required**, click your name, open the link, and sign in with the same email
    address as the request. Choose **Get verified here through our trusted ID-verifiers** and follow it on your phone:
    photos of your ID, a selfie, then add the result to Authenticator and share it.

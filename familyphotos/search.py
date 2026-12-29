@@ -914,7 +914,7 @@ def find_photos(lib: Library, params: dict) -> dict:
     c = lib.conn()
     where, args = _narrow(c, where, args)
     where += without(hide_kinds(params, chips))
-    if params.get("ids"):  # "Pick all": every photo of this list, also the ones the page hasn't loaded
+    if params.get("ids"):  # "Select all": every photo of this list, also the ones the page hasn't loaded
         return {"ids": [r[0] for r in c.execute(f"SELECT p.id FROM photos p WHERE {where}", args)]}
     total = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where}", args).fetchone()[0]
     rows = c.execute(

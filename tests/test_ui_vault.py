@@ -89,7 +89,7 @@ def test_hide_from_viewer_and_put_back(page, env):  # noqa: F811
     page.locator(".vault-view .blur-img img").first.click()
     page.wait_for_selector(".vault-stage img")
     page.click(".modal.vault-viewer button:has-text('Close')")
-    page.click(".vault-view button:has-text('Pick all')")
+    page.click(".vault-view button:has-text('Select all')")
     page.click(".vault-view button:has-text('Put back 2')")
     page.wait_for_selector("#toast:has-text('Put back 2 photos')")
     assert os.path.exists(src)
@@ -136,7 +136,7 @@ def test_filter_and_sort_hidden_photos(page):  # noqa: F811
     assert page.locator(".vault-view .blur-foot:has-text('hidden ')").count() == 4
 
     # what is filtered out is unpicked, so Put back and Delete never touch a photo that isn't on the page
-    page.click(".vault-view button:has-text('Pick all')")
+    page.click(".vault-view button:has-text('Select all')")
     page.wait_for_selector(".vault-view button:has-text('Put back 4')")
     page.locator(".vault-filters select[aria-label=Year]").select_option("2005")
     assert sorted(names()) == ["DSC0001.jpg", "DSC0003.jpg"]
@@ -165,7 +165,7 @@ def test_filter_and_sort_hidden_photos(page):  # noqa: F811
 
     # putting back the only photo of a year takes that filter off again
     page.locator(".vault-filters select[aria-label='Person or tag']").select_option("People/Alex")
-    page.click(".vault-view button:has-text('Pick all')")
+    page.click(".vault-view button:has-text('Select all')")
     page.click(".vault-view button:has-text('Put back 1')")
     page.wait_for_selector("#toast:has-text('Put back 1 photo')")
     page.wait_for_function("document.querySelectorAll('.vault-view .archive-tile').length === 3")

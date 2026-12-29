@@ -149,7 +149,7 @@ function drawSlice(d) {
     hint("\"The box\" is the waitlist or order box. Devices, videos and boxes are counted by link from December 24, 2026, and \"Send the link to my computer\" from December 25. When they open it there, that is one more visit from the same link.")));
   out.push(el("div", { class: "row two" },
     box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Mac or iPad", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)], ["Used \"Send the link to my computer\" on a phone", num(t.sent)]])),
-    box("What the waitlist wants", "Everyone waiting, whenever they joined. One person can pick several.", d.waitlist.wants.length ? table(["Picked", "#People"], d.waitlist.wants.map((w) => [w.name, num(w.count)])) : hint("Nobody has picked anything yet."))));
+    box("What the waitlist wants", "Everyone waiting, whenever they joined. One person can select several.", d.waitlist.wants.length ? table(["Selected", "#People"], d.waitlist.wants.map((w) => [w.name, num(w.count)])) : hint("Nobody has selected anything yet."))));
 
   // money: the 20% floor each drive has to keep, and the 30% rule once ads are paid for
   const after = s.left - d.ads, margin = s.revenue ? after / s.revenue : null, ok = margin !== null && margin >= d.rules.after_ads;

@@ -42,7 +42,7 @@ def test_names_come_from_another_drive(page, env, tmp_path, monkeypatch):  # noq
     page.wait_for_selector(".merge-drive")
     page.screenshot(path=shots + "/1-pick.png")
     page.check(".merge-what[data-photos=true] input")
-    assert page.inner_text(".merge-look") == "Pick folders to copy"
+    assert page.inner_text(".merge-look") == "Select folders to copy"
     page.check(".merge-what[data-photos=false] input")
     page.click(".merge-look")
     page.wait_for_selector(".merge-ask[data-name=Dad]", timeout=20000)

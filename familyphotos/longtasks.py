@@ -136,7 +136,7 @@ BY_ITSELF = (
     ("looks", "looks", "Finding Look-Alike Photos", "photos"),
     ("sharpness", "sharp", "Finding Blurry Photos", "photos"),
     ("screenshots", "shots", "Finding Screenshots", "photos"),
-    ("bestshot", "bestshot", "Picking the Best Shots", "photos"),
+    ("bestshot", "bestshot", "Selecting the Best Shots", "photos"),
 )
 ASKED_FOR = {
     "faces": "Finding Faces",

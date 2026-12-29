@@ -75,7 +75,7 @@ def check_pair(lib: Library, a: str, b: str) -> str | None:
     """Why these two can't be compared, or None."""
     private = labels.private_check(lib)
     if not a or not b or a.lower() == b.lower() or _inside(a.lower(), b.lower()) or _inside(b.lower(), a.lower()):
-        return "Pick two different folders."
+        return "Select two different folders."
     if private(a) or private(b):
         return "Private folders are never opened here."
     if not os.path.isdir(lib.abs_path(a)) or not os.path.isdir(lib.abs_path(b)):

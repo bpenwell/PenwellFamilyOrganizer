@@ -115,7 +115,7 @@ def make(lib: Library) -> dict:
         write(f"Photos {k}.html", "Photos by their first folder", [f'<p><a href="{quote(FIRST)}">All folders</a></p>\n', *page])
     write(FIRST, "Original folders", [
         "<h1>Original folders</h1>\n",
-        "<p>These are the folders on this drive as they were before anything was sorted. Pick one to see what was in it. Each name opens the "
+        "<p>These are the folders on this drive as they were before anything was sorted. Select one to see what was in it. Each name opens the "
         "photo where it is now.</p>\n",
         f"<p><small>Written by Hand-Down Drive on {now()[:10]}. Photos moved after that day may not open from here.</small></p>\n",
         '<input id="find" type="search" placeholder="Find a folder by name" aria-label="Find a folder by name">\n<ul id="folders">\n',

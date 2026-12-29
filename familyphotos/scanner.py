@@ -1033,7 +1033,7 @@ def move_to_event(lib: Library, photo_ids: list[int], event_id: int | None = Non
     c = lib.conn()
     ids = sorted({int(i) for i in photo_ids})
     if not ids:
-        raise CantMove("Pick at least one photo.")
+        raise CantMove("Select at least one photo.")
     qs = ",".join("?" * len(ids))
     rows = c.execute(f"SELECT id, folder, event_id FROM photos WHERE id IN ({qs}) AND status NOT IN ('missing','archived')",
                      ids).fetchall()

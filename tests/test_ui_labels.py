@@ -103,7 +103,7 @@ def test_found_photos_are_picked_and_moved_to_a_new_folder(page, env):  # noqa: 
     page.evaluate("() => { S.view = 'photos'; S.mode = 'gallery'; renderView(); }")
     page.wait_for_selector("#grid .cell")
     page.locator("#grid .cell").first.click(modifiers=["Control"])
-    page.click(".actionbar button:has-text('Pick all')")
+    page.click(".actionbar button:has-text('Select all')")
     n = page.evaluate("S.total")
     assert page.evaluate("S.selected.size") == n > 1
     page.click(".actionbar button:has-text('Clear')")

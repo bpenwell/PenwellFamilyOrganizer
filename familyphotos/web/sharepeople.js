@@ -14,7 +14,7 @@
   ];
   const copyOf = (code) => h('button', { onclick: async (e) => {
     const b = e.currentTarget;
-    try { await navigator.clipboard.writeText(code); b.textContent = 'Copied'; } catch (x) { toast('Pick the code with your mouse, then copy it.'); }
+    try { await navigator.clipboard.writeText(code); b.textContent = 'Copied'; } catch (x) { toast('Select the code with your mouse, then copy it.'); }
   } }, 'Copy the code');
 
   // ---------------------------------------------------------------- making one
@@ -53,8 +53,8 @@
     const says = () => {
       go.disabled = !picked.size || !agreed.checked;
       go.textContent = picked.size ? `Share ${plural(picked.size, 'person', 'people')}` : 'Share people';
-      why.textContent = !picked.size ? 'Pick at least one person.' : agreed.checked ? '' : 'Tick the box above to go on.';
-      all.textContent = picked.size < r.people.length ? 'Pick everyone' : 'Pick nobody';
+      why.textContent = !picked.size ? 'Select at least one person.' : agreed.checked ? '' : 'Tick the box above to go on.';
+      all.textContent = picked.size < r.people.length ? 'Select everyone' : 'Select nobody';
     };
     agreed.addEventListener('change', says);
     put(box,
@@ -70,9 +70,9 @@
       mine.length < r.people.length ? h('p', { class: 'small muted share-theirs' }, 'Names someone sent you aren\'t ticked. Ask them before you pass those on.') : null,
       back,
       h('label', { class: 'share-line' }, pictures, h('span', {}, 'Include up to 8 small face pictures of each person ', infoTip('With them, their app can also look for these people in photos only they have.'))),
-      r.details ? h('label', { class: 'share-line' }, details, h('span', {}, 'Include birthdays, nicknames and how they\'re related ', infoTip('Only for the people you picked, and only what you entered in the app. Notes, addresses, work and school never go along.'))) : null,
+      r.details ? h('label', { class: 'share-line' }, details, h('span', {}, 'Include birthdays, nicknames and how they\'re related ', infoTip('Only for the people you selected, and only what you entered in the app. Notes, addresses, work and school never go along.'))) : null,
       h('label', { class: 'share-field' }, 'Your name, so they know who it\'s from', from),
-      h('label', { class: 'share-line' }, agreed, h('span', {}, 'The people I picked are fine with this. For a child, a parent is.')), why);
+      h('label', { class: 'share-line' }, agreed, h('span', {}, 'The people I selected are fine with this. For a child, a parent is.')), why);
     says();
     go.addEventListener('click', async () => {
       const made = await busy(go, 'Making the file…', () => guard(() => api('/api/share/make', { people: [...picked], pictures: pictures.checked, details: details.checked, from: from.value, agreed: true })));
@@ -100,7 +100,7 @@
     const text = [`I'm sharing the names of ${plural(made.people, 'person', 'people')} in our photos with you.`, '',
       `1. On your computer, save the attached file (${made.file}) to your Downloads folder.`,
       '2. Open Hand-Down Drive and go to Manage, People and tags, People. Press "Open shared people".',
-      '3. Pick the file and type the code. I\'ll give you the code by phone or text.', '',
+      '3. Select the file and type the code. I\'ll give you the code by phone or text.', '',
       'You\'ll see who is in it before anything is added.', '',
       'Don\'t have Hand-Down Drive? Download it at https://handdowndrive.com/download', 'Looking at photos is free. Adding these names needs a product key.', ''].join('\r\n');
     // a link can't bring a file along: they add it themselves (step 2)
@@ -125,10 +125,10 @@
     modal('Send it to your family', h('div', { class: 'share-made' },
       made.size > TOO_BIG ? h('p', { class: 'warn share-too-big' }, `This file is ${fmtBytes(made.size)}, too big for most email. Press Done, then share fewer people at a time or leave out the face pictures.`) : null,
       h('ol', {},
-        h('li', {}, h('b', {}, 'Write the email. '), 'Type their address, then pick the email you use.',
+        h('li', {}, h('b', {}, 'Write the email. '), 'Type their address, then select the email you use.',
           h('div', { class: 'row' }, to), h('div', { class: 'row share-via' }, via, copyText), told,
           h('p', { class: 'small muted' }, 'If they\'re on your family plan, their app tells them too. ', infoTip('For that, our website gets your email address and theirs, your name and the number of people. It never gets the file, the code, or who is in it. It deletes the note once they answer, or after 30 days.'))),
-        h('li', {}, h('b', {}, 'Add the file to it. '), `In the email, press the paperclip and pick "${made.file}" from your Downloads folder.`,
+        h('li', {}, h('b', {}, 'Add the file to it. '), `In the email, press the paperclip and select "${made.file}" from your Downloads folder.`,
           h('div', { class: 'row' }, h('button', { class: 'share-show', onclick: () => guard(() => api('/api/share/show', { file: made.file })) }, 'Show the file'))),
         h('li', {}, h('b', {}, 'Give them this code another way, '), 'such as by phone or text. The file can\'t be opened without it.',
           h('div', { class: 'recovery-code share-code', tabindex: 0 }, made.code), h('div', { class: 'row' }, copyOf(made.code)),
@@ -166,11 +166,11 @@
       says();
     } });
     put(box,
-      r.files.length ? [h('p', {}, r.files.length > 1 ? 'Found in your Downloads folder. Pick the one you were sent.' : 'Found in your Downloads folder:'),
+      r.files.length ? [h('p', {}, r.files.length > 1 ? 'Found in your Downloads folder. Select the one you were sent.' : 'Found in your Downloads folder:'),
         r.files.map((f, i) => h('label', { class: 'share-line' }, h('input', { type: 'radio', name: 'share-file', value: f.file, checked: !i, onchange: () => { file = f.file; own = null; chosen.value = ''; says(); } }),
           h('span', {}, f.file, ' ', h('span', { class: 'small muted' }, fmtDate(f.at))))),
         h('details', { class: 'small' }, h('summary', {}, 'It\'s another file'), chosen)]
-        : [h('p', {}, who ? `Save the file from ${who}'s email to your Downloads folder, then pick it here.` : 'Pick the file you got by email.', ' Its name ends in ', h('b', {}, ENDING), '.'), chosen],
+        : [h('p', {}, who ? `Save the file from ${who}'s email to your Downloads folder, then select it here.` : 'Select the file you got by email.', ' Its name ends in ', h('b', {}, ENDING), '.'), chosen],
       h('label', { class: 'share-field' }, 'The code they gave you', code), err,
       h('p', { class: 'small muted' }, 'You\'ll see who is in it before anything is added.'));
     says();

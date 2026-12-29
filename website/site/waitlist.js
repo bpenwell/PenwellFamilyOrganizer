@@ -30,8 +30,8 @@
     devices.forEach((d) => { d.checked = d.value === v; });
     platform = v === "unsure" ? "windows" : v;
     let hint = hints[v];
-    if ((v === "ios" || v === "android") && !selling) hint += " Have a computer too? Pick that instead: it brings in the photos from your phone.";
-    if (selling && !v) hint = "The version for Windows, Mac and Linux is on sale now. For a phone or tablet, pick it here.";
+    if ((v === "ios" || v === "android") && !selling) hint += " Have a computer too? Select that instead: it brings in the photos from your phone.";
+    if (selling && !v) hint = "The version for Windows, Mac and Linux is on sale now. For a phone or tablet, select it here.";
     q("#wait-hint").textContent = hint;
   }
 
@@ -78,7 +78,7 @@
       await post("/api/waitlist", { platform, wants, email, consent: true, website: q("#wait-website").value, ref: window.kRef ? kRef() : "" });
       q("#wait-title").textContent = "You're on the list";
       q("#wait-done-text").textContent = `We'll email ${email} once, when Hand-Down Drive for ${names[platform]} is ready.`
-        + (picked ? ` You picked: ${picked}.` : "") + (launch() ? " There's nothing to pay now." : "");
+        + (picked ? ` You selected: ${picked}.` : "") + (launch() ? " There's nothing to pay now." : "");
       q("#wait-ask").classList.add("hidden"); q("#wait-done").classList.remove("hidden");
       q("#wait-title").focus();
       window.kTrack && kTrack("waitlist_submitted", { platform, wants: wants.join(","), where });

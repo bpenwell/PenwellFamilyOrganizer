@@ -32,7 +32,7 @@ def test_name_a_pet_and_put_a_wrong_one_right(page):  # noqa: F811
     tile = page.locator(f".pet-sorter img[src='/pet/{pet_id(lib, LAKE % 2)}']")
     tile.click()
     page.locator(".pet-sorter input[type=text]").fill("Bella")
-    page.locator(".pet-sorter button:has-text('Move picked')").click()
+    page.locator(".pet-sorter button:has-text('Move selected')").click()
     _toast(page, "Named 1 picture Bella")
     page.locator(".modal button:has-text('Close')").click()
     page.wait_for_selector("tr[data-pet='Bella']")

@@ -401,7 +401,7 @@ def _under(lib: Library, rel: str, picks: Picks) -> list:
 def set_label(lib: Library, rel: str, label: str) -> dict:
     """Say what a folder is. Returns how many photos left the library, and the folder to scan when one comes in."""
     if label not in KINDS or not rel:
-        raise ValueError("Pick family, work or private.")
+        raise ValueError("Select family, work or private.")
     labels, picks = read(lib), Picks(picked_folders(lib))
     _app_folders(lib, picks, labels)
     private = {k.lower() for k, v in labels.items() if v == "private" and _inside(k, rel)}

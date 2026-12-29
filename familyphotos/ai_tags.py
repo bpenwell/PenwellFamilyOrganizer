@@ -130,7 +130,7 @@ def save_settings(body: dict) -> dict:
     upd: dict = {}
     if "provider" in body:
         if body["provider"] not in providers():
-            raise ValueError("Pick one of the ways on the page.")
+            raise ValueError("Select one of the ways on the page.")
         upd["provider"] = body["provider"]
     if "model" in body:
         m = str(body.get("model") or "").strip()
@@ -363,7 +363,7 @@ def check_ready(p: str) -> str:
     key = licensing.current_key()
     if not key or not lic.get("key") or (lic.get("key") or {}).get("revoked"):
         raise CantRun("Hand-Down Drive cloud comes with a product key. Add yours in Manage › Settings and help › Product key, "
-                      "or pick another way.")
+                      "or select another way.")
     return key
 
 
@@ -460,7 +460,7 @@ def try_one(lib: Library, event_id: int) -> dict:
         raise CantRun("AI tags are being added already.")
     ev = next((e for e in pending_events(lib) if e["id"] == event_id), None)
     if not ev:
-        raise CantRun("This event has tags by now. Pick another one.")
+        raise CantRun("This event has tags by now. Select another one.")
     if not _trying.acquire(blocking=False):
         raise CantRun("The AI is still looking at an event.")
     try:

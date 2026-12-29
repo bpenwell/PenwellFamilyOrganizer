@@ -9,11 +9,26 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FROM = "https://raw.githubusercontent.com/ggml-org/whisper.cpp/96ec4d9823e9d0211944172da35f9f29134af990/"
 RUNTIME = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll")
+
+
+def fetch(url: str, to: str, tries: int = 5) -> None:
+    """GitHub's file server is too busy now and then (503): wait and ask again. A file that isn't there fails at once."""
+    for n in range(1, tries + 1):
+        try:
+            urllib.request.urlretrieve(url, to)
+            return
+        except urllib.error.URLError as e:
+            if n == tries or getattr(e, "code", 503) not in (429, 500, 502, 503, 504):
+                raise
+            print(f"{e}: trying again in {5 * n} seconds")
+            time.sleep(5 * n)
 
 
 def main(program: str) -> None:
@@ -35,7 +50,7 @@ def main(program: str) -> None:
         for name in RUNTIME:  # this computer has them in Windows too; a family's may not
             assert os.path.isfile(os.path.join(os.path.dirname(found[0]), name)), f"{name} isn't beside the speech program"
         for name in ("models/for-tests-ggml-tiny.en.bin", "samples/jfk.wav"):
-            urllib.request.urlretrieve(FROM + name, os.path.join(work, os.path.basename(name)))
+            fetch(FROM + name, os.path.join(work, os.path.basename(name)))
         out = os.path.join(work, "said")
         done = subprocess.run([found[0], "-m", os.path.join(work, "for-tests-ggml-tiny.en.bin"), "-f", os.path.join(work, "jfk.wav"), "-l", "en",
                                "-ocsv", "-of", out, "-np"], capture_output=True, timeout=300)

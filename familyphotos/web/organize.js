@@ -7,7 +7,7 @@ const ORG = { info: null, preview: null };
 
 window.organizeCardStatus = (m) => {
   if (toMove(m)) return `${plural(toMove(m), 'photo')} to move`;
-  if (m.organize == null) return 'Pick how folders look';
+  if (m.organize == null) return 'Select how folders look';
   return m.organize ? `${plural(m.organize, 'photo')} not sorted yet` : 'All sorted';
 };
 
@@ -216,7 +216,7 @@ window.organizePanel = async function organizePanel(box) {
   if (!info.first_time && !info.cant) {
     api('/api/reorganize/check').then((r) => {
       if (!r.out_of_place) return;
-      put(old, h('b', {}, `${plural(r.out_of_place, 'photo')}`), ` ${r.out_of_place === 1 ? 'isn\'t' : 'aren\'t'} in the folders you picked last. Preview to make them all match.`);
+      put(old, h('b', {}, `${plural(r.out_of_place, 'photo')}`), ` ${r.out_of_place === 1 ? 'isn\'t' : 'aren\'t'} in the folders you selected last. Preview to make them all match.`);
       old.hidden = false;
     }).catch(() => {});
   }
@@ -281,7 +281,7 @@ function orgFolders(p, reload) {
       kids.length ? h('ul', { class: 'org-subs' }, kids.slice(0, 6).map(kidRow),
         kids.length > 6 ? h('li', {}, h('details', {}, h('summary', { class: 'small' }, `${kids.length - 6} more folders`), h('ul', { class: 'org-subs' }, kids.slice(6, 300).map(kidRow)))) : null) : null,
       p.cant ? null : h('button', { class: 'link org-elsewhere', onclick: async (e) => {  // "No people" › the house folder, instead of where the preview puts them
-        const r = await busy(e.currentTarget, 'Picking…', () => guard(() => api(`/api/reorganize/group?run=${encodeURIComponent(p.run)}&top=${encodeURIComponent(t.name)}`)));
+        const r = await busy(e.currentTarget, 'Selecting…', () => guard(() => api(`/api/reorganize/group?run=${encodeURIComponent(p.run)}&top=${encodeURIComponent(t.name)}`)));
         if (r) window.moveToFolder({ ids: r.ids }, { after: reload });
       } }, 'Move these to another folder…'));
   });

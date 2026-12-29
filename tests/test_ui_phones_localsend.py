@@ -45,7 +45,7 @@ def test_iphone_steps_come_first_and_a_scanned_phone_just_sends(pair, tmp_path):
     assert phone.get_attribute("#ls-get", "href").startswith("https://apps.apple.com/")
     app = App(rx)
     app.post("register", app.info)
-    page.wait_for_selector(".ph-connected:has-text('Pick your photos in LocalSend')")
+    page.wait_for_selector(".ph-connected:has-text('Select your photos in LocalSend')")
     assert page.locator(".ph-how li.done").count() == 2
     _shot(page, "pc-localsend")
     _shot(phone, "phone-localsend")
@@ -154,7 +154,7 @@ def test_the_next_batch_doesnt_wait_for_the_library(pair, tmp_path, monkeypatch)
         t.join(20)
         page.wait_for_selector(".ph-finale", timeout=5000)
         assert page.inner_text(".ph-done-title") == "3 photos saved to your drive"
-        assert "Pick more in LocalSend on your phone to continue." in page.inner_text(".ph-next")
+        assert "Select more in LocalSend on your phone to continue." in page.inner_text(".ph-next")
         assert "Adding them to your library" in page.inner_text(".ph-adding") and page.locator(".ph-see").is_disabled()
         assert rx.in_library == 0
         _shot(page, "pc-batch-1-saved")

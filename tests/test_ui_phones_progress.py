@@ -163,7 +163,7 @@ def test_computer_updates_in_place(page):  # noqa: F811
     # another step is another card
     _say(rx, phase="checking", total=25)
     page.wait_for_selector(".ph-phone[data-phase=checking]", timeout=8000)
-    assert "iPhone picked 25. Checking which are new" in page.locator(".ph-phone").inner_text()
+    assert "iPhone selected 25. Checking which are new" in page.locator(".ph-phone").inner_text()
     assert page.locator(".ph-flow li.now").inner_text().endswith("Save")
     _say(rx, session="s2", phase="choosing")
     page.wait_for_selector(".ph-phone[data-session=s2]", timeout=8000)
@@ -291,11 +291,11 @@ def test_phone_shows_each_step_and_a_second_batch_has_its_own_bar(page, tmp_path
         phone.evaluate("() => { window.seen = []; }")
         with phone.expect_file_chooser() as chooser:
             phone.click("#fin-more" if go_round else "#pick")
-        assert phone.locator("#wait-step").inner_text() == "Step 2 of 4 · Pick photos"
+        assert phone.locator("#wait-step").inner_text() == "Step 2 of 4 · Select photos"
         chooser.value.set_files(_photos(tmp_path, n, first))
         phone.wait_for_selector(f"#summary:has-text('Checking which of {n} are new')")
         assert phone.locator("#bar").get_attribute("class") == "bar wait"
-        page.wait_for_selector(f".ph-phone[data-phase=checking]:has-text('picked {n}')", timeout=8000)
+        page.wait_for_selector(f".ph-phone[data-phase=checking]:has-text('selected {n}')", timeout=8000)
         phone.wait_for_timeout(1700)  # a report and its answer meanwhile don't bring the last "Done" back
         assert "Checking" in phone.locator("#summary").inner_text()
         assert not phone.is_visible("#pick")
@@ -347,10 +347,10 @@ def test_phone_waits_calmly_with_reduced_motion(page):  # noqa: F811
         phone.click("#pick")
     phone.evaluate("() => { pickOpened = Date.now() - 25000; waitingText(); }")
     assert phone.locator("#wait-title").inner_text() == "Getting the photos ready to send…"
-    assert phone.locator("#wait-step").inner_text() == "Step 2 of 4 · Pick photos"
+    assert phone.locator("#wait-step").inner_text() == "Step 2 of 4 · Select photos"
     assert phone.locator("#wait-time").inner_text() == "1 second so far"
     assert phone.evaluate("() => getComputedStyle(document.querySelector('#waiting .bar'), '::after').animationName") == "none"
     page.wait_for_selector(".ph-phone[data-phase=preparing]", timeout=8000)
-    assert page.locator(".ph-flow li.now").inner_text().endswith("Pick")
+    assert page.locator(".ph-flow li.now").inner_text().endswith("Select")
     assert not phone.errors, phone.errors
     phone.context.close()

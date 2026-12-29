@@ -38,7 +38,7 @@ Write one sentence that works for both of these people. If it only works for one
 | Finished | What you have now, then one button. A finish screen has about 40 words at most | 240 photos saved to your drive |
 | Error | What didn't work, what is safe, what to do | The drive didn't answer. Your photos are fine. Check that it's plugged in, then try again. |
 | Are you sure? | Name the thing and the number. Say if it can be undone. The button repeats the verb | Delete 3 photos for good? This can't be undone. |
-| Nothing here | Why it's empty and how it fills up | No places yet. Pick some photos and press "This is…" to name one. |
+| Nothing here | Why it's empty and how it fills up | No places yet. Select some photos and press "This is…" to name one. |
 
 ## Word list
 
@@ -52,7 +52,7 @@ Write one sentence that works for both of these people. If it only works for one
 | activity: what people are doing (swimming, opening presents) | event, for something people do |
 | faces without a name | unsorted, unmatched faces |
 | AI tags; tags the AI suggested | tagging run, batch |
-| pick photos or faces; tick a box | select, mark, check |
+| select photos, faces, a drive or a folder; unselect; tick a box | pick, unpick, picked, mark, check ("pick up where you left off" is fine) |
 | photos that look alike | near-duplicates |
 | what was said in your videos | transcript, transcribed (only the task is called "Video Transcription") |
 | hidden photos, locked | vault, encrypted (fine inside an ⓘ) |
@@ -90,7 +90,7 @@ A button keeps its verb: "Look for faces", "Save dates". A sentence can still sa
 ## Counting photos
 
 A count says "photos", also when videos are in it: "292 photos", never "292 photos and videos". Documents are counted apart: "3 photos and 2 documents".
-Say both words where there is no count ("Pick the photos and videos on the phone"), and where files leave the drive for good, so nobody is surprised that videos go too.
+Say both words where there is no count ("Select the photos and videos on the phone"), and where files leave the drive for good, so nobody is surprised that videos go too.
 A count of videos alone says "videos".
 
 ## Counting an import

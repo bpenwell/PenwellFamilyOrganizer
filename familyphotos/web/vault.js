@@ -313,7 +313,7 @@ window.viewVault = async function viewVault(v) {
   if (!st.set_up) {
     put(v, h('main', { class: 'content vault-view' }, head(),
       h('p', {}, 'Photos only you can open, with a passcode. They never go into a copy you hand down.'),
-      h('p', { class: 'muted' }, 'To hide photos, open one or pick some on the Photos tab, then press Hide.'),
+      h('p', { class: 'muted' }, 'To hide photos, open one or select some on the Photos tab, then press Hide.'),
       h('button', { class: 'primary', onclick: async () => { if (await vaultSetupDialog()) again(); } }, 'Set a passcode'),
       about));
     return;
@@ -346,15 +346,15 @@ window.viewVault = async function viewVault(v) {
     const ids = [...picked];
     const all = shown.length && shown.every((x) => picked.has(x.entry));
     put(bar,
-      h('b', {}, ids.length ? `${ids.length.toLocaleString()} picked` : 'Nothing picked'),
-      shown.length ? h('button', { onclick: () => { for (const x of shown) { if (all) picked.delete(x.entry); else picked.add(x.entry); } sync(); } }, all ? 'Unpick all' : 'Pick all') : null,
+      h('b', {}, ids.length ? `${ids.length.toLocaleString()} selected` : 'Nothing selected'),
+      shown.length ? h('button', { onclick: () => { for (const x of shown) { if (all) picked.delete(x.entry); else picked.add(x.entry); } sync(); } }, all ? 'Unselect all' : 'Select all') : null,
       h('span', { class: 'spacer' }),
       h('button', { disabled: !ids.length, onclick: () => putBack(ids) }, ids.length ? `Put back ${ids.length.toLocaleString()}` : 'Put back'),
       h('button', { class: 'danger', disabled: !ids.length, onclick: () => delForGood(ids) }, ids.length ? `Delete ${ids.length.toLocaleString()} for good…` : 'Delete for good…'));
   };
   const sync = () => { boxes.forEach(([b, x, t]) => { b.checked = picked.has(x.entry); t.classList.toggle('picked', b.checked); }); renderBar(); };
   const tileOf = (x, i) => {
-    const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Pick ${x.filename}` });
+    const box = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `Select ${x.filename}` });
     const tile = h('div', { class: 'blur-tile archive-tile', 'data-entry': x.entry });
     const toggle = (on, shift) => {
       if (shift && VAULT.last != null) {
@@ -386,7 +386,7 @@ window.viewVault = async function viewVault(v) {
     boxes = [];
     put(tiles, shown.map(tileOf));
     if (!shown.length && r.total) put(tiles, h('p', { class: 'muted vault-none' }, 'None of your hidden photos match. ', h('button', { class: 'link', onclick: clear }, 'Show them all')));
-    put(count, !r.total ? 'Nothing hidden yet. Open a photo or pick some on the Photos tab, then press Hide.'
+    put(count, !r.total ? 'Nothing hidden yet. Open a photo or select some on the Photos tab, then press Hide.'
       : shown.length === r.total ? `${plural(r.total, 'photo')} hidden. This page locks again after ${st.auto_lock_minutes} minutes without use.`
         : [`Showing ${shown.length.toLocaleString()} of ${plural(r.total, 'hidden photo')}. `, h('button', { class: 'link', onclick: clear }, 'Show them all')]);
     sync();

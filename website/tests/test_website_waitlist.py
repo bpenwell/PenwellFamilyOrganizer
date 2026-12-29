@@ -92,7 +92,7 @@ def test_join_once_per_platform(app):
 
 
 @pytest.mark.parametrize("body, why", [
-    ({"platform": "windows"}, "Pick"), ({"platform": "mac"}, "Pick"), ({"platform": "linux"}, "Pick"), ({"platform": "../x"}, "Pick"),
+    ({"platform": "windows"}, "Select"), ({"platform": "mac"}, "Select"), ({"platform": "linux"}, "Select"), ({"platform": "../x"}, "Select"),
     ({"email": "not-an-email"}, "email"), ({"consent": False}, "Tick"), ({"consent": "yes"}, "Tick"),
 ])
 def test_bad_requests_are_refused(app, body, why):

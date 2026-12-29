@@ -1,6 +1,6 @@
 # Import with the Immich phone app
 
-The first choice on Import › Phone photos, called "Whole albums". "Hand-picked" (LocalSend, up to 999 at a time) is beside it. [Immich](https://immich.app) is a free phone app that backs up whole albums. It is made for people who
+The first choice on Import › Phone photos, called "Whole albums". "Selected photos" (LocalSend, up to 999 at a time) is beside it. [Immich](https://immich.app) is a free phone app that backs up whole albums. It is made for people who
 run Immich's own photo server at home. Hand-Down Drive answers the phone app itself (`familyphotos/immich.py`), so there is no server to install.
 
 * **Cost:** the app is free in both stores. No account with anyone, no cloud, nothing for us to run.

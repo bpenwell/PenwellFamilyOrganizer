@@ -189,7 +189,7 @@ def status() -> dict:
     exe = portable.running_exe()
     out = {"can": False, "on_desktop": False, "offer": False, "itself": False, "copies": False, "size": None, "blocker": None, "menu": False}
     if not supported():
-        out["blocker"] = "On a Mac, drag Hand-Down Drive to your Applications folder. To keep it in the Dock, right-click its icon there and pick Options, then Keep in Dock."
+        out["blocker"] = "On a Mac, drag Hand-Down Drive to your Applications folder. To keep it in the Dock, right-click its icon there and select Options, then Keep in Dock."
         return out
     out["menu"] = _in_menu()
     if not exe:

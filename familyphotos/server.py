@@ -100,7 +100,7 @@ class AppState:
 
     def require_lib(self) -> Library:
         if not self.lib:
-            raise ApiError(409, "No library is open. Pick a drive first.")
+            raise ApiError(409, "No library is open. Select a drive first.")
         if drive_gone(self.lib) and not reconnect_drive():
             raise ApiError(409, "The drive with your photos isn't connected any more. Plug it back in, "
                                 "then try again.")
@@ -500,7 +500,7 @@ def open_document(body: dict) -> dict:
     lib = STATE.require_lib()
     pid, how = body.get("id"), body.get("how", "program")
     if type(pid) is not int or how not in ("program", "folder"):
-        raise ApiError(400, "Pick a document to open.")
+        raise ApiError(400, "Select a document to open.")
     try:
         documents.open_here(lib, pid, how)
     except documents.CantOpen as e:
@@ -1670,9 +1670,9 @@ def clone_post(path: str, body: dict) -> dict:
                 raise ApiError(409, str(e))
         offered, going = ownfolders.used(lib), body.get("labels")
         if offered and (not isinstance(going, list) or set(map(str, going)) - set(offered)):  # never take along what the page didn't say
-            raise ApiError(409, "The labels of your folders changed. Look again, then pick which ones go along.")
+            raise ApiError(409, "The labels of your folders changed. Look again, then select which ones go along.")
         if offered and not going:
-            raise ApiError(400, "Pick at least one label to copy.")
+            raise ApiError(400, "Select at least one label to copy.")
         going = [str(x) for x in going] if offered else None
         keep = body.get("kept_back") if isinstance(body.get("kept_back"), list) else None  # None: as the copy was begun or made
         with STATE.lock:
@@ -1720,7 +1720,7 @@ def check_second_copy(body: dict) -> dict:
     if t["cant"]:
         raise ApiError(409, t["cant"])
     if not os.path.isdir(os.path.join(t["root"], *folder.split("/"))):
-        raise ApiError(404, "That folder isn't on the drive any more. Pick another one.")
+        raise ApiError(404, "That folder isn't on the drive any more. Select another one.")
     if how == "fill" and (body.get("confirm") is not True or t["read_only"]):
         raise ApiError(400, "This drive can't be written to." if t["read_only"] else "Confirm it first.")
     with STATE.lock:
@@ -1802,7 +1802,7 @@ def merge_post(path: str, body: dict) -> dict:
         if not d or not d["library"]:
             raise ApiError(404, "That drive isn't connected any more, or Hand-Down Drive was never set up on it.")
         if os.path.normcase(d["library"]) == os.path.normcase(lib.lib_dir):
-            raise ApiError(400, "That's the drive that is open. Pick the other one.")
+            raise ApiError(400, "That's the drive that is open. Select the other one.")
         with STATE.lock:
             if STATE.merging and STATE.merging.running():
                 raise ApiError(409, "Names and tags are being brought in already.")
@@ -2259,7 +2259,7 @@ def phones_post(path: str, body: dict) -> dict:
                 raise ApiError(409, "These photos are already on this drive. Use Manage › Settings and help › Refresh instead.")
             take = [_inside_drive(str(x)) for x in body.get("take") or []]
             if not take:
-                raise ApiError(400, "Pick at least one folder.")
+                raise ApiError(400, "Select at least one folder.")
             src = phones.DriveSource(d["root"], d.get("label") or "", d["volume_id"], take,
                                      [_inside_drive(str(x)) for x in body.get("skip") or []])
             with STATE.lock:
@@ -2523,7 +2523,7 @@ def vault_post(path: str, body: dict) -> dict:
             else:
                 items = list(dict.fromkeys(str(e) for e in body.get("entries") or []))
             if not items:
-                raise ApiError(400, "Pick at least one photo.")
+                raise ApiError(400, "Select at least one photo.")
             with STATE.lock:
                 busy = STATE.moving_files(scan=False, deleting=True, hiding=True)  # reorganizing or importing the same files
                 if busy:
@@ -2946,7 +2946,7 @@ def early_action(path: str, body: dict) -> dict:
         try:
             ids = tooearly.use(lib, body.get("items") or [])
         except (ValueError, KeyError, TypeError) as e:
-            raise ApiError(400, str(e) if isinstance(e, ValueError) else "Pick the photos first.")
+            raise ApiError(400, str(e) if isinstance(e, ValueError) else "Select the photos first.")
         moving, waits = _dates_changed(lib, ids) if ids else (0, 0)
         return {"ids": ids, "changed": len(ids), "moving": moving, "waits": waits}
     raise ApiError(404, "Unknown request.")
@@ -3000,7 +3000,7 @@ def edit_tags(body: dict) -> dict:
     for t in body.get("add", []):
         grp, name = tagkinds.kind(t.get("group") or ""), (t.get("name") or "").strip()
         if grp not in claude_tags.GROUPS or not name:
-            raise ApiError(400, "Pick a kind of tag and type a name.")
+            raise ApiError(400, "Select a kind of tag and type a name.")
         names = [name]
         if grp == "People":  # "Sam and Alex" or "Sam, Alex": one tag per person
             names = people.several_people(name) or [name]
@@ -3070,7 +3070,7 @@ def tag_together(body: dict) -> dict:
         raise ApiError(400, "Those photos aren't in the library any more.")
     tags = body.get("tags") or []
     if any(tagkinds.kind(t.get("group") or "") not in claude_tags.GROUPS or not (t.get("name") or "").strip() for t in tags):
-        raise ApiError(400, "Pick a kind of tag and type a name.")
+        raise ApiError(400, "Select a kind of tag and type a name.")
     date, event, story = str(body.get("date") or "").strip(), body.get("event") or {}, str(body.get("story") or "").strip()
     if date:
         try:
@@ -3980,7 +3980,7 @@ class Handler(BaseHTTPRequestHandler):
             ids = [int(i) for i in body.get("ids") or []]
             keep = int(body["keep_id"]) if body.get("keep_id") else None
             if not ids:
-                raise ApiError(400, "Pick at least one file.")
+                raise ApiError(400, "Select at least one file.")
             if body.get("last_ok") is not True and dupes.last_copies(lib, [(ids, keep)], _being_deleted())["last"]:
                 raise ApiError(400, LAST_COPY)
             try:
@@ -3996,7 +3996,7 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             ids = [int(i) for i in body.get("ids") or []]
             if not ids:
-                raise ApiError(400, "Pick at least one photo.")
+                raise ApiError(400, "Select at least one photo.")
             if (lib.info or {}).get("stored_on") == "computer":
                 raise ApiError(409, "This drive was set up so nothing on it is ever changed.")
             if not STATE.sharpen_setup.status()["installed"]:
@@ -4050,7 +4050,7 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             ids = [int(i) for i in body.get("ids") or []]
             if not ids:
-                raise ApiError(400, "Pick at least one picture.")
+                raise ApiError(400, "Select at least one picture.")
             return self._json(screenshots.set_ok(lib, ids, body.get("ok", True) is not False))
         if path == "/api/progress/enough":  # "Mark done" for a step, or open it again
             try:
@@ -4061,13 +4061,13 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             ids = [int(i) for i in body.get("ids") or []]
             if not ids:
-                raise ApiError(400, "Pick at least one photo.")
+                raise ApiError(400, "Select at least one photo.")
             return self._json(blur.set_ok(lib, ids, body.get("ok", True) is not False))
         if path == "/api/thumbnails/keep":
             lib = STATE.require_lib()
             ids = [int(i) for i in body.get("ids") or []]
             if not ids:
-                raise ApiError(400, "Pick at least one picture.")
+                raise ApiError(400, "Select at least one picture.")
             return self._json(toolpics.keep(lib, ids, body.get("on", True) is not False))
         if path == "/api/thumbnails/dates":
             return self._json(thumbs_dates(STATE.require_lib()))
@@ -4078,9 +4078,9 @@ class Handler(BaseHTTPRequestHandler):
             ids = [int(i) for i in body.get("ids") or []]
             level = str(body.get("level") or "")
             if level not in search.PRIORITY:
-                raise ApiError(400, "Pick favorite, normal or low priority.")
+                raise ApiError(400, "Select favorite, normal or low priority.")
             if not ids:
-                raise ApiError(400, "Pick at least one photo.")
+                raise ApiError(400, "Select at least one photo.")
             c = lib.conn()
             c.executemany("UPDATE photos SET priority=? WHERE id=?", [(search.PRIORITY[level], i) for i in ids])
             c.commit()
@@ -4096,7 +4096,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "Unknown action.")
             plan = [p for p in _sets(body) if p[0]]
             if not plan:
-                raise ApiError(400, "Pick at least one file.")
+                raise ApiError(400, "Select at least one file.")
             if body.get("confirm") is not True:
                 raise ApiError(400, "Confirm the delete first." if action == "delete" else "Confirm it first.")
             check = tier = None
@@ -4136,7 +4136,7 @@ class Handler(BaseHTTPRequestHandler):
             lib = STATE.require_lib()
             keys = [str(k) for k in body.get("keys") or []]
             if not keys:
-                raise ApiError(400, "Pick at least one set.")
+                raise ApiError(400, "Select at least one set.")
             if body.get("on", True) is False:
                 OTHER_CHANGES[0] += 1
             return self._json(dupes.keep_all(lib, keys, body.get("on", True) is not False))

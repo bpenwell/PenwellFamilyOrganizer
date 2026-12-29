@@ -71,7 +71,7 @@ LAYOUTS = {
     "place": {"title": "Place, then year", "example": "USA/Maine/Bar Harbor/2009/IMG_1234.jpg",
               "blurb": "Photos with no place go to \"Place unknown\"."},
     "custom": {"title": "Your own order", "example": "USA/Maine/2009/July/IMG_1234.jpg",
-               "blurb": "Pick what the folders are named after, and what goes inside what."},
+               "blurb": "Select what the folders are named after, and what goes inside what."},
 }
 # what "Your own order" is made of, from the outside in
 LEVELS = {"year": "Year", "month": "Month", "event": "Event", "person": "Person", "people": "With or without people", "place": "Place", "folder": "Folder it was in"}
@@ -164,7 +164,7 @@ def clean_dest(lib: Library, dest: str) -> str:
     rel = "/".join(out)
     lib_rel = (_lib_rel(lib) or "").lower()
     if out[0].lower() in _SKIP_TOP or (lib_rel and (rel.lower() == lib_rel or rel.lower().startswith(lib_rel + "/"))):
-        raise CantReorganize("That folder is kept for Windows or for Hand-Down Drive. Pick another name.")
+        raise CantReorganize("That folder is kept for Windows or for Hand-Down Drive. Select another name.")
     return rel
 
 
@@ -231,7 +231,7 @@ def default_options() -> dict:
 def check_levels(levels) -> list[str]:
     out = [x for x in dict.fromkeys(str(x) for x in (levels if isinstance(levels, (list, tuple)) else [])) if x in LEVELS]
     if not out:
-        raise CantReorganize("Pick at least one thing to name the folders after.")
+        raise CantReorganize("Select at least one thing to name the folders after.")
     return out
 
 
@@ -273,9 +273,9 @@ def _folder_list(v) -> list[str]:
 def check_options(lib: Library, opts: dict | None) -> dict:
     o = {**default_options(), **{k: v for k, v in (opts or {}).items() if v is not None}}
     if o["layout"] not in LAYOUTS:
-        raise CantReorganize("Pick how the folders should look.")
+        raise CantReorganize("Select how the folders should look.")
     if o["scope"] not in ("all", "outside", "folder"):
-        raise CantReorganize("Pick which photos to move.")
+        raise CantReorganize("Select which photos to move.")
     if o["videos"] not in ("together", "separate"):
         o["videos"] = "together"
     if o["names"] not in ("keep", "date"):
@@ -296,7 +296,7 @@ def check_options(lib: Library, opts: dict | None) -> dict:
     o["dest"] = clean_dest(lib, o["dest"])
     o["folder"] = "/".join(p for p in re.split(r"[\\/]+", str(o.get("folder") or "")) if p.strip())
     if o["scope"] == "folder" and not o["folder"]:
-        raise CantReorganize("Pick the folder whose photos should be moved.")
+        raise CantReorganize("Select the folder whose photos should be moved.")
     return {k: o[k] for k in default_options()}
 
 
@@ -665,7 +665,7 @@ def plan(lib: Library, options: dict | None = None, write: bool = True, ids: set
 
     said = (closed(o["dest"], o["dest"]) or ("", ""))[1]
     if said and not into:
-        raise CantReorganize(f"You marked {o['dest']} as {said}, so your photos can't be sorted into it. Pick another main folder under More options.")
+        raise CantReorganize(f"You marked {o['dest']} as {said}, so your photos can't be sorted into it. Select another main folder under More options.")
 
     def in_scope(r) -> bool:
         p = r["path"].lower()

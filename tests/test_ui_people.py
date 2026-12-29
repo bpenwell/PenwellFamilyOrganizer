@@ -45,7 +45,7 @@ def test_sort_faces_pick_and_name_then_move(page):
     dlg.locator("input[type=range]").fill("152")
     assert dlg.locator(".sorter-face").first.bounding_box()["width"] > 140
     dlg.locator(".sorter-side input[type=text]").fill("Alex")
-    dlg.locator("button:has-text('Name picked')").click()
+    dlg.locator("button:has-text('Name selected')").click()
     _toast(page, "Named 2 faces Alex")
     page.wait_for_function("document.querySelectorAll('.sorter-modal .sorter-face').length < 4")
     # it closes with an ✕ in the top right; there is no "Done" to mistake for saving the selection
@@ -61,7 +61,7 @@ def test_sort_faces_pick_and_name_then_move(page):
     dlg.locator(".sorter-face").first.wait_for()
     dlg.locator(".sorter-face").first.click()
     dlg.locator(".sorter-side input[type=text]").fill("Robin")
-    dlg.locator("button:has-text('Move picked')").click()
+    dlg.locator("button:has-text('Move selected')").click()
     _toast(page, "Named 1 face Robin")
     fresh = Library(lib.drive_root, lib.lib_dir)
     assert faces.person_faces(fresh, "Robin")["user"]
@@ -136,14 +136,14 @@ def test_sorter_buttons_wait_for_a_selection(page):
     page.locator(".facegroup").first.locator("button:has-text('Sort')").click()
     dlg = page.locator(".modal.sorter-modal")
     dlg.locator(".sorter-face").first.wait_for()
-    name_btn = dlg.locator(".sorter-side button:has-text('Name picked')")
+    name_btn = dlg.locator(".sorter-side button:has-text('Name selected')")
     out_btn = dlg.locator(".sorter-side button:has-text('Remove from group')")
     assert name_btn.is_disabled() and out_btn.is_disabled()
     assert dlg.locator(".sorter-side button:has-text('Name all 4')").is_enabled()
     dlg.locator(".sorter-face").first.click()
     assert name_btn.is_enabled() and out_btn.is_enabled()
-    assert "Picked (1)" in dlg.locator(".sorter-side").inner_text()
-    assert "Name all except picked (3)" in dlg.locator(".sorter-side").inner_text()
+    assert "Selected (1)" in dlg.locator(".sorter-side").inner_text()
+    assert "Name all except selected (3)" in dlg.locator(".sorter-side").inner_text()
     assert not page.errors
 
 
@@ -229,7 +229,7 @@ def test_quick_changes_are_counted_in_the_bottom_bar(page):
 
     dlg.locator(".sorter-face").nth(0).click()
     dlg.locator(".sorter-side input[type=text]").fill("Alex")
-    dlg.locator("button:has-text('Name picked')").click()
+    dlg.locator("button:has-text('Name selected')").click()
     # one change: what it is, with a working word, no count
     page.wait_for_selector("#workbar.on .wb-text:text-is('Naming 1 face Alex')")
     assert page.locator("#workbar .wb-verb").inner_text().endswith("…")

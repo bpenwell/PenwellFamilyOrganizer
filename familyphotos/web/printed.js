@@ -95,7 +95,7 @@ window.printedPanel = (changed) => {
         h('img', { class: 'pd-strip', src: printedSrc(x.id, x.date), alt: x.kind === 'video' ? 'The date in the video' : 'The date on the photo', loading: 'lazy' }),
         h('label', { class: 'check-line' }, tick, ' ', h('b', {}, x.label)),
         x.early.length ? h('div', { class: 'small warn' }, `${wereNot(x.early)}.`) : x.other ? h('div', { class: 'small warn' }, 'Can be read two ways') : x.more && x.kind === 'video' ? h('div', { class: 'small muted', title: x.more_labels.join(' · ') }, `and ${plural(x.more_labels.length, 'more day')} in this video`) : x.more ? h('div', { class: 'small warn' }, 'Has other dates on it too') : null,
-        h('div', { class: 'row small pd-more' }, h('button', { class: 'link', onclick: () => fixDateDialog([x.id], () => { load(); changed(); }) }, x.more ? 'Pick the dates…' : 'Another date…'),
+        h('div', { class: 'row small pd-more' }, h('button', { class: 'link', onclick: () => fixDateDialog([x.id], () => { load(); changed(); }) }, x.more ? 'Select the dates…' : 'Another date…'),
           h('button', { class: 'link', title: 'Don\'t offer this date again', onclick: async () => { if (await guard(() => api('/api/printed/no', { ids: [x.id] }))) load(); } }, 'Not its date')));
       tick.addEventListener('change', () => { (tick.checked ? off : on).delete(x.id); (tick.checked ? on : off).add(x.id); tile.classList.toggle('on', tick.checked); count(); });
       tile.classList.toggle('on', tick.checked);
