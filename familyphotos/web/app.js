@@ -3857,14 +3857,15 @@ function deleteFlow(sets, after, opts = {}) {
   const files = plural(n, 'file');
   const many = !!opts.page || n > MANY_AT_ONCE;
   if (opts.archiveOnly) {
-    return modal(`Remove ${plural(n, 'photo')}?`, h('div', { class: 'archive-choice' },
+    const what = plural(n, opts.noun || 'photo');
+    return modal(`Remove ${what}?`, h('div', { class: 'archive-choice' },
       opts.intro ? h('p', {}, opts.intro) : null,
       h('p', {}, `${n === 1 ? 'It goes' : 'They go'} to the Archive on this drive. You can put ${n === 1 ? 'it' : 'them'} back any time. `,
         infoTip((kept ? 'Tags, stories and the best date go to a photo you keep. ' : '') + 'To free up space, delete them for good in Manage › Clean up › Archive.')),
       opts.also || null),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
       if (await archiveJob('archive', sets, n, after, e.currentTarget, false, { done: opts.done })) close();
-    } }, `Remove ${plural(n, 'photo')}`)]);
+    } }, `Remove ${what}`)]);
   }
   let shut;
   const del = h('button', { class: 'danger', onclick: async (e) => {
@@ -4248,13 +4249,25 @@ async function viewDuplicates(v, again) {
     if (!await guard(async () => { await loadDuplicates(); return true; })) { if (!again) couldntLoad(v, () => viewDuplicates(v)); return; }
     if (!again) followAll();
   }
-  const r = dupLeft(DUP.data), looks = DUP.looks;
+  const r = dupLeft(DUP.data), looks = DUP.looks, damaged = DUP.data.damaged || { files: 0, left_alone: 0 };
   // (a tab that was just cleared stays open: another one's button never slides under the pointer)
-  if (!again && !r.tiers[DUP.tier].sets) DUP.tier = ['exact', 'same', 'similar'].find((t) => r.tiers[t].sets) || 'exact';
+  if (DUP.tier === 'damaged' && !damaged.files && !damaged.left_alone) DUP.tier = 'exact';
+  if (!again && DUP.tier !== 'damaged' && !r.tiers[DUP.tier].sets) DUP.tier = ['exact', 'same', 'similar'].find((t) => r.tiers[t].sets) || 'exact';
   const reload = () => { if (S.view === 'manage' && S.tool === 'dupes' && v.isConnected) keepScroll(() => viewDuplicates(v, true)); };
   DUP.reload = reload;
   // after the photo's own page, where it may have been turned or given a date: the list stays until the new one is in
   const fresh = () => guard(loadDuplicates).then(reload);
+  const tab = (k, name, small, line) => h('button', { class: 'tier' + (k === DUP.tier ? ' on' : ''),
+    onclick: () => { DUP.tier = k; DUP.picked.clear(); DUP.page = 0; reload(); } }, h('b', {}, name), h('span', { class: 'small muted' }, small), h('div', { class: 'small muted' }, line));
+  const tabs = h('div', { class: 'tier-tabs' + (damaged.files || damaged.left_alone ? ' four' : '') },
+    ['exact', 'same', 'similar'].map((k) => tab(k, r.tiers[k].label, k === 'exact' ? ' 100%' : k === 'same' ? ' 98%+' : '',
+      r.tiers[k].extra_files ? `${plural(r.tiers[k].extra_files, 'extra photo')} · ${fmtBytes(r.tiers[k].bytes)}` : 'None')),
+    damaged.files || damaged.left_alone ? tab('damaged', 'Damaged files', '', damaged.files ? `${plural(damaged.files, 'file')} · ${fmtBytes(damaged.bytes)}` : 'None') : null);
+  if (DUP.tier === 'damaged') {  // not copies of anything, so no sets: a list of their own (damaged.js)
+    const place = h('div', { class: 'damaged-files' });
+    put(v, h('main', { class: 'content' }, h('h2', { style: { marginTop: 0 } }, 'Duplicates'), allPanel(), tabs, place));
+    return window.damagedFiles(place, fresh);
+  }
   const inTier = r.groups.filter((g) => g.tier === DUP.tier);
   const showFn = { all: () => true, people: (g) => g.people, maybe: (g) => !g.people && g.maybe, nopeople: (g) => !g.people && !g.maybe, blurry: (g) => g.all_blurry };
   const groups = inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[DUP.show](g));
@@ -4309,10 +4322,7 @@ async function viewDuplicates(v, again) {
   put(v, h('main', { class: 'content' },
     h('h2', { style: { marginTop: 0 } }, 'Duplicates'),
     allPanel(),
-    h('div', { class: 'tier-tabs' }, ['exact', 'same', 'similar'].map((k) => h('button', {
-      class: 'tier' + (k === DUP.tier ? ' on' : ''), onclick: () => { DUP.tier = k; DUP.picked.clear(); DUP.page = 0; reload(); },
-    }, h('b', {}, r.tiers[k].label), h('span', { class: 'small muted' }, k === 'exact' ? ' 100%' : k === 'same' ? ' 98%+' : ''),
-      h('div', { class: 'small muted' }, r.tiers[k].extra_files ? `${plural(r.tiers[k].extra_files, 'extra photo')} · ${fmtBytes(r.tiers[k].bytes)}` : 'None')))),
+    tabs,
     h('div', { class: 'panel row tier-bar' },
       h('div', { style: { flex: 1 } }, TIER_HELP[DUP.tier], ' ',
         infoTip(KEEP_HELP[DUP.tier] + ' Later hides a set until next time. Not duplicates hides it for good.'

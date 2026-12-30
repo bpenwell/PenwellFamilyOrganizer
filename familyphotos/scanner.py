@@ -15,7 +15,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import ahead, diag, drives, jobs, knownsums, lineage, livephotos, metadata, ownfolders, reading, safety
+from . import ahead, broken, diag, drives, jobs, knownsums, lineage, livephotos, metadata, ownfolders, reading, safety
 from .catalog import Library, now
 
 SKIP_DIRS = {
@@ -82,6 +82,7 @@ def read_file(lib: Library, rel: str, abs_path: str, size: int, ffmpeg: str | No
     elif info["kind"] == "video" and ffmpeg:
         ok = video_thumbnail(ffmpeg, abs_path, thumb_abs)
     info["thumb"] = thumb_rel if ok else None
+    info["broken"] = "" if ok else broken.look(rel, abs_path, info["kind"], ffmpeg) if info["kind"] == "video" or info["error"] else None
     info["tile"] = None
     if ok:  # the preview was just written, so it's still in memory: make the grid tile now
         from .thumbcache import make_tile
@@ -791,6 +792,7 @@ class ScanJob:
             dhash=info.get("dhash"), content_key=info.get("content_key"), sharpness=info.get("sharpness"),
             view_turns=0, sha1=info.get("sha1"),  # a new or changed file: its fresh preview isn't turned
             sharp_v=info.get("sharp_v"), look=info.get("look"), shot_note=info.get("shot_note"),
+            broken=info.get("broken"),
         )
         # an import that was read beside this scan may have added it since
         existed = existed or c.execute("SELECT 1 FROM photos WHERE path=?", (rel,)).fetchone() is not None
