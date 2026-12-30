@@ -90,17 +90,18 @@ def test_blurry_pages_percent_and_scroll_kept(page):
     assert not page.errors
 
 
-def test_duplicates_select_all_and_delete_with_progress(page, env):  # noqa: F811
+def test_duplicates_select_a_set_and_remove_its_copy(page, env):  # noqa: F811
     open_tool(page, "dupes")
     page.wait_for_selector(".dup")
     assert page.locator(".dup-name").first.inner_text().endswith(".jpg")  # the file name is shown on its own
     page.locator(".dup", has_text="IMG_1001 copy.jpg").locator(".pick").check()
-    page.wait_for_selector(".sticky-bar b:has-text('1 photo selected to remove')")
-    page.click(".sticky-bar button.danger")
-    # one question for a few photos: archive or delete
-    page.wait_for_selector(".modal:has-text('Archive or delete 1 file?')")
-    page.click(".modal button.danger:text-is('Delete for good')")
-    page.wait_for_selector("#toast:has-text('Deleted 1 file')")
+    page.wait_for_selector(".sticky-bar b:has-text('1 set selected')")
+    page.click(".sticky-bar button.danger:text-is('Remove 1 photo')")
+    # into the Archive, and nothing else is offered here
+    page.wait_for_selector(".modal:has-text('Remove 1 photo?')")
+    assert not page.locator(".modal button:has-text('Delete')").count()
+    page.click(".modal button.primary:text-is('Remove 1 photo')")
+    page.wait_for_selector("#toast:has-text('Archived 1 file')")
     assert not os.path.exists(os.path.join(env, "Copies", "IMG_1001 copy.jpg"))
     assert os.path.exists(os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg"))
     assert not page.errors
@@ -153,8 +154,7 @@ def test_archive_from_duplicates_then_put_back_from_the_archive_tab(page, env): 
     page.wait_for_selector(".dup")
     page.locator(".dup", has_text="IMG_1001 copy.jpg").locator(".pick").check()
     page.click(".sticky-bar button.danger")
-    page.wait_for_selector(".modal:has-text('Archive or delete 1 file?')")
-    page.click(".modal button.primary:has-text('Archive it')")
+    page.click(".modal button.primary:text-is('Remove 1 photo')")
     page.wait_for_selector("#toast:has-text('Archived 1 file')")
     archived = os.path.join(env, drives.LIB_DIR, "Archive", "Copies", "IMG_1001 copy.jpg")
     assert not os.path.exists(copy) and os.path.exists(archived)

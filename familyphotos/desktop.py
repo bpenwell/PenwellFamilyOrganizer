@@ -9,6 +9,7 @@ the page has a Close button (`IN_BROWSER`), because closing a tab doesn't end th
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
@@ -22,6 +23,7 @@ from . import paths, platforms
 
 log = logging.getLogger("familyphotos")
 WINDOW = {"w": None}
+CLOSING = {"ok": False, "stops": None}  # ok: close without asking (somebody said yes, or an update does it). stops: server.closing_stops
 IN_BROWSER = {"url": None}  # where the app is open, when it's in a browser and not in a window of its own
 CHROMES = ("google-chrome", "google-chrome-stable", "microsoft-edge", "microsoft-edge-stable", "brave-browser", "chromium", "chromium-browser")
 
@@ -69,7 +71,49 @@ def bring_to_front() -> bool:
     return True
 
 
+def page_asks() -> bool:
+    """A Chrome-like window asks before it closes when its page wants that; the other kinds are asked here (`_closing`)."""
+    return isinstance(WINDOW["w"], _ChromeWindow)
+
+
+def _closing(win) -> bool | None:
+    """Somebody pressed the window's close button. False keeps it open: the page then asks, because photos are still being read or saved.
+    A second press closes, and so does a page that doesn't answer: nobody is ever kept in."""
+    _save_geometry(win)
+    if CLOSING["ok"] or not CLOSING["stops"] or _computer_shuts_down():
+        return None
+    try:
+        what = CLOSING["stops"]()
+    except Exception as e:
+        log.info("couldn't tell what is at work: %s", e)
+        return None
+    if not what:
+        return None
+    CLOSING["ok"] = True
+
+    def ask():
+        shown = False
+        try:
+            shown = win.evaluate_js(f"window.askToClose ? window.askToClose({json.dumps(what)}) : false") is True
+        except Exception as e:
+            log.info("the page couldn't ask: %s", e)
+        if not shown:
+            close_window()
+
+    threading.Thread(target=ask, daemon=True).start()  # the page answers on the thread this is called on
+    return False
+
+
+def _computer_shuts_down() -> bool:
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    return bool(ctypes.windll.user32.GetSystemMetrics(0x2000))  # SM_SHUTTINGDOWN
+
+
 def close_window() -> None:
+    CLOSING["ok"] = True
     win = WINDOW["w"]
     if isinstance(win, _ChromeWindow):
         win.close()
@@ -161,7 +205,8 @@ def run_window(url: str, on_closed) -> bool:
     win = webview.create_window(f"{APP_NAME} {__version__}", url, min_size=(800, 560),
                                 text_select=True, **_saved_geometry())
     WINDOW["w"] = win
-    win.events.closing += lambda: _save_geometry(win)
+    CLOSING["ok"] = False
+    win.events.closing += lambda: _closing(win)
     win.events.closed += on_closed
     storage = os.path.join(paths.app_data_dir(), "webview")
     try:

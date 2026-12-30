@@ -34,6 +34,7 @@ from .catalog import Library, add_column, now
 
 VERSION = 1
 SAVE_EVERY = 2.0   # seconds between saves: each one makes the page's kept answers old
+EYES_CLOSED = 0.2  # a rating (0-1) this low is a closed eye; open ones start around here
 EYE_LOW, EYE_SPAN = 0.1, 1.0  # eye contrast range seen on the family's face crops (open eyes 0.3-1.1)
 # is there somebody in the photo? (measured on 5,000 photos: docs/people-in-photos.md)
 HINT_VERSION = 2   # raise when the look itself changes: every photo is then looked at again. The numbers below only read what is kept
@@ -471,3 +472,11 @@ def choose(rows: list, faces_by_photo: dict, fallback) -> tuple[int, dict[int, l
             if max(fp.values()) - min(fp.values()) >= 0.1:
                 why.setdefault(max(full, key=lambda r: fp[r["id"]])["id"], []).append("Best faces")
     return best["id"], why
+
+
+def eyes_closed(ids: list[int], faces_by_photo: dict) -> set[int]:
+    """Photos of a look-alike set with somebody's eyes closed, when another one of the set has them all open. Somebody whose eyes can't be
+    told in any of them (glasses, far away) counts nowhere."""
+    lowest = {i: min(e) for i in ids if (e := faces_by_photo.get(i, {}).get("eyes"))}
+    best = max(lowest.values(), default=0)
+    return {i for i, e in lowest.items() if e <= EYES_CLOSED and best - e >= 0.25}

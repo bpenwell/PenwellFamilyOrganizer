@@ -829,6 +829,11 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
         # for this in 2.8); they keep their own kind, best-shot keeper and are never ticked as safe for that
         resized = tier == "similar" and px(kp) > 0 and all(
             0 < px(x) < px(kp) and abs(ratio(x) - ratio(kp)) <= 0.02 for x in items[1:])
+        # what is wrong with a look-alike, beside the one that is suggested: on the page those start as Remove, all others as Keep
+        closed = bestshot.eyes_closed(ids, face_scores) if tier == "similar" else set()
+        for x in items:
+            x["worse"] = "" if tier != "similar" or x is kp else "Smaller copy" if resized else \
+                "Eyes closed" if x["id"] in closed and kp["id"] not in closed else "Blurry" if x["blurry"] and not kp["blurry"] else ""
         # a copy beside documents, or in a folder that is left alone, was put there by somebody: never ticked by the app
         # (a copy in an Apple photo library was put there by that program, so it counts as any other)
         placed = any(x["held"] for x in items[1:])

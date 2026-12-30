@@ -26,7 +26,8 @@ def _took(fn) -> float:
 
 def test_background_work_rests_while_a_photo_is_on_its_way():
     job = jobs.Job("looks", "Look-alike check")
-    assert _took(job.checkpoint) < 0.1
+    # a rest is never shorter than LOOK_QUIET; a busy test computer can take a tenth of a second for nothing
+    assert _took(job.checkpoint) < jobs.LOOK_QUIET
     look = jobs.viewing().__enter__()
     threading.Timer(0.3, look.over).start()
     assert 0.3 <= _took(job.checkpoint) < 1.5  # until it's there, and a moment more
@@ -34,7 +35,7 @@ def test_background_work_rests_while_a_photo_is_on_its_way():
     assert jobs._looking == 0
     with jobs.viewing():
         assert _took(jobs.breathe) >= 1.5  # never for good
-        assert _took(jobs.Job("phone_import", "Importing").checkpoint) < 0.1  # somebody is waiting for this one
+        assert _took(jobs.Job("phone_import", "Importing").checkpoint) < jobs.LOOK_QUIET  # somebody is waiting for this one
 
 
 def test_photos_count_as_looking_and_videos_only_until_they_start(lib, server, monkeypatch):

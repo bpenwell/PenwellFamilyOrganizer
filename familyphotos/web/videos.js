@@ -47,7 +47,7 @@ function clearVideoSearch() { VID.q = ''; clearVideoFilters(); renderView(); }
 function clearVideoFilters() { VID.year = null; VID.tape = null; VID.tag = null; VID.takenOff = null; }
 // every filter that is on, as [label, its name in VID]
 const videoFilters = () => [
-  VID.year ? [`Year ${VID.year}`, 'year'] : null,
+  VID.year ? [yearsChip(VID.year), 'year'] : null,
   VID.tape != null ? [`Tape ${VID.tape}`, 'tape'] : null,
   VID.tag ? [VID.tagName[String(VID.tag)] || 'Person', 'tag'] : null].filter(Boolean);
 // "12 videos match too" on the Photos tab: the same search here
@@ -121,7 +121,8 @@ function videoSide(r) {
     [['desc', 'Newest first'], ['asc', 'Oldest first'], ['tape', 'By tape number']].map(([k, l]) => h('option', { value: k, selected: VID.order === k }, l)));
   ord.addEventListener('change', () => { VID.order = ord.value; renderView(); });
   add(side, h('h3', {}, 'Sort'), ord);
-  section('Years', f.years.map((y) => row(y.y, y.n, String(VID.year) === String(y.y), () => setVid('year', y.y))));
+  // only what the years change is loaded again, so the list stays where it is
+  section('Year', [yearPicker(f.years, f.undated, VID.year, (years) => { VID.takenOff = null; VID.year = years; loadVideos(true); })].filter(Boolean));
   section('Tapes', f.tapes.map((t) => row(`Tape ${t.tape}`, t.n, String(VID.tape) === String(t.tape), () => setVid('tape', t.tape))));
   section('People', f.people.map((p) => row(p.name, p.n, String(VID.tag) === String(p.id), () => setVid('tag', p.id))));
 }

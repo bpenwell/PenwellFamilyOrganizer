@@ -184,7 +184,18 @@ async function matchFaces() {
   return true;
 }
 // changes still waiting their turn, or not saved, would be lost if the window closed now: the browser asks first
-window.addEventListener('beforeunload', (e) => { if (savesWaiting() || SAVES.failed.length) e.preventDefault(); });
+// (and while photos are being read or files saved, where the window doesn't ask by itself: desktop.py)
+window.addEventListener('beforeunload', (e) => { if (savesWaiting() || SAVES.failed.length || S.asksItself && !S.reloading && WORK.stops) e.preventDefault(); });
+// The window's close button while the app is still at work (desktop._closing). true: the question is on the screen.
+window.askToClose = (what) => {
+  if ($('.close-ask')) return true;
+  modal('Close Hand-Down Drive?', h('div', { class: 'close-ask' },
+    h('p', {}, h('b', {}, `${what.label} isn't done yet.`), what.goes_on ? ' It goes on the next time you open this drive.' : ' It stops here. What is done so far is kept.'),
+    h('p', { class: 'muted' }, 'Keep the drive plugged in until the app is closed.')),
+  (close) => [h('button', { onclick: async (e) => { await busy(e.currentTarget, 'Closing…', () => guard(() => api('/api/window/close', {}))); } }, 'Close anyway'),
+    h('button', { class: 'primary', onclick: close }, 'Keep it open')], null, () => { apiRaw('/api/window/stay', {}).catch(() => {}); });
+  return true;
+};
 const lower1 = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 // What the strip shows of a task: its name, how far it is, and the time left
 function jobSegment(j) {
@@ -225,6 +236,7 @@ function renderWorkbar() {
   setText(news, !fresh ? '' : fresh.done ? 'Show them' : `Show ${plural(fresh.n, 'new one')}`);
   const on = segs.length > 0 || failed.length > 0;
   bar.classList.toggle('on', on);
+  savedLine(on);
   document.body.classList.toggle('working', on);
   const host = bar.querySelector('.wb-segs');
   while (host.children.length > Math.max(1, segs.length)) host.lastChild.remove();
@@ -244,8 +256,9 @@ function renderWorkbar() {
   wheel.classList.toggle('off', !load);
   if (wheel.title !== load) { wheel.title = load; wheel.setAttribute('aria-label', load); }
   const verb = bar.querySelector('.wb-verb');
-  verb.hidden = !saving;
-  setText(verb, saving ? `${SAVES.verb}…` : '');
+  const atWork = jobs.some((j) => j.state === 'working');
+  verb.hidden = !saving && !atWork;
+  setText(verb, saving ? `${SAVES.verb}…` : atWork ? 'Saving…' : '');
   const secs = saving ? Math.floor((Date.now() - SAVES.since) / 1000) : 0;
   const slow = bar.querySelector('.wb-slow');
   slow.hidden = secs < 5;
@@ -260,6 +273,26 @@ function renderWorkbar() {
   setText(bar.querySelector('.wb-more'), more ? `${more} more` : 'Details');
   bar.querySelector('.wb-import').hidden = !jobs.some((j) => j.phone);
 }
+// While nothing is going on: one small line where the bar would be, that says whether the drive could be unplugged (the family asked for this).
+// The app answers it (server.drive_saved): no task at work, and everything written through to the drive.
+function savedLine(busyNow) {
+  let el = document.getElementById('saved-line');
+  if (!el) {
+    el = h('div', { id: 'saved-line', role: 'status', hidden: true });
+    document.body.appendChild(el);
+  }
+  const d = S.drive;
+  el.hidden = busyNow || WORK.saved == null || !d || !$('header.top');
+  if (el.hidden) return;
+  const own = d.label === 'Home folder' || /^C:$/i.test(d.letter || '');  // photos on the computer itself: nothing to unplug
+  const words = !WORK.saved ? 'Saving…' : own ? 'All changes saved' : 'All changes saved. Safe to unplug';
+  if (el.dataset.says === words) return;
+  el.dataset.says = words;
+  el.title = own || !WORK.saved ? '' : 'Everything you did is on the drive. Close the app, eject the drive on your computer, then unplug it.';
+  put(el, WORK.saved ? icon('check') : null, words);
+}
+let savedTimer = null;
+function savedSoon() { clearTimeout(savedTimer); savedTimer = setTimeout(watchJobs, 400); }  // after a change: ask at once, not at the next round
 window.addEventListener('resize', () => { if (WORK.jobs.length > 1) renderWorkbar(); });
 const PHONE_JOBS = ['phone_import', 'phone_wifi'];
 const onPhonesPage = () => S.view === 'manage' && S.tool === 'phones';
@@ -342,6 +375,7 @@ async function apiSend(path, body, wait, signal) {
     throw e;
   }
   stillThere(path, data);
+  if (body !== undefined && !/^\/api\/(jobs|folders|second-copy)\//.test(path)) savedSoon();
   if (data.match_later && path !== '/api/status') matchFacesSoon();
   return data;
 }
@@ -491,7 +525,7 @@ const photoQuery = (extra = {}) => queryString({ nodocs: '1', ...(withVideos() |
 async function boot() {
   const st = await api('/api/status');
   S.support = st.support_email;
-  S.os = st.os; S.inBrowser = st.in_browser;
+  S.os = st.os; S.inBrowser = st.in_browser; S.asksItself = st.asks_itself;
   if (st.match_later) matchFacesSoon();  // the app was closed before that was done
   if (st.scan && (st.scan.waiting || ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state))) {
     // only somebody who has no photos to look at yet sees the page that waits for them
@@ -1270,7 +1304,9 @@ async function watchJobs() {
   clearTimeout(jobsTimer);
   if (!$('header.top')) return;  // no library open
   const st = await api('/api/jobs').catch(() => null);
-  if (!st) { jobsTimer = setTimeout(watchJobs, 5000); return; }  // no answer: keep what's shown, ask again
+  if (!st) { WORK.saved = null; savedLine(savesOn() || WORK.jobs.length > 0); jobsTimer = setTimeout(watchJobs, 5000); return; }  // no answer: keep what's shown, ask again
+  WORK.saved = st.saved;
+  WORK.stops = st.stops;
   jobsKeep(st);
   const live = st.jobs.filter((j) => ['working', 'paused', 'waiting', 'stopping'].includes(j.state) && (j.total || j.note || j.state === 'paused'));  // one that was paused before a restart hasn't counted yet
   if (live.length) {
@@ -1284,7 +1320,7 @@ async function watchJobs() {
   if (typeof window.phonesWatch === 'function') window.phonesWatch(live);
   if (typeof window.secondCheckWatch === 'function') window.secondCheckWatch(st.jobs);
   renderWorkbar();
-  jobsTimer = setTimeout(watchJobs, live.length ? 1500 : 5000);
+  jobsTimer = setTimeout(watchJobs, live.length || st.saved === false ? 1500 : 5000);
 }
 function openJobs() {
   const box = h('div', { class: 'jobs' });
@@ -1632,7 +1668,7 @@ const SOMEBODY = { no: 'No people', yes: 'With people', maybe: 'Maybe people' };
 function activeFilters() {
   const list = [];
   const one = (k, label) => { if (S.f[k] != null) list.push([label, () => { S.f[k] = null; }]); };
-  one('year', `Year ${S.f.year}`);
+  one('year', S.f.year ? yearsChip(S.f.year) : '');
   one('kind', { photo: 'Photos', video: 'Videos', document: 'Documents' }[S.f.kind] || S.f.kind);
   one('camera', `Camera: ${S.f.camera}`);
   one('priority', PRIORITY_LABEL[S.f.priority] || S.f.priority);
@@ -1760,8 +1796,7 @@ async function loadFacets(attempt = 0) {
   if (note) add(side, note);
   const toggle = (k, val) => { S.f[k] = String(S.f[k]) === String(val) ? null : val; refreshPhotos(); };
   if (f.unread) add(side, unreadNote());
-  section('Years', f.years.map((y) => facet(y.y + (y.unsure === y.n ? ' ~' : ''), y.n, () => String(S.f.year) === String(y.y), () => toggle('year', y.y),
-    y.unsure ? `${y.unsure} of these have approximate dates` : null)), 'years', 12);
+  section('Year', [yearPicker(f.years, f.undated, S.f.year, (years) => { S.f.year = years; refreshPhotos(); })].filter(Boolean), 'years');
   const kinds = Object.fromEntries(f.kinds.map((k) => [k.kind, k.n]));
   section('Type', [
     facet('Photos', kinds.photo || 0, () => S.f.kind === 'photo', () => toggle('kind', 'photo')),
@@ -3811,7 +3846,7 @@ async function fixDateDialog(ids, after) {
 // _PhotoLibrary\Archive, out of searches and the Photos views but easy to put back; Delete removes them
 // for good. That dialog is the only question for a few photos; a whole page (opts.page) or more than MANY_AT_ONCE gets a second one before
 // they're deleted (the family asked for this). Both go on in the background (archiveJob), and the page stays where it was. opts.archived: they're archived already, so only
-// deleting for good is offered.
+// deleting for good is offered. opts.archiveOnly: into the Archive and nothing else (Duplicates, dupRemove).
 const MANY_AT_ONCE = 20;
 function deleteFlow(sets, after, opts = {}) {
   sets = sets.filter((s) => s.ids.length);
@@ -3821,6 +3856,16 @@ function deleteFlow(sets, after, opts = {}) {
   const kept = sets.some((s) => s.keep_id);
   const files = plural(n, 'file');
   const many = !!opts.page || n > MANY_AT_ONCE;
+  if (opts.archiveOnly) {
+    return modal(`Remove ${plural(n, 'photo')}?`, h('div', { class: 'archive-choice' },
+      opts.intro ? h('p', {}, opts.intro) : null,
+      h('p', {}, `${n === 1 ? 'It goes' : 'They go'} to the Archive on this drive. You can put ${n === 1 ? 'it' : 'them'} back any time. `,
+        infoTip((kept ? 'Tags, stories and the best date go to a photo you keep. ' : '') + 'To free up space, delete them for good in Manage › Clean up › Archive.')),
+      opts.also || null),
+    (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
+      if (await archiveJob('archive', sets, n, after, e.currentTarget, false, { done: opts.done })) close();
+    } }, `Remove ${plural(n, 'photo')}`)]);
+  }
   let shut;
   const del = h('button', { class: 'danger', onclick: async (e) => {
     if (many) { shut(); deleteForGood(sets, n, after, opts); return; }
@@ -4065,8 +4110,8 @@ function reviewSizer() {
 }
 // Duplicates sets and blurry photos for Swipe review (swipe.js)
 const swipeable = (g) => !g.items.some((x) => x.part_of);
-function swipeDupes(groups, keep, after) {
-  swipeReview(groups.filter(swipeable).map((g) => ({ key: g.key, items: g.items, suggest: keep[g.key],
+function swipeDupes(groups, after) {
+  swipeReview(groups.filter(swipeable).map((g) => ({ key: g.key, items: g.items, suggest: dupKeep(g) || g.keep,
     label: [g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`,
       g.people ? 'people in it' : g.maybe ? 'maybe people' : '', g.burst ? 'burst' : ''].filter(Boolean).join(' · ') })), { onDone: after });
 }
@@ -4074,7 +4119,7 @@ function swipeDupes(groups, keep, after) {
 // Pages of 60 sets (the family asked for this in 2.3): "Select this page" never reaches photos on another
 // page, and picks are cleared when the page changes, so nothing out of sight is archived or deleted.
 const DUP_PER = 60;
-const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), page: 0, keep: {}, data: null, gone: new Set(), looks: null, who: null, reload: null };
+const DUP = { tier: 'exact', show: 'all', picked: new Set(), skipped: new Set(), page: 0, keep: {}, choice: new Map(), settled: new Set(), data: null, gone: new Set(), looks: null, who: null, reload: null };
 const TIER_HELP = {
   exact: 'The very same photo, saved more than once. You lose nothing by removing the extras.',
   same: 'Nearly the same picture. A few may be taken moments apart, so look before you remove any.',
@@ -4083,7 +4128,7 @@ const TIER_HELP = {
 const KEEP_HELP = {
   exact: 'Suggested: the best name and folder.',
   same: 'Suggested: the best name and folder.',
-  similar: 'Suggested: sharp, eyes open, looking at the camera.',
+  similar: 'Suggested: sharp, eyes open, looking at the camera. Blurry ones, ones with closed eyes and smaller copies start as Remove.',
 };
 const DUP_SHOW = [['all', 'All'], ['people', 'With people'], ['maybe', 'Maybe people'], ['nopeople', 'No people'], ['blurry', 'All of them blurry']];
 const PEOPLE_HELP = 'The app looks for people in every photo, also from behind. Where it isn\'t sure, the set is under “Maybe people”. '
@@ -4104,9 +4149,50 @@ function whoLine(v, fresh) {
   setTimeout(tick, 4000);
   return el;
 }
-// photos that would go from a set: everything but the one kept. (Photos in the Archive are in no set.)
-// (one file of a DVD, a phone's backup or a program never goes on its own)
-const dupExtras = (g, keep) => g.items.filter((x) => x.id !== keep && !x.part_of).map((x) => x.id);
+// Keep or Remove, for every photo of a set by itself (the family asked for this: several look-alikes can stay). Copies start with one
+// kept; look-alikes all start as Keep, apart from the ones the app found to be worse (`worse`: blurry, eyes closed, a smaller copy).
+// A choice holds on other pages and tabs too (DUP.choice). One file of a DVD, a phone's backup or a program never goes on its own, and
+// of a DVD that is here twice (dupOne) one is kept and the other goes whole, so there it is still one choice (DUP.keep).
+const dupOne = (g) => (g.disc_pairs || []).length > 0;
+const choiceKey = (g, x) => `${g.kind}:${x.id}`;
+function dupGoes(g, x) {
+  if (x.part_of || g.stays) return false;
+  if (dupOne(g)) return x.id !== dupKeep(g);
+  const said = DUP.choice.get(choiceKey(g, x));
+  return said ? said === 'remove' : x.id !== g.keep && (g.kind !== 'similar' || !!x.worse);
+}
+const dupStay = (g) => g.items.filter((x) => !dupGoes(g, x));
+// the photo that gets the tags, stories and best date of the ones that go: the suggested one if it stays. null: none stays
+function dupKeep(g) {
+  if (dupOne(g)) return g.items.some((x) => x.id === DUP.keep[g.key]) ? DUP.keep[g.key] : g.keep;
+  const stay = dupStay(g);
+  return stay.length ? (stay.find((x) => x.id === g.keep) || stay[0]).id : null;
+}
+const dupExtras = (g) => g.items.filter((x) => dupGoes(g, x)).map((x) => x.id);
+// Several photos of a set stay: somebody looked at them and wants them all, so what is left isn't offered again. It is remembered
+// for exactly those photos: with Undo, or when one couldn't go, the whole set is there again.
+const dupSeveral = (g) => !g.items.some((x) => x.part_of) && dupStay(g).length > 1;
+const keyOf = (items) => items.map((x) => x.id).sort((a, b) => a - b).join(',');
+function dupSettle(groups) {
+  const keys = [];
+  for (const [g, stay] of groups) {
+    const key = keyOf(stay);
+    if (DUP.settled.has(key)) continue;
+    keys.push(key);
+    DUP.settled.add(key);
+    if (DUP.data) { DUP.data.kept_all += 1; DUP.data.kept_keys[g.tier].push(key); }
+  }
+  if (keys.length) guard(() => api('/api/duplicates/keep-all', { keys }));
+}
+// "Remove 7 photos", for one set or the selected ones: into the Archive, never deleted for good from here (the family asked for this)
+function dupRemove(groups, after, opts = {}) {
+  const sets = groups.map((g) => ({ ids: dupExtras(g), keep_id: dupKeep(g) }));
+  const several = groups.filter((g) => dupExtras(g).length && dupSeveral(g)).map((g) => [g, dupStay(g)]);
+  const none = groups.filter((g) => !dupKeep(g)).length;
+  return deleteFlow(sets, () => { dupSettle(several); after(); }, { ...opts, archiveOnly: true,
+    intro: none ? h('b', { class: 'warn' }, groups.length === 1 ? 'No photo in this set stays.' : `In ${plural(none, 'set')}, no photo stays.`) : null,
+    also: several.length ? h('p', {}, 'The photos you keep won\'t be shown as look-alikes again.') : null });
+}
 // While the photos are compared (minutes on a drive with many), the page that waits for it says how far it is and how
 // long it still takes. `el` is replaced by the page itself when the answer is in.
 function comparingPanel(title) {
@@ -4132,7 +4218,7 @@ function comparingPanel(title) {
 }
 // The list as it was loaded, without the photos that went since (dupes._narrowed does the same): nothing is compared again.
 function dupLeft(r) {
-  if (!DUP.gone.size) return r;
+  if (!DUP.gone.size && !DUP.settled.size) return r;
   const tiers = {};
   for (const [k, t] of Object.entries(r.tiers)) tiers[k] = { ...t, sets: 0, extra_files: 0, bytes: 0 };
   const groups = [];
@@ -4140,8 +4226,9 @@ function dupLeft(r) {
     if (g.items.some((x) => DUP.gone.has(x.id))) {
       const items = g.items.filter((x) => !DUP.gone.has(x.id));
       if (items.length < 2) continue;
-      g = { ...g, items, key: items.map((x) => x.id).sort((a, b) => a - b).join(','), keep: items.some((x) => x.id === g.keep) ? g.keep : items[0].id };
+      g = { ...g, items, key: keyOf(items), keep: items.some((x) => x.id === g.keep) ? g.keep : items[0].id };
     }
+    if (DUP.settled.has(g.key)) continue;
     const t = tiers[g.tier], extra = g.items.filter((x) => x.id !== g.keep);
     t.sets += 1; t.extra_files += extra.length; t.bytes += extra.reduce((a, x) => a + (x.size || 0), 0);
     groups.push(g);
@@ -4169,9 +4256,6 @@ async function viewDuplicates(v, again) {
   // after the photo's own page, where it may have been turned or given a date: the list stays until the new one is in
   const fresh = () => guard(loadDuplicates).then(reload);
   const inTier = r.groups.filter((g) => g.tier === DUP.tier);
-  // set key -> id chosen to keep (starts with the app's suggestion). A choice made here holds on other pages and tabs too.
-  const keep = {};
-  for (const g of r.groups) keep[g.key] = g.items.some((x) => x.id === DUP.keep[g.key]) ? DUP.keep[g.key] : g.keep;
   const showFn = { all: () => true, people: (g) => g.people, maybe: (g) => !g.people && g.maybe, nopeople: (g) => !g.people && !g.maybe, blurry: (g) => g.all_blurry };
   const groups = inTier.filter((g) => !DUP.skipped.has(g.key) && showFn[DUP.show](g));
   const pages = Math.max(1, Math.ceil(groups.length / DUP_PER));
@@ -4192,11 +4276,11 @@ async function viewDuplicates(v, again) {
   const renderBar = () => {
     headHeight();
     const picked = [...DUP.picked].map((k) => byKey[k]).filter(Boolean);
-    const files = picked.reduce((a, g) => a + dupExtras(g, keep[g.key]).length, 0);
-    const can = onPage.filter((g) => dupExtras(g, keep[g.key]).length);  // a whole DVD goes with its own button
+    const files = picked.reduce((a, g) => a + dupExtras(g).length, 0);
+    const can = onPage.filter((g) => dupExtras(g).length);  // a whole DVD goes with its own button
     const allOn = can.length && can.every((g) => DUP.picked.has(g.key));
     put(bar,
-      h('span', {}, files ? h('b', {}, `${plural(files, 'photo')} selected to remove`) : !can.length ? null : h('span', { class: 'muted small' }, 'Tick the sets to clean up. The photo marked Keep always stays.')),
+      h('span', {}, files ? h('b', {}, `${plural(picked.length, 'set')} selected`) : h('span', { class: 'muted small' }, 'Press Keep or Remove under each photo. You can keep as many as you like.')),
       h('span', { class: 'spacer' }),
       safe.length && !allOn ? h('button', { title: DUP.tier === 'similar'
         ? 'Ticks the sets on this page where the others are only smaller copies, with no people in them.'
@@ -4210,10 +4294,8 @@ async function viewDuplicates(v, again) {
       reviewSizer(),
       pager(),
       groups.slice(DUP.page * DUP_PER).some(swipeable) ? h('button', { class: 'primary swipe-go', title: 'Go through the sets one at a time, on the whole screen',
-        onclick: () => swipeDupes(groups.slice(DUP.page * DUP_PER), keep, reload) }, 'Swipe review') : null,
-      h('button', { class: 'danger', disabled: !files, onclick: () => deleteFlow(picked.map((g) => ({ ids: dupExtras(g, keep[g.key]), keep_id: keep[g.key] })), reload,
-        { intro: 'The photo marked Keep in each set stays.', page: picked.length > 1 && picked.length === can.length }) },
-      'Archive or delete…'));
+        onclick: () => swipeDupes(groups.slice(DUP.page * DUP_PER), reload) }, 'Swipe review') : null,
+      h('button', { class: 'danger dup-go', disabled: !files, onclick: () => dupRemove(picked, reload) }, files ? `Remove ${plural(files, 'photo')}` : 'Remove photos'));
   };
   const syncTicks = () => {
     for (const [k, c] of Object.entries(cards)) { const b = c.querySelector('input.pick'); if (b) b.checked = DUP.picked.has(k); c.classList.toggle('picked', DUP.picked.has(k)); }
@@ -4223,7 +4305,7 @@ async function viewDuplicates(v, again) {
   const showSel = h('select', { 'aria-label': 'Show' }, DUP_SHOW.map(([k, label]) => h('option', { value: k, selected: DUP.show === k },
     `${label} (${count(k).toLocaleString()})`)));
   showSel.addEventListener('change', () => { DUP.show = showSel.value; DUP.page = 0; DUP.picked.clear(); reload(); });
-  for (const g of onPage) { cards[g.key] = dupCard(g, keep, renderBar, reload, fresh); add(list, cards[g.key]); }
+  for (const g of onPage) { cards[g.key] = dupCard(g, renderBar, reload, fresh); add(list, cards[g.key]); }
   put(v, h('main', { class: 'content' },
     h('h2', { style: { marginTop: 0 } }, 'Duplicates'),
     allPanel(),
@@ -4235,13 +4317,13 @@ async function viewDuplicates(v, again) {
       h('div', { style: { flex: 1 } }, TIER_HELP[DUP.tier], ' ',
         infoTip(KEEP_HELP[DUP.tier] + ' Later hides a set until next time. Not duplicates hides it for good.'
           + (r.kept_all ? ` ${r.kept_all.toLocaleString()} hidden that way so far.` : ''))),
-      h('div', { class: 'tier-side' }, h('div', { class: 'row' }, showSel, infoTip(PEOPLE_HELP)), allButton(DUP.tier, groups, keep, reload))),
+      h('div', { class: 'tier-side' }, h('div', { class: 'row' }, showSel, infoTip(PEOPLE_HELP)), allButton(DUP.tier, groups, reload))),
     whoLine(v, fresh),
     looks && looks.state === 'working' ? h('p', { class: 'small warn' }, `Still comparing older photos: ${looks.done.toLocaleString()} of ${looks.total.toLocaleString()}`) : null,
     r.kept_keys[DUP.tier].length ? h('p', { class: 'small muted dup-hidden' }, `${plural(r.kept_keys[DUP.tier].length, 'set')} hidden with “Not duplicates”. `,
       h('button', { class: 'link', onclick: async (e) => {
         if (!await busy(e.currentTarget, 'Bringing them back…', () => guard(async () => { await api('/api/duplicates/keep-all', { keys: r.kept_keys[DUP.tier], on: false }); await loadDuplicates(); return true; }))) return;
-        for (const k of r.kept_keys[DUP.tier]) DUP.skipped.delete(k);
+        for (const k of r.kept_keys[DUP.tier]) { DUP.skipped.delete(k); DUP.settled.delete(k); }
         reload();
       } }, 'Show them again')) : null,
     DUP.skipped.size ? h('p', { class: 'small muted' }, 'Some are put off for later. ',
@@ -4267,7 +4349,7 @@ function stuckLine(stuck) {
       n > 50 ? h('li', { class: 'muted' }, `and ${(n - 50).toLocaleString()} more`) : null));
 }
 
-function dupCard(g, keepMap, onPick, reload, fresh) {
+function dupCard(g, onPick, reload, fresh) {
   const card = h('div', { class: 'panel dup' + (DUP.picked.has(g.key) ? ' picked' : ''), 'data-key': g.key });
   const maxPx = Math.max(...g.items.map(mp));
   // it was saved as "Not duplicates": off the page, and counted in the line that brings such sets back
@@ -4277,9 +4359,17 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
     if (v && v._skip) v._skip(g.key); else card.remove();
   };
   const render = () => {
-    const keep = keepMap[g.key];
-    const others = dupExtras(g, keep);
+    const keep = dupKeep(g), one = dupOne(g);
+    const others = dupExtras(g);
     const kept = g.items.find((x) => x.id === keep);
+    const loose = g.stays || one ? [] : g.items.filter((x) => !x.part_of);  // the ones with a Keep and a Remove of their own
+    // a set somebody changed is selected with it, so the button at the top takes every set they went through
+    const choose = (items, what) => {
+      for (const x of items) DUP.choice.set(choiceKey(g, x), what);
+      if (dupExtras(g).length) DUP.picked.add(g.key); else DUP.picked.delete(g.key);
+      card.classList.toggle('picked', DUP.picked.has(g.key));
+      render(); onPick();
+    };
     const parts = g.items.filter((x) => x.part_of && x.id !== keep);
     const pairs = g.disc_pairs || [];
     const disc = parts.find((x) => pairs.some(([go, stay]) => go === x.id && stay === keep));
@@ -4295,11 +4385,11 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
           : g.maybe === 'maybe' ? h('span', { class: 'badge grey', title: 'The app isn\'t sure if there is somebody in these photos. Look before you choose.' }, 'Maybe people')
             : g.maybe ? h('span', { class: 'badge grey', title: 'The app hasn\'t looked for people in these photos yet.' }, 'Not checked for people yet') : null,
         g.all_blurry ? h('span', { class: 'badge grey' }, 'All blurry') : null,
-        g.resized ? h('span', { class: 'badge grey', title: 'The others are smaller copies of the one marked Keep' }, 'Smaller copies') : null,
+        g.resized ? h('span', { class: 'badge grey', title: 'The others are smaller copies of the suggested one' }, 'Smaller copies') : null,
         g.dates_differ ? h('span', { class: 'badge warnb' }, 'Dates differ') : null,
         h('span', { class: 'spacer' }),
-        g.dates_differ && kept.taken_at ? h('button', { onclick: async () => {
-          const r = await guard(() => api('/api/tags', { ids: others, date_from: keep }));
+        g.dates_differ && kept && kept.taken_at ? h('button', { onclick: async () => {
+          const r = await guard(() => api('/api/tags', { ids: g.items.filter((x) => x.id !== keep && !x.part_of).map((x) => x.id), date_from: keep }));
           if (r) { for (const x of g.items) if (x.id !== keep) { x.taken_at = kept.taken_at; x.date_source = 'user'; } g.dates_differ = false; render(); toast('They all have the same date now.'); }
         } }, 'Use the kept photo\'s date for all') : null,
         g.kind === 'exact' || g.items.some((x) => x.part_of) ? null : h('button', { title: 'Not duplicates, but they belong together? Give them all the same tags, date, event or story.', onclick: () => tagTogether(g, {
@@ -4312,22 +4402,26 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
         h('button', { class: 'link', title: 'They are different photos. Hide this set for good.', onclick: async () => {
           if (await guard(() => api('/api/duplicates/keep-all', { keys: [g.key] }))) { hideForGood(); toast('Kept all of them. This set won\'t show up again.'); }
         } }, 'Not duplicates'),
-        g.items.some((x) => x.part_of) ? null : h('button', { class: 'danger subtle', title: 'For photos you don\'t want at all, such as memes.',
-          onclick: () => deleteFlow([{ ids: g.items.map((x) => x.id), keep_id: null }], reload, { intro: `All ${g.items.length} photos in this set go. None of them is kept.` }) }, `Archive or delete all ${g.items.length}`),
-        parts.length && !others.length ? null : h('button', { class: 'danger', disabled: !others.length, onclick: () => deleteFlow([{ ids: others, keep_id: keep }], reload) }, `Archive or delete the other ${others.length}`),
         disc ? h('button', { class: 'danger disc-go', onclick: () => discFlow(disc, kept, reload) }, `Archive or delete the other ${disc.disc_kind}…`) : null),
       parts.length ? h('p', { class: 'small muted disc-note' }, disc
         ? `This ${disc.disc_kind} is on your drive twice. To remove the extra one, press “Archive or delete the other ${disc.disc_kind}”.`
         : g.stays ? `${g.stays} To hide this set, press “Not duplicates”.` : (pairs.length ? `Only the other ${kept.disc_kind || 'DVD'} is complete, so that's the one to keep. Mark it Keep to remove this one.`
           : `${parts.length === 1 ? 'The other one is' : 'The others are'} part of ${parts[0].part_of}, which stops working without it, so ${parts.length === 1 ? 'it stays' : 'they stay'}.`
-            + (kept.part_of ? '' : ` To remove this one instead, mark the other one Keep.`))) : null,
+            + (kept && kept.part_of ? '' : ' To remove the first one instead, press Remove under it.'))) : null,
       h('div', { class: 'dup-tiles' }, g.items.map((x) => {
         const big = mp(x) && mp(x) === maxPx;
         const folder = x.folder || x.path.slice(0, Math.max(0, x.path.length - x.filename.length - 1));
-        return h('div', { class: 'dup-tile' + (x.id === keep ? ' keep' : '') },
+        const goes = dupGoes(g, x);
+        return h('div', { class: 'dup-tile' + (goes ? ' goes' : one && x.id !== keep ? '' : ' keep') + (one ? ' one' : '') },
           x.thumb ? h('img', { src: thumbSrc(x.id, x.thumb), alt: x.filename, loading: 'lazy', onclick: () => openViewerList(g.items, g.items.indexOf(x), fresh, 'dupes') }) : h('div', { class: 'fd-noimg' }),
-          g.stays ? null : h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { keepMap[g.key] = DUP.keep[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep'),
-          x.why && x.why.length ? h('div', { class: 'why' }, x.why.map((w) => h('span', { class: 'badge ok', title: x.id === g.keep ? 'Why the app suggests this one' : '' }, w))) : null,
+          one ? h('label', { class: 'small' }, h('input', { type: 'radio', name: `keep-${g.key}`, checked: x.id === keep, onchange: () => { DUP.keep[g.key] = x.id; render(); onPick(); } }), x.id === keep ? ' Keep this one' : ' Keep')
+            : loose.includes(x) ? h('div', { class: 'dup-choice', role: 'group', 'aria-label': `Keep or remove ${x.filename}` },
+              h('button', { class: 'dup-keep' + (goes ? '' : ' on'), 'aria-pressed': String(!goes), onclick: (e) => again(e, () => choose([x], 'keep')) }, 'Keep'),
+              h('button', { class: 'dup-out' + (goes ? ' on' : ''), 'aria-pressed': String(goes), onclick: (e) => again(e, () => choose([x], 'remove')) }, 'Remove')) : null,
+          x.why && x.why.length || x.id === g.keep && loose.length > 1 || x.worse && x.id !== g.keep ? h('div', { class: 'why' },
+            x.id === g.keep && loose.length > 1 ? h('span', { class: 'badge ok', title: KEEP_HELP[g.kind] }, 'Suggested') : null,
+            (x.why || []).map((w) => h('span', { class: 'badge ok', title: x.id === g.keep ? 'Why the app suggests this one' : '' }, w)),
+            x.worse && x.id !== g.keep ? h('span', { class: 'badge grey' }, x.worse) : null) : null,
           h('div', { class: 'dup-name', title: x.filename }, x.filename),
           h('div', { class: 'small' },
             x.kind === 'video' ? `Video${x.duration_ms ? ` · ${fmtLength(x.duration_ms)}` : ''}${x.width ? ` · ${x.width}×${x.height}` : ''}`
@@ -4339,7 +4433,20 @@ function dupCard(g, keepMap, onPick, reload, fresh) {
           x.people || x.maybe === 'maybe' || x.user_tags || x.blurry ? h('div', { class: 'small' },
             [x.uncounted ? 'People in it' : x.people ? plural(x.people, 'person', 'people') : x.maybe === 'maybe' ? 'Maybe a person' : '', x.user_tags ? `${plural(x.user_tags, 'tag')} from your family` : '', x.blurry ? `${x.blur_pct}% blurry` : ''].filter(Boolean).join(' · ')) : null,
           h('div', { class: 'small muted dup-path', title: x.path }, folder || '(top folder)'));
-      })));
+      })),
+      !loose.length && !others.length ? null : h('div', { class: 'row dup-foot' },
+        loose.length && !keep ? h('span', { class: 'warn small' }, 'No photo in this set stays.') : null,
+        h('span', { class: 'spacer' }),
+        loose.length && others.length ? h('button', { class: 'link', onclick: () => choose(loose, 'keep') }, 'Keep all in this set') : null,
+        loose.length > others.length ? h('button', { class: 'link', onclick: () => choose(loose, 'remove') }, 'Remove all') : null,
+        h('button', { class: 'danger dup-remove', disabled: !others.length, onclick: () => dupRemove([g], reload) }, others.length ? `Remove ${plural(others.length, 'photo')}` : 'Remove photos')));
+  };
+  // the card is drawn again after a choice: the same button keeps the focus, for whoever uses the keyboard
+  const again = (e, fn) => {
+    const at = [...card.querySelectorAll('.dup-choice button')].indexOf(e.currentTarget);
+    fn();
+    const b = card.querySelectorAll('.dup-choice button')[at];
+    if (b) b.focus({ preventScroll: true });
   };
   render();
   return card;
@@ -5179,7 +5286,7 @@ async function untilUpdated(from) {
     let st = null;
     try { st = await api('/api/update'); } catch (e) { gone++; }
     if (st) {
-      if (st.current !== from) { location.reload(); return; }
+      if (st.current !== from) { S.reloading = true; location.reload(); return; }
       if (st.state === 'idle' && st.available === false && i > 3) { UPD.status = st; renderUpdateBar(); return; }
       UPD.status = st; renderUpdateBar();
       if (st.state === 'failed' || (st.state === 'idle' && UPD.dismissed === st.latest)) return;  // (or "Later" was pressed)

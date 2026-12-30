@@ -56,7 +56,7 @@ OVERRIDES = ("auto", "off", "on")
 FREE_POSTS = {
     "/api/open", "/api/close", "/api/drive-folder", "/api/documents/open",
     "/api/library/repair",  # a damaged library is put right with or without a key (only while it's damaged)
-    "/api/other-copies/close", "/api/focus", "/api/quit", "/api/update/install", "/api/desktop-icon",
+    "/api/other-copies/close", "/api/focus", "/api/quit", "/api/window/close", "/api/window/stay", "/api/update/install", "/api/desktop-icon",
     "/api/scan", "/api/scan/cancel", "/api/scan/carry-on", "/api/faces/scan", "/api/faces/cancel",
     "/api/faces/answer", "/api/faces/delete",  # nobody needs a key to say no to face data, or to have it deleted
     "/api/people-look",  # only looks which photos have somebody in them, for the filter

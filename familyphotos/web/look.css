@@ -163,7 +163,7 @@ aside.side h3 { font-family: var(--type); color: var(--accent-deep); letter-spac
 .rv-tile { background: var(--card); border-radius: 3px; padding: 6px 6px 0; box-shadow: var(--shadow); }
 .rv-img { border-radius: 1px; }
 .dup-tile { background: var(--card); border-radius: 4px; }
-.dup-tile.keep { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.dup-tile.one.keep { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .blur-tile { background: var(--card); border-radius: 4px; }
 .face { border-radius: 50%; border-width: 3px; border-color: var(--print); box-shadow: var(--shadow); }
 table.list th { font-family: var(--type); color: var(--accent-deep); letter-spacing: .04em; }

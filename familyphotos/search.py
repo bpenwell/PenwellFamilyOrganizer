@@ -471,6 +471,21 @@ def _between(lib: Library, lo: str, hi: str) -> tuple[str, list]:
     return f"(({main}) OR {more})", [lo, hi, *margs]
 
 
+def years_picked(lib: Library, text: str) -> tuple[str, list]:
+    """The Year list: "1996", several ("1996,1998") and "none" for photos without a date."""
+    picked = [y.strip() for y in text.split(",")]
+    years = sorted({int(y) for y in picked if re.fullmatch(r"\d{4}", y)})
+    parts, args = ["p.taken_at IS NULL"] if "none" in picked else [], []
+    first = 0
+    for n, y in enumerate(years):
+        if n + 1 == len(years) or years[n + 1] != y + 1:  # years in a row are one range, which the date index answers
+            sql, more = _between(lib, f"{years[first]:04d}", f"{y + 1:04d}")
+            parts.append(sql)
+            args += more
+            first = n + 1
+    return "(" + (" OR ".join(parts) or "0") + ")", args
+
+
 def _on(cut: str, values: list) -> tuple[str, list]:
     """A sure date, main or other, whose month ("6,2") or month and day ("6,5") is one of these."""
     qs = ",".join("?" * len(values))
@@ -795,8 +810,7 @@ def build_where(lib: Library, params: dict, chips: list[dict]) -> tuple[str, lis
                      " AND t.grp IN ('People','Pets') AND t.name=? COLLATE NOCASE)")
         args.append(params["person"][0])
     if params.get("year"):
-        y = int(params["year"][0])
-        sql, dargs = _between(lib, f"{y:04d}", f"{y + 1:04d}")  # a range uses the date index
+        sql, dargs = years_picked(lib, params["year"][0])
         where.append(sql)
         args.extend(dargs)
     if params.get("kind"):
@@ -889,6 +903,15 @@ def _with_other_years(c, where: str, args: list, years: list[dict]) -> list[dict
                        f" WHERE {where} AND substr(COALESCE(p.taken_at,''),1,4)!=substr(d.day,1,4) GROUP BY 1", args):
         by.setdefault(r["y"], {"y": r["y"], "n": 0, "unsure": 0})["n"] += r["n"]
     return sorted(by.values(), key=lambda y: y["y"], reverse=True)
+
+
+def _years(c, where: str, args: list) -> tuple[list[dict], int]:
+    """How many photos each year has, the newest first, and how many have no date."""
+    years = c.execute(
+        f"SELECT substr(p.taken_at,1,4) y, COUNT(*) n, SUM(p.date_source IN ('folder','suspect','file')) unsure"
+        f" FROM photos p WHERE {where} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC", args).fetchall()
+    undated = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {where} AND p.taken_at IS NULL", args).fetchone()[0]
+    return _with_other_years(c, where, args, [dict(r) for r in years]), undated
 
 
 def _narrow(c, where: str, args: list) -> tuple[str, list]:
@@ -1096,19 +1119,20 @@ def facets(lib: Library, params: dict) -> dict:
     """Counts for the sidebar, narrowed by the current search."""
     q = (params.get("q") or [""])[0]
     chips = parse_query(lib, q)
-    where, args = build_where(lib, params, chips)
     c = lib.conn()
+    # the list of years has every year the other filters leave, so more can be ticked beside the ones that are
+    if params.get("year"):
+        any_year = {k: v for k, v in params.items() if k != "year"}
+        where, args = _narrow(c, *build_where(lib, any_year, chips))
+        years, undated = _years(c, where + without(hide_kinds(params, chips)), args)
+    where, args = build_where(lib, params, chips)
     where, args = _narrow(c, where, args)
     # the Type counts are worked out before videos and documents are left out, so the page can say how many there are
     kinds = c.execute(f"SELECT p.kind, COUNT(*) n FROM photos p WHERE {where} GROUP BY p.kind", args).fetchall()
     hidden = hide_kinds(params, chips)
     where += without(hidden)
-    years = c.execute(
-        f"SELECT substr(p.taken_at,1,4) y, COUNT(*) n, SUM(p.date_source IN ('folder','suspect','file')) unsure"
-        f" FROM photos p WHERE {where} AND p.taken_at IS NOT NULL GROUP BY y ORDER BY y DESC",
-        args,
-    ).fetchall()
-    years = _with_other_years(c, where, args, [dict(r) for r in years])
+    if not params.get("year"):
+        years, undated = _years(c, where, args)
     if where == LIVE + without(hidden) and not args:
         # nothing picked (the usual sidebar): count each tag straight from its index, leaving out the
         # few missing files, instead of looking up every tagged photo (about 2.5x faster on 100k photos)
@@ -1135,7 +1159,8 @@ def facets(lib: Library, params: dict) -> dict:
     for r in tags:
         groups.setdefault(r["grp"], []).append({"id": r["id"], "name": r["name"], "n": r["n"]})
     return {
-        "years": [dict(r) for r in years],
+        "years": years,
+        "undated": undated,
         "tags": groups,
         "cameras": [dict(r) for r in cameras],
         "kinds": [dict(r) for r in kinds],

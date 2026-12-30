@@ -11,19 +11,20 @@ const ALL_WORDS = {
 };
 
 // What goes: every extra of these sets, apart from photos in folders the app leaves alone, and (unless `documents`) ones beside documents.
-function allPlan(groups, keep, documents) {
-  const p = { sets: [], groups: [], n: 0, bytes: 0, never: 0, documents: 0, people: 0, maybe: 0 };
+function allPlan(groups, documents) {
+  const p = { sets: [], groups: [], several: [], empty: 0, n: 0, bytes: 0, never: 0, documents: 0, people: 0, maybe: 0 };
   for (const g of groups) {
-    const picked = g.items.find((x) => x.id === keep[g.key]);
-    const keepId = picked ? picked.id : g.keep;
+    const keepId = dupKeep(g);
+    if (!keepId) { p.empty += 1; continue; }  // nothing of it stays: only with its own button
     const goes = g.items.filter((x) => {
-      if (x.id === keepId) return false;
+      if (x.id === keepId || !x.part_of && !dupGoes(g, x)) return false;
       if (x.held === 'never' || x.part_of) { p.never += 1; return false; }
       if (x.held === 'documents') { p.documents += 1; return !!documents; }
       return true;
     });
     if (!goes.length) continue;
     p.sets.push({ ids: goes.map((x) => x.id), keep_id: keepId });
+    if (dupSeveral(g) && goes.length === dupExtras(g).length) p.several.push([g, dupStay(g)]);
     p.groups.push({ stays: g.items.find((x) => x.id === keepId), goes });
     p.n += goes.length;
     p.bytes += goes.reduce((a, x) => a + (x.size || 0), 0);
@@ -33,10 +34,10 @@ function allPlan(groups, keep, documents) {
 }
 
 // The button on the tab. Without the ones beside documents there may be nothing left: then the dialog still offers those.
-function allButton(tier, groups, keep, after) {
-  const p = allPlan(groups, keep, false);
+function allButton(tier, groups, after) {
+  const p = allPlan(groups, false);
   if (!p.n && !p.documents) return null;
-  return h('button', { class: 'danger dup-all', onclick: () => allFlow(tier, groups, keep, after) },
+  return h('button', { class: 'danger dup-all', onclick: () => allFlow(tier, groups, after) },
     p.n ? `Archive or delete all ${p.n.toLocaleString()}…` : 'Archive or delete all…');
 }
 
@@ -52,7 +53,7 @@ function allSample(p) {
   }));
 }
 
-function allFlow(tier, groups, keep, after) {
+function allFlow(tier, groups, after) {
   let documents = false;
   const show = DUP_SHOW.find(([k]) => k === DUP.show);
   const body = h('div', { class: 'dup-all-ask' });
@@ -60,10 +61,9 @@ function allFlow(tier, groups, keep, after) {
   const modalBox = () => body.closest('.modal');
   let p, archive, forGood;
   const draw = () => {
-    p = allPlan(groups, keep, documents);
+    p = allPlan(groups, documents);
     put(body,
-      !p.n ? null : h('p', {}, h('b', {}, p.sets.length === 1 ? 'The photo marked Keep stays.' : `In each of the ${plural(p.sets.length, 'set')}, the photo marked Keep stays.`),
-        ` ${p.n === 1 ? 'The other one goes' : 'The others go'} (${fmtBytes(p.bytes)}).`),
+      !p.n ? null : h('p', {}, h('b', {}, 'The photos marked Keep stay.'), ` ${p.n === 1 ? 'The one marked Remove goes' : `The ${p.n.toLocaleString()} marked Remove go`} (${fmtBytes(p.bytes)}).`),
       tier === 'similar' ? h('p', { class: 'warn' }, 'Look-alikes can be different photos, taken moments apart. Look through the sets first if you aren\'t sure.') : null,
       tier === 'same' ? h('p', { class: 'warn' }, 'A few of these may be two photos taken a moment apart.') : null,
       allSample(p),
@@ -72,6 +72,7 @@ function allFlow(tier, groups, keep, after) {
         p.maybe ? `${plural(p.maybe, 'set')} may have people in the photos.` : '',
         infoTip('To leave those out, close this and select “No people” under Show.')) : null,
       p.never ? h('p', { class: 'small muted' }, `${plural(p.never, 'more photo')} ${p.never === 1 ? 'stays, because it is in a folder' : 'stay, because they are in folders'} the app leaves alone.`) : null,
+      p.empty ? h('p', { class: 'small muted' }, `${plural(p.empty, 'set')} where you keep no photo ${p.empty === 1 ? 'isn\'t' : 'aren\'t'} part of this. Use the button under ${p.empty === 1 ? 'it' : 'each one'}.`) : null,
       p.documents ? h('label', { class: 'dup-all-docs' }, h('input', { type: 'checkbox', checked: documents, onchange: (e) => { documents = e.target.checked; draw(); body.querySelector('.dup-all-docs input').focus(); } }),
         ` Also ${p.documents === 1 ? '1 photo that sits' : `${p.documents.toLocaleString()} photos that sit`} beside documents`,
         infoTip('They may belong to school or work papers.')) : null,
@@ -97,14 +98,14 @@ function allSure(action, tier, p, after) {
   let go;
   const start = async (close) => {
     if (!typed() || go.disabled) return;
-    const started = await archiveJob(action, p.sets, p.n, after, go, false, { tier });
+    const started = await archiveJob(action, p.sets, p.n, () => { dupSettle(p.several); after(); }, go, false, { tier });
     go.disabled = !typed();
     if (started) close();
   };
   modal(del ? `Delete ${photos} for good?` : `Archive ${photos}?`, h('div', { class: 'dup-all-sure' },
     h('p', {}, del ? 'They\'re removed from the drive and won\'t be in the Recycle Bin or Trash. ' : 'They leave your library and wait in Manage › Clean up › Archive. ',
       h('b', {}, del ? 'This can\'t be undone.' : 'You can put them all back.')),
-    h('p', {}, p.sets.length === 1 ? 'One photo stays.' : `One photo stays in each of the ${plural(p.sets.length, 'set')}.`),
+    h('p', {}, 'The photos marked Keep stay.'),
     del ? h('label', {}, h('span', {}, 'Type DELETE to go on'), word) : null),
   (close) => {
     go = h('button', { class: del ? 'danger' : 'primary', disabled: del, onclick: () => start(close) }, `${del ? 'Delete' : 'Archive'} ${photos}`);

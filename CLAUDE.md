@@ -177,6 +177,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     that deletes for good, archives or puts back (`action`), one confirmed `_Batch` after the other: what is confirmed meanwhile is added (`add`).
     The page hides photos at once (`archiveJob`, `GOING` in app.js) and never waits. An open photo that goes makes room for the next one (`viewerGone`), and picked photos leave the Photos tab in place (`gridDrop`). `server._after_removals` takes what went out of the last list
     (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more
+    On the page every photo of a set has its own Keep and Remove (`dupGoes` in app.js; the family asked for this, so several look-alikes can stay): copies start with one kept, look-alikes all as Keep apart
+    from the `worse` ones (blurry, eyes closed, a smaller copy). "Remove 7 photos" (`dupRemove`) only archives. Several kept are saved like "Not duplicates" (`dupSettle`), so they aren't asked about again
   * `together.py` "Tag all 16" on a set in Duplicates (`web/together.js`, not on exact copies): look-alikes that belong together, such as the pages of a diary, get tags, a date, an event and a story
     in one save (`server.tag_together`), and the set is hidden like "Not duplicates" unless that box is unticked. One Undo for all of it, kept in memory only (on the drive it would name photos hidden later); what somebody changed since stays
   * `splitevents.py` the panel on top of Events (`web/splitevents.js`): events that hold photos from different times, each part shown with its photos and dates, split together with one Undo (memory only,
@@ -338,6 +340,10 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     The scan reads the folders with the latest dates in their names first (`scanner.newest_first`)
   * `web/boxes.js` the boxes on Manage (Your checklist, Long tasks, Import, Clean up, People and tags, Share and back up, Settings and help) and the page each opens;
     every new entry in `TOOLS` needs a place in `BOXES` (a test checks). Every count in a status is on a line of its own (`statusLines` splits at " · "; the family asked for this)
+  * `web/yearpick.js` the Year list on Photos and Videos (one list to open, not a row for every year; the family asked for this). `year` in a search can be "1996,1998,none" (`search.years_picked`);
+    the list always has every year the other filters leave
+  * the small line at the bottom left, "All changes saved. Safe to unplug" (`savedLine` in app.js; the family asked for this): only true when `server.drive_saved` says so (no task at work, the catalog written
+    through to the drive). Closing the window while photos are being read asks first (`server.closing_stops`, `desktop._closing`, `askToClose`); a second press always closes
   * `web/icons.js` the app's own icons (`icon('lock')`, `withIcon('check', 'Keep')`), solid and bold like the logo. Drawn in and made by `tools/make_app_icons.py`; sizes in
     `web/icons.css`. Never an emoji or a sign from a font in their place (the family asked for this; `tests/test_icons.py` checks)
   * `assets/` app icon (`kinshelf.ico`, made from `web/logo.svg` and, at 32 px and below, `web/favicon.svg` by `tools/make_icons.py`);
@@ -378,7 +384,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * Archived photos (`photos.status='archived'`) are left out of everything a "live photos" query covers: use
   `status NOT IN ('missing','archived')`, never just `!='missing'`. They stay in only on purpose: Similar
   photos (marked) and the Archive page under Manage. Never in Duplicates (the family asked for this): there a photo that came in later is offered beside the one kept before (`dupes.kept_before`). The scan leaves them alone.
-  Every review that removes photos goes through `deleteFlow` in app.js, which offers Archive or Delete for good: one question for a few photos, a second one only for a whole page or more than 20 (the family asked for this).
+  Every review that removes photos goes through `deleteFlow` in app.js, which offers Archive or Delete for good (the sets of Duplicates only Archive): one question for a few photos, a second one only for a whole page or more than 20 (the family asked for this).
 * Hidden photos (`vault.py`) must leave nothing readable on the drive: the file, preview, catalog rows (with
   `secure_delete`), tile and face caches, stories.json and Claude's work files lose every trace, and the original is
   wiped only after its sealed copy reads back the same. Never store the passcode, the recovery code or the key on disk.
