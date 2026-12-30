@@ -77,9 +77,12 @@ The reasoning is in the market research doc (Hand-Down Drive market feasibility)
 
 ## The blog
 
-One useful post a week, at `/blog`. Each post is its text in `blog/<slug>.html`, a line in `blog/posts.json` and a picture drawn from
+One or two useful posts a week, at `/blog`. Each post is its text in `blog/<slug>.html`, a line in `blog/posts.json` and a picture drawn from
 `blog/pictures/<slug>.html`. `python website/tools/make_blog.py --pictures` writes the pages, the list, the feed (`/blog.xml`) and the newest
 post on the home page into `site/`; commit them too. The sitemap reads `posts.json`. Leave out `--pictures` when only words changed.
+
+Posts written ahead wait outside this repo, because it is public. `python website/tools/release_post.py <folder>` puts one in, dated today,
+and links to it from older posts.
 
 * Open every page a post links to, and say so in the post when sources disagree or a step wasn't tried.
 * Never change a slug after publishing. Set `updated` only after a real change. No prices in a post: link to `/#prices`.

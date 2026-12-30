@@ -3,6 +3,7 @@ import ast
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -212,6 +213,49 @@ def test_blog_posts_have_what_they_need():
         assert f'href="blog-{p["slug"]}"' in text("blog.html") and "drafted with AI help" in text(f"blog-{p['slug']}.html")
     assert f'href="blog-{posts[0]["slug"]}"' in text("index.html")
     ET.fromstring(text("blog.xml"))
+
+
+def test_a_waiting_post_is_released_whole_or_not_at_all(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(HERE / "tools"))
+    import make_blog
+    import release_post
+
+    shutil.copytree(HERE / "blog", tmp_path / "blog")
+    (tmp_path / "site" / "assets" / "blog").mkdir(parents=True)
+    for page in ("index.html", *GUIDES, *BLOG_PAGES):
+        shutil.copyfile(SITE / page, tmp_path / "site" / page)
+    monkeypatch.setattr(make_blog, "BLOG", tmp_path / "blog")
+    monkeypatch.setattr(make_blog, "SITE", tmp_path / "site")
+    folder = tmp_path / "waiting"
+    folder.mkdir()
+    old = make_blog.posts()[0]["slug"]
+    post = {"slug": "a-new-one", "title": "Boxes & albums", "description": "d", "summary": "s", "picture_alt": "p",
+            "related": [GUIDES[0].removesuffix(".html"), f"blog-{old}"], "linked_from": [old],
+            "edits": [{"file": f"site/{GUIDES[0]}", "old": "</h1>", "new": "</h1><!-- blog-a-new-one -->"}]}
+    (folder / "body.html").write_text("<p>Hello</p>", "utf-8")
+    (folder / "picture.html").write_text("x", "utf-8")
+    (folder / "picture.jpg").write_bytes(b"x")
+
+    before = (tmp_path / "blog" / "posts.json").read_text("utf-8")
+    (folder / "post.json").write_text(json.dumps({**post, "linked_from": ["not-out-yet"]}), "utf-8")
+    with pytest.raises(SystemExit, match="not-out-yet"):
+        release_post.release(folder, "2099-01-05")
+    assert (tmp_path / "blog" / "posts.json").read_text("utf-8") == before and not (tmp_path / "blog" / "a-new-one.html").exists()
+
+    (folder / "post.json").write_text(json.dumps({**post, "edits": [{**post["edits"][0], "old": "not on the page"}]}), "utf-8")
+    with pytest.raises(SystemExit, match="is there 0 times"):
+        release_post.release(folder, "2099-01-05")
+    assert (tmp_path / "blog" / "posts.json").read_text("utf-8") == before and not (tmp_path / "blog" / "a-new-one.html").exists()
+
+    (folder / "post.json").write_text(json.dumps(post), "utf-8")
+    assert release_post.release(folder, "2099-01-05") == "a-new-one"
+    site = tmp_path / "site"
+    assert "<p>Hello</p>" in (site / "blog-a-new-one.html").read_text("utf-8")
+    assert '<a href="blog-a-new-one">Boxes &amp; albums</a>' in (site / f"blog-{old}.html").read_text("utf-8")
+    assert 'href="blog-a-new-one"' in (site / "index.html").read_text("utf-8") and "linked_from" not in (tmp_path / "blog" / "posts.json").read_text("utf-8")
+    assert "blog-a-new-one" in (site / GUIDES[0]).read_text("utf-8")
+    with pytest.raises(SystemExit, match="published already"):
+        release_post.release(folder, "2099-01-05")
 
 
 @pytest.mark.parametrize("page", ["index.html", *GUIDES, *BLOG_PAGES])

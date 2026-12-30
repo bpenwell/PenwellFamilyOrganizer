@@ -22,7 +22,7 @@ from pathlib import Path
 WEBSITE = Path(__file__).resolve().parents[1]
 BLOG, SITE = WEBSITE / "blog", WEBSITE / "site"
 URL = "https://handdowndrive.com"
-NAME, ABOUT = "Photo tips", "Short, practical help with family photos: scans, phones, drives and names. One new post a week."
+NAME, ABOUT = "Photo tips", "Short, practical help with family photos: scans, phones, drives and names. A new post or two a week."
 MARKS = re.compile(r"(<!-- blog:newest -->\n).*?([ \t]*<!-- /blog:newest -->)", re.S)
 MAKER = {"@type": "Organization", "name": "Hand-Down Drive", "url": URL + "/"}
 
@@ -99,7 +99,10 @@ def crumbs(*steps: tuple[str, str]) -> dict:
 
 
 def heading(name: str) -> str:
-    """A guide's own title, for the links to it."""
+    """The title of a guide or another post, for the links to it."""
+    for post in posts():
+        if name == f"blog-{post['slug']}":
+            return escape(post["title"])
     return re.search(r"<h1>(.*?)</h1>", (SITE / f"{name}.html").read_text("utf-8"))[1]
 
 
@@ -120,7 +123,7 @@ def post_page(post: dict) -> str:
 {(BLOG / f"{post['slug']}.html").read_text("utf-8").strip()}
 <p><a class="btn" href="download" data-track="cta_clicked" data-track-cta="blog_{post["slug"]}">Try Hand-Down Drive free</a></p>
 
-<h2>Related guides</h2>
+<h2>Read next</h2>
 <ul>
 {links}<li><a href="blog">All blog posts</a></li>
 </ul>
@@ -198,15 +201,19 @@ def draw() -> None:
         b.close()
 
 
-def main() -> None:
-    if "--pictures" in sys.argv[1:]:
-        draw()
-    made = build()
+def write(made: dict[str, str]) -> None:
     for old in SITE.glob("blog-*.html"):   # a post taken out of posts.json
         if old.name not in made:
             old.unlink()
     for name, text in made.items():
         (SITE / name).write_text(text, "utf-8", newline="\n")
+
+
+def main() -> None:
+    if "--pictures" in sys.argv[1:]:
+        draw()
+    made = build()
+    write(made)
     print("wrote", ", ".join(made))
 
 
