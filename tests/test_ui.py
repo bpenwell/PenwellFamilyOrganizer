@@ -71,7 +71,10 @@ def settle(pg):
 
 
 def year_facet(pg, year):
-    return pg.locator("#side .facet", has_text=str(year)).first
+    """The year in the Year list, which is opened first."""
+    if not pg.locator("#side .yp-list").count():
+        pg.click("#side .yp-btn")
+    return pg.locator(f"#side .yp-rows [data-pick='{year}']")
 
 
 def test_select_and_clear_year(page):
@@ -83,11 +86,11 @@ def test_select_and_clear_year(page):
     assert "year=2005" in page.url
     assert page.locator("#chips .chip", has_text="Year 2005").count() == 1
     # clicking the selected year again clears it
-    page.locator("#side .facet.on").first.click()
+    page.locator("#side .yp-rows .year input:checked").first.click()
     settle(page)
     assert total(page) == everything
     assert "year=" not in page.url
-    assert page.locator("#side .facet.on").count() == 0
+    assert page.locator("#side .yearpick.on").count() == 0
     # the × on the filter chip clears it too
     year_facet(page, 2005).click()
     settle(page)
@@ -102,10 +105,10 @@ def test_fast_double_click_ends_unfiltered(page):
     for _ in range(3):
         year_facet(page, 2005).click()
         page.wait_for_timeout(30)
-        page.locator("#side .facet", has_text="2005").first.click()
+        year_facet(page, 2005).click()
     settle(page)
     assert total(page) == everything
-    assert page.locator("#side .facet.on").count() == 0
+    assert page.locator("#side .yearpick.on").count() == 0
     assert "year=" not in page.url
 
 
@@ -116,12 +119,12 @@ def test_back_forward_and_clear_after_back(page):
     in_2005 = total(page)
     page.go_back()
     settle(page)
-    assert total(page) == everything and page.locator("#side .facet.on").count() == 0
+    assert total(page) == everything and page.locator("#side .yearpick.on").count() == 0
     page.go_forward()
     settle(page)
-    assert total(page) == in_2005 and page.locator("#side .facet.on").count() == 1
+    assert total(page) == in_2005 and page.locator("#side .yearpick.on").count() == 1
     # a filter restored from the address bar can still be cleared by clicking it
-    page.locator("#side .facet.on").first.click()
+    page.locator("#side .yp-rows .year input:checked").first.click()
     settle(page)
     assert total(page) == everything and "year=" not in page.url
 
@@ -135,7 +138,7 @@ def test_refresh_keeps_filter_and_it_still_clears(page):
     page.wait_for_selector(".cell")
     settle(page)
     assert total(page) == in_2005
-    page.locator("#side .facet.on").first.click()
+    year_facet(page, 2005).click()
     settle(page)
     assert total(page) == everything
 
@@ -156,7 +159,7 @@ def test_year_and_type_together(page):
     # the count can be redrawn a moment after the network goes quiet: wait for it rather than read it once
     page.wait_for_function("(n) => { const t = document.querySelector('#chips .total'); return t && parseInt(t.innerText.replace(/,/g, '')) === n; }",
                            arg=everything, timeout=5000)
-    assert total(page) == everything and page.locator("#side .facet.on").count() == 0
+    assert total(page) == everything and page.locator("#side .yearpick.on").count() == 0
 
 
 def test_slow_drive_clear_shows_at_once(page):
@@ -172,8 +175,8 @@ def test_slow_drive_clear_shows_at_once(page):
 
     page.route("**/api/photos?*", slow)
     page.route("**/api/facets?*", slow)
-    page.locator("#side .facet.on").first.click()
-    assert page.locator("#side .facet.on").count() == 0  # straight away, before the answer
+    page.locator("#side .yp-rows .year input:checked").first.click()
+    assert page.locator("#side .yearpick.on").count() == 0  # straight away, before the answer
     assert "stale" in (page.get_attribute("#grid", "class") or "")
     page.wait_for_timeout(2500)
     settle(page)
@@ -198,7 +201,7 @@ def test_failed_load_retries(page):
             route.continue_()
 
     page.route("**/api/photos?*", flaky)
-    page.locator("#side .facet.on").first.click()
+    page.locator("#side .yp-rows .year input:checked").first.click()
     page.wait_for_timeout(800)
     settle(page)
     page.unroute("**/api/photos?*")

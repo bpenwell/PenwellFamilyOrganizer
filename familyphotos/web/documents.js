@@ -39,7 +39,8 @@ function documentSearch(text) {
 }
 function openDocumentsFor(q, year, folder) {
   clearDocumentFilters();
-  DOC.q = q || ''; DOC.year = year || null; DOC.folder = folder || null;
+  // (one year at a time there)
+  DOC.q = q || ''; DOC.year = /^\d{4}$/.test(year || '') ? year : null; DOC.folder = folder || null;
   openTab('documents');
 }
 function setDoc(k, val) {

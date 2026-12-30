@@ -89,8 +89,8 @@ def test_ticked_photos_are_let_go(page):  # noqa: F811
 @needs_video
 def test_videos_tab_follows_the_same_rule(page):  # noqa: F811
     page.click("#tabs [data-tab=videos]")
-    page.wait_for_selector("#vside .facet")
-    page.locator("#vside .facet", has_text="1996").first.click()
+    page.click("#vside .yp-btn")
+    page.click("#vside [data-pick='1996']")
     settle(page)
     assert "year=1996" in page.url
     search(page, "zebra")
@@ -134,9 +134,10 @@ def test_a_searched_word_can_be_removed(page):  # noqa: F811
 def test_show_all_photos_from_the_numbers(page):  # noqa: F811
     everything = total(page)
     search(page, "birthday")
-    facet = page.locator("#side .facet").first  # the newest year with a birthday in it
-    year = facet.locator("span").first.inner_text().split()[0]
-    facet.click()
+    page.click("#side .yp-btn")
+    newest = page.locator("#side .yp-rows .year input").first  # the newest year with a birthday in it
+    year = newest.get_attribute("data-pick")
+    newest.click()
     settle(page)
     assert f"Year {year}" in page.inner_text(".counts-note")
     page.click(".counts-note button")
@@ -148,7 +149,7 @@ def test_show_all_photos_from_the_numbers(page):  # noqa: F811
 @needs_video
 def test_a_searched_word_can_be_removed_from_videos(page):  # noqa: F811
     page.click("#tabs [data-tab=videos]")
-    page.wait_for_selector("#vside .facet")
+    page.wait_for_selector("#vside .yp-btn")
     search(page, "zebra")
     assert "zebra" in page.inner_text("#vside .counts-note")
     page.locator("#vchips .chip.word button").click()

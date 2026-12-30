@@ -149,6 +149,8 @@
   "/api/close",
   "/api/focus",
   "/api/quit",
+  "/api/window/close",
+  "/api/window/stay",
   "/api/desktop-icon",
   "/api/settings",
   "/api/drive-folder",

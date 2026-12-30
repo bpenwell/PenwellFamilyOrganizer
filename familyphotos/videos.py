@@ -56,7 +56,7 @@ def _where(lib: Library, params: dict) -> tuple[str, list, list[dict], list[str]
     chips = [ch for ch in search.parse_query(lib, rest, typed=typed, stay=tape_at) if ch["type"] != "kind"]
     spoken = [ch for ch in chips if ch["type"] == "tag" or (ch["type"] == "birthday" and ch["number"] is None)]
     plain = [ch for ch in chips if ch not in spoken]
-    base = {k: v for k, v in params.items() if k in ("year", "status", "leaving")}
+    base = {k: v for k, v in params.items() if k in ("status", "leaving")}
     where, args = search.build_where(lib, base, plain)
     where += " AND p.kind = 'video'"
     phrases: list[str] = []
@@ -129,6 +129,13 @@ def find_videos(lib: Library, params: dict) -> dict:
         f" LEFT JOIN video_info vi ON vi.photo_id=p.id WHERE {where}", args)]
     for r in rows:
         r["tape"] = transcribe.tape_number(r["filename"])
+    # the list of years has every year the other filters leave, so the ones that are ticked are taken out after it is counted
+    picked = None
+    if params.get("year"):
+        sql, yargs = search.years_picked(lib, params["year"][0])
+        picked = {r[0] for r in c.execute(f"SELECT p.id FROM photos p WHERE p.kind='video' AND {sql}", yargs)}
+    any_year = rows
+    rows = [r for r in rows if picked is None or r["id"] in picked]
     # sidebar counts, before the tape filter so every tape stays listed
     tapes: dict[int, int] = {}
     for r in rows:
@@ -139,8 +146,9 @@ def find_videos(lib: Library, params: dict) -> dict:
     if params.get("tape") or m:
         want = int(params["tape"][0]) if params.get("tape") else int(m.group(1))
         rows = [r for r in rows if r["tape"] == want]
+        any_year = [r for r in any_year if r["tape"] == want]
     years: dict[str, int] = {}
-    for r in rows:
+    for r in any_year:
         y = (r["taken_at"] or "")[:4]
         if y:
             years[y] = years.get(y, 0) + 1
@@ -182,6 +190,7 @@ def find_videos(lib: Library, params: dict) -> dict:
         "total_ms": sum(known), "said": sum(1 for r in rows if r["said_lines"]),
         "facets": {
             "years": [{"y": y, "n": n} for y, n in sorted(years.items(), reverse=True)],
+            "undated": sum(1 for r in any_year if not r["taken_at"]),
             "tapes": [{"tape": t, "n": n} for t, n in sorted(tapes.items())],
             "people": sorted(people.values(), key=lambda p: (-p["n"], p["name"])),
         },

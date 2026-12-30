@@ -49,7 +49,8 @@ def test_videos_tab_in_browser(app_url):  # noqa: F811
         pg.wait_for_selector(".vcard")
         assert "#/videos" in pg.url
         assert pg.inner_text(".vcard .vlen") == "0:04"
-        assert "1996" in pg.inner_text("#vside")
+        pg.click("#vside .yp-btn")
+        assert "1996" in pg.inner_text("#vside .yp-rows")
         pg.click(".vcard .vthumb")
         pg.wait_for_selector(".viewer video")
         pg.keyboard.press("Escape")

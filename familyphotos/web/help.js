@@ -37,7 +37,7 @@
       + 'They press Open shared people in their app. Names they set themselves stay.'],
     ['See the drive on another computer', 'Close the app, unplug the drive, and plug it in there. Open the drive and double-click HandDownDrive. If it isn\'t there, or on a Mac, get the app at handdowndrive.com and select the drive in it.'],
     ['Give someone a copy', 'Plug in a second drive and go to Manage › Share and back up › Copy drive. They get your photos, names and stories, and need no key to look, search and play videos. It can be a second copy for you, too.'],
-    ['Unplug the drive safely', 'Close the app first. Then eject the drive on your computer, and unplug it when the computer says it\'s safe.'],
+    ['Unplug the drive safely', 'Everything saves by itself. Wait until the line at the bottom left says "All changes saved", and close the app. Then eject the drive on your computer, and unplug it when the computer says it\'s safe.'],
     ['My drive isn\'t in the list', 'Wait a few seconds after plugging it in, then press Refresh. If it\'s still missing, try another USB port or cable.'],
   ];
 

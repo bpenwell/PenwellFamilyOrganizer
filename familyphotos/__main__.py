@@ -173,6 +173,7 @@ def main(argv=None) -> int:
 
         t = threading.Thread(target=srv.serve_forever, daemon=True)
         t.start()
+        desktop.CLOSING["stops"] = server.closing_stops
         server.ON_SHUTDOWN.append(desktop.close_window)  # an update closes this window, the new copy opens its own
         if not desktop.run_window(url, on_closed=lambda: None):
             if args.restart:

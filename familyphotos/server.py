@@ -3417,6 +3417,7 @@ class Handler(BaseHTTPRequestHandler):
                 "pid": os.getpid(),
                 "os": platforms.system(),
                 "in_browser": bool(desktop.IN_BROWSER["url"]),  # then the page has a button that closes the app
+                "asks_itself": desktop.page_asks(),  # closing this window is a question the page asks (`closing_stops`)
                 "ffmpeg": _ffmpeg_name(),
                 "video_previews": STATE.posters.status() if STATE.posters and STATE.lib else None,
                 "look_hashes": STATE.looks.status() if STATE.looks and STATE.lib else None,
@@ -3462,7 +3463,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/jobs":
             m = jobs.memory_status()
             c = jobs.cpu_status()
-            return self._json({"limit": jobs.cpu_limit(), "cpus": jobs.CPUS, "jobs": jobs.all_status(),
+            return self._json({"limit": jobs.cpu_limit(), "cpus": jobs.CPUS, "jobs": jobs.all_status(), "saved": drive_saved(), "stops": bool(closing_stops()),
                                "whole_app": jobs.whole_app_limited(), "other_copies": diag.other_copies_lately(), "cpu_pct": c["app_pct"],
                                "slowdown": jobs.slowdown_reason(c, m), "history": jobs.usage_history(),
                                "memory": {"limit": jobs.mem_limit(), "total": m["total"], "app_bytes": m["app_bytes"],
@@ -3936,6 +3937,12 @@ class Handler(BaseHTTPRequestHandler):
             if not desktop.IN_BROWSER["url"]:
                 raise ApiError(409, "Close the window to close the app.")
             threading.Timer(0.5, close_app).start()
+            return self._json({"closing": True})
+        if path == "/api/window/stay":  # the question was closed: the next press asks again
+            desktop.CLOSING["ok"] = False
+            return self._json({"ok": True})
+        if path == "/api/window/close":  # "Close anyway" after the question the window's own button asked
+            threading.Timer(0.3, desktop.close_window).start()
             return self._json({"closing": True})
         if path == "/api/focus":
             return self._json({"focused": desktop.bring_to_front()})
@@ -5130,11 +5137,35 @@ SERVER: platforms.WebServer | None = None
 ON_SHUTDOWN: list = []  # e.g. close the desktop window
 
 
-def must_finish() -> dict | None:
-    """The task an update waits for, because the new version wouldn't go on with it by itself: what was confirmed would stay half
-    done without a word. None: restart any time. Everything else carries on when the drive opens (`_open_library`): looking for
-    photos, thumbnails, look-alikes, best shots, faces, pets, printed dates, speech to text, AI tags, and reading and sorting an import."""
-    imp, rx, sharp = STATE.phone_import, STATE.wifi, STATE.sharpening
+def drive_saved() -> bool | None:
+    """Is everything on the drive, so that it could be unplugged (None: can't tell)? No task is at work, no change is on its way, and what the catalog keeps in
+    its second file until later (`synchronous = NORMAL`) is written through to the drive. Quick when there is nothing to write."""
+    lib = STATE.lib
+    if lib is None:
+        return None
+    if jobs.user_waiting() or must_finish() or STATE.scanning() or any(j["state"] in ("working", "stopping") for j in jobs.all_status()):
+        return False
+    try:
+        busy, pages, written = lib.conn().execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+        return not busy and written == pages  # (both -1 when the catalog has no second file)
+    except (sqlite3.Error, OSError):  # the drive is gone
+        return None
+
+
+def closing_stops() -> dict | None:
+    """What somebody should know before the window closes: photos are being read, or something that doesn't go on by itself is at work.
+    `goes_on`: it does the next time the drive opens."""
+    if STATE.lib is None or STATE.closing:
+        return None
+    if job := _work_that_must_end():
+        return {"label": job["label"], "goes_on": False}
+    scan = STATE.scan_now()
+    return {"label": "Reading your photos", "goes_on": True} if scan and not scan.ctl.paused else None
+
+
+def _work_that_must_end() -> dict | None:
+    """What was confirmed and is still at work: it wouldn't go on by itself after a restart."""
+    imp, rx = STATE.phone_import, STATE.wifi
     for job, going in (
         (STATE.deleting, STATE.deleting and STATE.deleting.running),
         (STATE.vault_job, STATE.vault_job and STATE.vault_job.running()),
@@ -5150,6 +5181,16 @@ def must_finish() -> dict | None:
         if going:
             st = job.ctl.status()
             return {"label": st["label"], "eta_seconds": st["eta_seconds"], "paused": st["state"] == "paused"}
+    return None
+
+
+def must_finish() -> dict | None:
+    """The task an update waits for, because the new version wouldn't go on with it by itself: what was confirmed would stay half
+    done without a word. None: restart any time. Everything else carries on when the drive opens (`_open_library`): looking for
+    photos, thumbnails, look-alikes, best shots, faces, pets, printed dates, speech to text, AI tags, and reading and sorting an import."""
+    sharp = STATE.sharpening
+    if job := _work_that_must_end():
+        return job
     if jobs.user_waiting():
         LAST_CHANGE[0] = time.monotonic()  # a long one: what follows it counts from its end
     label = "Making sharper copies" if sharp and sharp.state == "working" else \
