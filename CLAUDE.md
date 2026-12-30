@@ -179,6 +179,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     (`as_it_is_now`) instead of comparing every photo again. `web/dupesall.js` archives or deletes a whole tab: asked twice, `still_so` checks every set once more
     On the page every photo of a set has its own Keep and Remove (`dupGoes` in app.js; the family asked for this, so several look-alikes can stay): copies start with one kept, look-alikes all as Keep apart
     from the `worse` ones (blurry, eyes closed, a smaller copy). "Remove 7 photos" (`dupRemove`) only archives. Several kept are saved like "Not duplicates" (`dupSettle`), so they aren't asked about again
+  * `broken.py` Duplicates › Damaged files (`web/damaged.js`): empty, blank, cut off or unreadable videos (`photos.broken`), found by the scan and by `posters.py` when no preview could be made. They are in no duplicate set:
+    two empty files are the same byte for byte, and one of them was "the one to keep". Trouble with the drive or a slow video is never called damage, and nothing goes by itself (`broken_ok`: left alone)
   * `together.py` "Tag all 16" on a set in Duplicates (`web/together.js`, not on exact copies): look-alikes that belong together, such as the pages of a diary, get tags, a date, an event and a story
     in one save (`server.tag_together`), and the set is hidden like "Not duplicates" unless that box is unticked. One Undo for all of it, kept in memory only (on the drive it would name photos hidden later); what somebody changed since stays
   * `splitevents.py` the panel on top of Events (`web/splitevents.js`): events that hold photos from different times, each part shown with its photos and dates, split together with one Undo (memory only,

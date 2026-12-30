@@ -19,7 +19,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, agent_prompt, ahead, ai_tags, atlas, bestshot, blur, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, downloads, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
+from . import (__version__, agent_prompt, ahead, ai_tags, atlas, bestshot, blur, broken, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, downloads, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
                metadata, onecopy, paths, people, pets, photomap, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, splitevents, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress, ready
 from .catalog import Library, now
@@ -1109,7 +1109,7 @@ _counts: dict = {}     # db_path -> what Manage's comparison last found, or the 
 _compared: dict = {}  # question -> the last comparison: what it found, and what it rested on
 OTHER_CHANGES = [0]  # goes up after every POST that may change the duplicates in another way than taking photos out
 # deletes, archiving, hiding, putting back and "Not duplicates" are worked into the last list instead of comparing every photo again
-ONLY_TAKES_OUT = frozenset({"/api/vault/hide", "/api/delete", "/api/duplicates/all", "/api/duplicates/keep-all", "/api/together", "/api/second-copy/look", "/api/delete/look"})
+ONLY_TAKES_OUT = frozenset({"/api/damaged/ok", "/api/vault/hide", "/api/delete", "/api/duplicates/all", "/api/duplicates/keep-all", "/api/together", "/api/second-copy/look", "/api/delete/look"})
 
 
 def _after_removals(lib: Library, key) -> dict | None:
@@ -1134,7 +1134,7 @@ def _after_removals(lib: Library, key) -> dict | None:
 
 def _dupes_rest_on() -> tuple:
     """Changes with everything but a delete or a hide that can make the list of duplicates another one."""
-    return (OTHER_CHANGES[0], STATE.looks.done if STATE.looks else 0,
+    return (OTHER_CHANGES[0], STATE.looks.done if STATE.looks else 0, STATE.posters.broken if STATE.posters else 0,
             *(getattr(getattr(j, "ctl", j), "state", None) for j in (STATE.scan, STATE.reorganizing, STATE.merging)))
 
 
@@ -3503,7 +3503,7 @@ class Handler(BaseHTTPRequestHandler):
             if similar and time.time() - STATE.bestshot_at > 300:  # new look-alikes since: rate their faces
                 _start_bestshot(lib)
             try:
-                return self._json(_dupes_shown(lib, similar, self.path))
+                return self._json({**_dupes_shown(lib, similar, self.path), "damaged": broken.count(lib, _leaving(lib))})
             except jobs.Stopped:
                 raise ApiError(409, "Looking for duplicates was stopped. Open this page again to start it over.")
         if path == "/api/manage":
@@ -3528,6 +3528,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/sharpen":
             return self._json({"setup": STATE.sharpen_setup.status(),
                                "job": STATE.sharpening.status() if STATE.sharpening else None})
+        if path == "/api/damaged":
+            lib = STATE.require_lib()
+            if "all" in params:  # what "Archive all" is about
+                return self._json({"ids": broken.everything(lib, _leaving(lib))})
+            return self._json(broken.page(lib, "kept" in params, int(params.get("limit", ["60"])[0]), int(params.get("offset", ["0"])[0]), _leaving(lib)))
         if path == "/api/screenshots":
             lib = STATE.require_lib()
             one = {k: v[0] for k, v in params.items()}
@@ -4083,6 +4088,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"enough": progress.set_enough(STATE.require_lib(), str(body.get("step")), body.get("on") is not False, int(body.get("left") or 0))})
             except (TypeError, ValueError):
                 raise ApiError(400, "Unknown step.")
+        if path == "/api/damaged/ok":  # "Leave them alone", or back on the list
+            lib = STATE.require_lib()
+            ids = [int(i) for i in body.get("ids") or []]
+            if not ids:
+                raise ApiError(400, "Select at least one file.")
+            return self._json(broken.set_ok(lib, ids, body.get("ok", True) is not False))
         if path == "/api/blurry/ok":
             lib = STATE.require_lib()
             ids = [int(i) for i in body.get("ids") or []]

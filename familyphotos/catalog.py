@@ -435,6 +435,10 @@ class Library:
                     from .screenshots import ensure_schema as _shots_schema
 
                     _shots_schema(c)
+                if "broken" not in cols or "broken_ok" not in cols:  # damaged files
+                    from .broken import ensure_schema as _broken_schema
+
+                    _broken_schema(c)
                 if "transcript_segments" not in have:  # speech to text for videos (v1.6.0)
                     from .transcribe import ensure_schema as _speech_schema
 

@@ -32,7 +32,7 @@ from collections import defaultdict
 
 from PIL import Image
 
-from . import diag, jobs, ownfolders, safety
+from . import broken, diag, jobs, ownfolders, safety
 from .catalog import Library, add_column, now
 from .metadata import UNCERTAIN_SOURCES
 
@@ -647,7 +647,7 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
                 "SELECT p.id, p.path, p.folder, p.filename, p.kind, p.size, p.width, p.height, p.taken_at, p.date_source,"
                 " p.thumb, p.mtime, p.quick_hash, p.sha1, p.content_key, p.sharpness, p.added_at"
                 f" FROM photos p WHERE p.id IN ({','.join('?' * len(part))}) AND p.status NOT IN ('missing','archived')"
-                " AND p.kind IN ('photo','video')", part))
+                f" AND p.kind IN ('photo','video') AND {broken.FINE}", part))
 
     # family tags per photo, in one pass (a sub-query per photo was a big part of the time on a big library)
     user_tags = dict(c.execute(
@@ -698,14 +698,15 @@ def find_groups(lib: Library, include_similar: bool = True, progress=lambda done
 
     # Only photos that share a key with another one can be copies. SQLite finds those in one pass, so the
     # sets below are worked out among the few photos that have copies instead of the whole library.
-    live = "status NOT IN ('missing','archived') AND kind IN ('photo','video')"
+    # (empty and damaged files are all alike, but they aren't copies of anything: broken.py lists them)
+    live = f"status NOT IN ('missing','archived') AND kind IN ('photo','video') AND {broken.FINE}"
     shared: set[int] = set()
     for q in (
         f"SELECT id FROM photos WHERE {live} AND sha1 IN (SELECT sha1 FROM photos WHERE {live} AND sha1 IS NOT NULL"
         " GROUP BY sha1 HAVING COUNT(*)>1)",
         f"SELECT p.id FROM photos p JOIN (SELECT size, quick_hash FROM photos WHERE {live} AND quick_hash IS NOT NULL"
         " AND quick_hash!='' GROUP BY size, quick_hash HAVING COUNT(*)>1) d ON d.size IS p.size AND d.quick_hash=p.quick_hash"
-        " WHERE p.status NOT IN ('missing','archived') AND p.kind IN ('photo','video')",
+        f" WHERE p.status NOT IN ('missing','archived') AND p.kind IN ('photo','video') AND {broken.FINE}",
         f"SELECT id FROM photos WHERE {live} AND content_key IN (SELECT content_key FROM photos WHERE {live}"
         " AND content_key LIKE 'j%' GROUP BY content_key HAVING COUNT(*)>1)",
     ):
