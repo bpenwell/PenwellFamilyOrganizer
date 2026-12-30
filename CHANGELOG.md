@@ -2,6 +2,13 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.98.0 — 2026-12-30
+
+Fixed: damaged videos that show nothing were listed as exact copies of each other. They now have a list of their own.
+
+- Open Duplicates, then "Damaged files". Each one says what is wrong with it.
+- Move them to the Archive or leave them alone. Nothing goes by itself.
+
 ## 2.97.0 — 2026-12-30
 
 You can now keep as many photos of a look-alike set as you want.
