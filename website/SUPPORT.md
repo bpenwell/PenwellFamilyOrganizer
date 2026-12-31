@@ -55,7 +55,7 @@ Run `python website/orders.py resend <email>`. If `find` shows a bounce-looking 
 
 ### "It says my key is already used on 2 computers"
 
-> Each key covers 2 of your computers. To move it, type your email in the app on the new one and click the link we email you. The page shows
+> Each key covers 2 of your computers. To move it, open the app on the new one, press **Email me a link** and click the link we email you. The page shows
 > the 2 computers with the days they were used; press **Replace** next to the one you no longer need. If family members need their
 > own, the Family plan has a key for each of them.
 
