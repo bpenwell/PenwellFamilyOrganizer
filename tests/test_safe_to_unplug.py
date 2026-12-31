@@ -1,9 +1,11 @@
 """The line that says whether the drive could be unplugged, and the question when the window is closed while photos are being read."""
+import sys
 import time
+import traceback
 
 import pytest
 
-from familyphotos import desktop, jobs
+from familyphotos import desktop, diag, jobs
 from familyphotos import server as srv_mod
 
 from .test_app import env  # noqa: F401  (fixture)
@@ -29,6 +31,16 @@ def quiet(monkeypatch):
     monkeypatch.setattr(jobs, "all_status", lambda: [])
 
 
+def what_is_left(lib):
+    """For a failure: everything `drive_saved` looks at, and what the app's threads are doing. A reader that rests while it still
+    looks at the catalog shows as fewer pages written than there are."""
+    threads = ["".join(traceback.format_stack(f)[-5:]) for f in sys._current_frames().values()]
+    return "\n".join([
+        f"changes on their way: {jobs._user_actions}, must finish: {srv_mod.must_finish()}, reading photos: {srv_mod.STATE.scanning()}",
+        f"checkpoint (busy, pages, written): {tuple(lib.conn().execute('PRAGMA wal_checkpoint(PASSIVE)').fetchone())}",
+        f"saving: {diag.holders(exclude_current=False)}", *(t for t in threads if "familyphotos" in t)])
+
+
 def test_saved_only_when_nothing_is_at_work_and_all_is_on_the_drive(app_url, monkeypatch):  # noqa: F811
     quiet(monkeypatch)
     lib = srv_mod.STATE.lib
@@ -37,7 +49,7 @@ def test_saved_only_when_nothing_is_at_work_and_all_is_on_the_drive(app_url, mon
     until = time.time() + 20
     while srv_mod.drive_saved() is not True and time.time() < until:  # something the app began by itself may still be at work
         time.sleep(0.1)
-    assert srv_mod.drive_saved() is True
+    assert srv_mod.drive_saved() is True, what_is_left(lib)
     assert lib.conn().execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()[1:] in ((0, 0), (-1, -1)) or srv_mod.drive_saved()
     with jobs.user_action():
         assert srv_mod.drive_saved() is False
