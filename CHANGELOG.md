@@ -2,6 +2,18 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.99.0 — 2026-12-31
+
+You can now archive or delete a photo right from the Slideshow.
+
+- Press the trash can at the bottom, or the Delete key. The Slideshow waits while you choose, then goes on with the next photo.
+- Archive keeps the photo on the drive, so you can put it back. Delete for good can't be undone.
+
+Fixed: changes could fail with "your library was busy" until you closed and reopened the app.
+
+- Hiding a photo starts in the background, so you can keep using the app.
+- Messages about something that went wrong now have a close button.
+
 ## 2.98.1 — 2026-12-31
 
 When your key is already used on 2 computers, the app now asks one short question and has one button to move it here.
