@@ -13,7 +13,7 @@ import re
 from .blur import blurry_sql
 from .catalog import Library
 from .metadata import UNCERTAIN_SOURCES
-from .search import full_date
+from .search import full_date, not_leaving
 
 LIVE = "p.status NOT IN ('missing','archived') AND p.kind='photo' AND p.thumb IS NOT NULL"
 SURE_DATE = "COALESCE(p.date_source, '') NOT IN (" + ",".join(f"'{s}'" for s in sorted(UNCERTAIN_SOURCES)) + ")"
@@ -47,8 +47,10 @@ def around_today(c, today: _dt.date) -> tuple[int, int]:
 
 
 def _filters(c, params: dict, today: _dt.date) -> tuple[list[str], list]:
-    """WHERE parts for the choices on the Slideshow: the theme, who is in it and which decade."""
-    where, args = [LIVE], []
+    """WHERE parts for the choices on the Slideshow: the theme, who is in it and which decade. `leaving`: photos being
+    deleted, archived or hidden right now (`server._leaving`), which are never picked."""
+    here, args = not_leaving(params.get("leaving"))
+    where = [LIVE, here]
     theme = params.get("theme")
     if theme == "day":
         w, a = _this_day(c, today, around_today(c, today)[1])
@@ -250,26 +252,27 @@ def day(lib: Library, params: dict, today: _dt.date | None = None) -> dict:
     """A day from the past: a random day (with a sure date) that has a few photos, and up to 12 of them."""
     today = today or _dt.date.today()
     c = lib.conn()
+    here, leaving = not_leaving(params.get("leaving"))
     asked = str(params.get("date") or "")
     if asked:  # one given day, all of it (the Slideshow's "The whole day")
         if not re.fullmatch(r"\d{4}-\d\d-\d\d", asked):
             raise ValueError("date must look like YYYY-MM-DD")
         nxt = (_dt.date.fromisoformat(asked) + _dt.timedelta(days=1)).isoformat()
-        rows = c.execute(f"SELECT {FIELDS} FROM photos p WHERE {LIVE} AND p.taken_at >= ? AND p.taken_at < ?"
-                         " ORDER BY p.taken_at, p.id LIMIT 500", (asked, nxt)).fetchall()
+        rows = c.execute(f"SELECT {FIELDS} FROM photos p WHERE {LIVE} AND {here} AND p.taken_at >= ? AND p.taken_at < ?"
+                         " ORDER BY p.taken_at, p.id LIMIT 500", (*leaving, asked, nxt)).fetchall()
         items = [{k: r[k] for k in r.keys() if k != "event_id"} for r in rows]
         return {"date": asked, "ago": _years_ago(asked, today), "count": len(items), "items": items, "event": None}
     skip_days = {d for d in str(params.get("skip") or "").split(",") if re.fullmatch(r"\d{4}-\d\d-\d\d", d)}
     best = None
     for _ in range(8):
-        row = _random_row(c, [LIVE, SURE_DATE, "p.taken_at >= '1800'"], [], [])
+        row = _random_row(c, [LIVE, here, SURE_DATE, "p.taken_at >= '1800'"], leaving, [])
         if not row or not row["taken_at"] or not re.match(r"\d{4}-\d\d-\d\d", row["taken_at"]):
             continue
         d = row["taken_at"][:10]
         if d in skip_days or d == today.isoformat():
             continue
         nxt = (_dt.date.fromisoformat(d) + _dt.timedelta(days=1)).isoformat()
-        n = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {LIVE} AND p.taken_at >= ? AND p.taken_at < ?", (d, nxt)).fetchone()[0]
+        n = c.execute(f"SELECT COUNT(*) FROM photos p WHERE {LIVE} AND {here} AND p.taken_at >= ? AND p.taken_at < ?", (*leaving, d, nxt)).fetchone()[0]
         if best is None or n > best[1]:
             best = (d, n, nxt)
         if n >= 4:
@@ -277,8 +280,8 @@ def day(lib: Library, params: dict, today: _dt.date | None = None) -> dict:
     if not best:
         return {"date": None, "items": []}
     d, n, nxt = best
-    rows = c.execute(f"SELECT {FIELDS}, p.quick_hash FROM photos p WHERE {LIVE} AND p.taken_at >= ? AND p.taken_at < ?"
-                     " ORDER BY COALESCE(p.priority, 0) DESC, p.taken_at, p.id", (d, nxt)).fetchall()
+    rows = c.execute(f"SELECT {FIELDS}, p.quick_hash FROM photos p WHERE {LIVE} AND {here} AND p.taken_at >= ? AND p.taken_at < ?"
+                     " ORDER BY COALESCE(p.priority, 0) DESC, p.taken_at, p.id", (*leaving, d, nxt)).fetchall()
     once: dict = {}  # a photo kept in several folders shows once, not side by side with its copies
     for r in rows:
         once.setdefault(r["quick_hash"] or r["id"], r)

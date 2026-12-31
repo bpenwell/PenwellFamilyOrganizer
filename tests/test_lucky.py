@@ -35,6 +35,15 @@ def test_pick_only_live_photos_and_skips_recent(lib):  # noqa: F811
     assert lucky.pick(lib, {"skip": ",".join(map(str, ids))})["photo"]["id"] in ids[1:]
 
 
+def test_never_one_that_is_on_its_way_out(lib):  # noqa: F811
+    ids = _live_ids(lib)
+    assert {lucky.pick(lib, {"leaving": set(ids[1:])})["photo"]["id"] for _ in range(10)} == {ids[0]}
+    assert lucky.pick(lib, {"leaving": set(ids)}) == {"photo": None}
+    day = lib.conn().execute("SELECT substr(taken_at, 1, 10) FROM photos WHERE id=?", (ids[0],)).fetchone()[0]
+    assert ids[0] not in [x["id"] for x in lucky.day(lib, {"date": day, "leaving": {ids[0]}})["items"]]
+    assert lucky.day(lib, {"leaving": set(ids)}) == {"date": None, "items": []}
+
+
 def test_some_are_different_good_photos_and_new_ones_first(lib):  # noqa: F811
     ids = _live_ids(lib)
     got = lambda **p: [x["photo"]["id"] for x in lucky.some(lib, p)["items"]]  # noqa: E731
@@ -205,6 +214,78 @@ def test_the_slideshow(page):  # noqa: F811
     assert page.query_selector(".lucky")
     page.keyboard.press("Escape")
     page.wait_for_selector(".lucky", state="detached")
+    assert not page.errors
+
+
+def test_archive_and_delete_from_the_slideshow(page):  # noqa: F811
+    home(page)
+    now = "document.querySelector('.lk-img.on:last-of-type')?.src.split('?')[0].split('/').pop()"
+    lib = srv_mod.STATE.lib  # noqa: F811
+    status = lambda i: (lib.conn().execute("SELECT status FROM photos WHERE id=?", (i,)).fetchone() or ["gone"])[0]  # noqa: E731
+    page.evaluate("window.asked = 0; const f = window.fetch; window.fetch = (u, o) => { if (/api.lucky\\?/.test(u)) window.asked++; return f(u, o); }")
+    first = page.evaluate(MID)
+    page.click(".car-play")
+    page.wait_for_selector(".lucky.playing .lk-img.on")
+    page.wait_for_function("asked === 1")
+    # it waits while the question is open, and Cancel changes nothing
+    page.click(".lk-del")
+    page.wait_for_selector(".modal .archive-choice")
+    page.wait_for_timeout(7500)
+    assert page.evaluate(now) == str(first)
+    page.click(".modal button:text-is('Cancel')")
+    assert page.query_selector(".lucky.playing") and status(first) == "ok"
+    page.mouse.move(200, 200)
+    page.mouse.move(260, 240)  # the buttons had gone, like for anybody who doesn't move the mouse
+    page.wait_for_selector(".lucky:not(.idle)")
+    # archived with the button: the next photo comes, it goes on playing, and the first is gone from Back and from the page behind
+    page.click(".lk-del")
+    page.click(".modal button.primary:text-is('Archive it')")
+    page.wait_for_function(f"{now} && {now} !== '{first}'")
+    page.wait_for_selector("#toast:has-text('Archived 1 file')")
+    assert status(first) == "archived" and page.query_selector(".lucky.playing") and page.is_disabled(".lk-back")
+    assert first not in page.evaluate("[...document.querySelectorAll('.car-tile')].map((t) => t._r.photo.id)")
+    # deleted for good with the key, on a photo gone back to: the one after it comes, not the one before
+    page.keyboard.press("p")
+    seen = [page.evaluate(now)]
+    for _ in range(2):
+        page.keyboard.press(" ")
+        page.wait_for_function(f"{now} !== '{seen[-1]}' && !document.querySelector('.lk-back').disabled")
+        page.wait_for_timeout(100)
+        seen.append(page.evaluate(now))
+    assert len(set(seen)) == 3
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_function(f"{now} === '{seen[1]}'")
+    page.keyboard.press("Delete")
+    page.click(".modal button.danger:enabled:text-is('Delete for good')")
+    page.wait_for_function(f"{now} === '{seen[2]}'")
+    page.wait_for_selector("#toast:has-text('Deleted 1 file')")
+    assert status(int(seen[1])) in ("gone", "missing") and page.query_selector(".lucky:not(.playing)")
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_function(f"{now} === '{seen[0]}'")
+    # archived on the photo's own page, opened from here: gone from the Slideshow too
+    page.keyboard.press("i")
+    page.click(".viewer button:has-text('Archive or delete')")
+    page.click(".modal button.primary:text-is('Archive it')")
+    page.wait_for_selector(".viewer", state="detached")
+    page.wait_for_function(f"{now} === '{seen[2]}'")
+    assert page.is_disabled(".lk-back")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".lucky", state="detached")
+    assert not page.errors
+
+
+def test_the_last_photo_goes_from_the_slideshow(page):  # noqa: F811
+    c = srv_mod.STATE.lib.conn()
+    c.execute("UPDATE photos SET status='archived' WHERE id != ?", (_live_ids(srv_mod.STATE.lib)[0],))
+    c.commit()
+    page.evaluate("openLucky()")
+    page.wait_for_selector(".lk-img.on")
+    page.keyboard.press("Delete")
+    page.click(".modal button.primary:text-is('Archive it')")
+    page.wait_for_selector(".lk-empty:has-text('No photos fit')")
+    assert page.is_hidden(".lk-del")
+    page.keyboard.press("Delete")
+    assert not page.query_selector(".modal")
     assert not page.errors
 
 
