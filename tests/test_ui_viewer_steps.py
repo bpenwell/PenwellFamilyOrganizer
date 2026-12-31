@@ -113,6 +113,10 @@ def test_closing_lands_on_the_last_photo(page):  # noqa: F811
 
 def test_home_page_goes_through_every_row(page):  # noqa: F811
     pg = page
+    # "A day from the past" is a random day, and some have one photo (or copies of one): always the day with the most here
+    days = pg.evaluate("S.items.filter((x) => x.taken_at).map((x) => x.taken_at.slice(0, 10))")
+    most = max(sorted(set(days)), key=days.count)
+    pg.route("**/api/lucky/day*", lambda r: r.continue_(url=r.request.url.split("?")[0] + "?date=" + most))
     pg.goto(pg.url.split("#")[0] + "#/photos")
     pg.wait_for_selector(".home-tile")
     pg.wait_for_selector(".lk-dayrow .home-tile")
