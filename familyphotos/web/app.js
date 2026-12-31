@@ -2386,6 +2386,7 @@ function viewerDrop(id) {
 async function viewerGone(it, ids = [it.id]) {
   if (!$('.viewer')) return;
   if ($('.car')) $('.car').drop(ids);
+  if (window.luckyDrop) window.luckyDrop(ids);  // the Slideshow it was opened from
   if (viewerList) {
     if (!viewerOnClose) viewerOnClose = () => { if (S.view === 'photos') refreshPhotos(); else keepScroll(renderView); };
     for (const x of ids) if (x !== it.id) { const i = viewerList.findIndex((y) => y.id === x); if (i >= 0) viewerList.splice(i, 1); }

@@ -1,10 +1,10 @@
 /* lucky.js: the Slideshow, opened from the random photos on the search page (carousel.js; it was "Surprise me", and "I'm feeling lucky" before
    that). Photos from anywhere in the library, full screen, one every few seconds, with a few words about each (when, how long ago,
-   who and how old they were, where). Space for another one, ← to go back, P to pause (while it plays the buttons go away until the mouse moves), F to make it a favorite, D to see the whole day. A theme
+   who and how old they were, where). Space for another one, ← to go back, P to pause (while it plays the buttons go away until the mouse moves), F to make it a favorite, D to see the whole day, Delete to archive or delete it. A theme
    (on this day, favorites, one event after the other), a person and a decade narrow it; a click on a name or an
    event under the photo does too. Also "A day from the past" on the search home page.
    Loaded after app.js and uses its helpers ($, h, put, add, api, apiRaw, toast, thumbSrc, mediaSrc,
-   openViewerList, MONTHS, PREF). Read-only apart from the favorite star (/api/priority). */
+   openViewerList, MONTHS, PREF, deleteFlow). It changes nothing by itself: only the favorite star (/api/priority) and Archive or delete, which asks first (deleteFlow). */
 (function () {
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const SHOW_MS = 7000, IDLE_MS = 3000;
@@ -43,7 +43,7 @@
   }
 
   // ------------------------------------------------------------------ the full-screen page
-  const L = { el: null, shown: [], at: -1, next: null, none: false, busy: false, timer: null, idle: null, playing: false, opts: null, filt: {} };
+  const L = { el: null, shown: [], at: -1, next: null, none: false, busy: false, timer: null, idle: null, playing: false, opts: null, filt: {}, went: false };
 
   function query() {
     const q = new URLSearchParams();
@@ -63,14 +63,17 @@
   // the next pick is fetched and its picture loaded while the current one is on screen, so Space is instant
   function fetchNext() {
     const key = JSON.stringify(L.filt);
+    const next = { key };
     const p = apiRaw(`/api/lucky?${query()}`).then(async (r) => {
       if (r.photo) {
+        next.id = r.photo.id;
         await preload(thumbSrc(r.photo.id, r.photo.thumb, true));
         new Image().src = mediaSrc(r.photo.id, r.photo.thumb);  // the sharp one is on its way too, so it doesn't pop in late
       }
       return r;
     });
-    L.next = { key, p };
+    next.p = p;
+    L.next = next;
     p.catch(() => {});
     return p;
   }
@@ -107,10 +110,13 @@
     show(L.shown[L.at]);
   }
 
+  // the buttons that do something with the photo on the screen, only while there is one
+  function photoButtons(on) { for (const b of L.el.querySelectorAll('.lk-fav, .lk-open, .lk-del')) b.hidden = !on; }
+
   function empty() {
     L.none = true;
     put($('.lk-stage', L.el));
-    $('.lk-fav', L.el).hidden = $('.lk-open', L.el).hidden = true;
+    photoButtons(false);
     $('.lk-back', L.el).disabled = L.at < 0;
     put($('.lk-cap', L.el), h('div', { class: 'lk-empty' },
       h('div', { class: 'lk-date' }, 'No photos fit'),
@@ -121,7 +127,7 @@
   function show(r) {
     const p = r.photo;
     L.none = false;
-    $('.lk-fav', L.el).hidden = $('.lk-open', L.el).hidden = false;
+    photoButtons(true);
     const stage = $('.lk-stage', L.el);
     const img = h('img', { class: 'lk-img', alt: p.filename || 'Photo', src: thumbSrc(p.id, p.thumb, true), draggable: 'false' });
     // drift a little, a different way each time (not when the computer asks for less motion)
@@ -203,12 +209,36 @@
     openViewerList([r.photo], 0, () => L.el && L.el.focus());
   }
 
+  function remove() {
+    const r = current();
+    if (!r) return;
+    const ids = [r.photo.id];
+    deleteFlow([{ ids, keep_id: null }], () => { if ($('.car')) $('.car').drop(ids); window.luckyDrop(ids); });
+  }
+  // Photos that were archived, deleted or hidden, here or on a photo's own page opened from here (viewerGone in app.js): never shown
+  // again, and the next one comes straight away. Until it's there no photo is `current`, so a key can't reach the one before by mistake.
+  window.luckyDrop = (ids) => {
+    if (!L.el) return;
+    const gone = new Set(ids), now = current();
+    L.went = true;
+    L.at -= L.shown.slice(0, L.at + 1).filter((r) => gone.has(r.photo.id)).length;
+    L.shown = L.shown.filter((r) => !gone.has(r.photo.id));
+    if (L.next && (!L.next.id || gone.has(L.next.id))) L.next = null;
+    if (!now || !gone.has(now.photo.id)) { $('.lk-back', L.el).disabled = L.none ? L.at < 0 : L.at <= 0; return; }
+    L.none = true;
+    photoButtons(false);
+    for (const x of $('.lk-stage', L.el).children) x.classList.remove('on');
+    put($('.lk-cap', L.el), h('div', { class: 'lk-ago' }, 'Selecting a photo…'));
+    $('.lk-back', L.el).disabled = L.at < 0;
+    another();
+  };
+
   // ---- the slideshow: a new one every few seconds. The buttons go away until the mouse moves or a key is pressed
   function restartTimer() {
     clearTimeout(L.timer);
     L.timer = setTimeout(() => {
       if (!L.el || !L.playing) return;
-      if ($('.viewer') || document.hidden) { restartTimer(); return; }
+      if ($('.viewer, .modal-bg') || document.hidden) { restartTimer(); return; }
       another();
     }, SHOW_MS);
   }
@@ -274,6 +304,7 @@
     else if (k === 'p' || k === 'P') setPlaying(!L.playing);
     else if (k === 'f' || k === 'F') toggleFav();
     else if (k === 'd' || k === 'D') wholeDay();
+    else if (k === 'Delete') remove();
     else if (k === 'i' || k === 'I' || k === 'o' || k === 'O') openHere();
     else if (k === '?') done = false; // the shortcuts list
     else done = /^[0-9a-z/]$/i.test(k); // swallow other letters and numbers so tabs don't switch underneath
@@ -288,6 +319,7 @@
     L.el = null;
     window.removeEventListener('keydown', onKey, true);
     if (L.returnFocus && L.returnFocus.isConnected) L.returnFocus.focus();
+    if (L.went) { if (S.view === 'photos') refreshPhotos(); else keepScroll(renderView); }  // the page behind may still show them
   }
 
   // `first`: the photo to begin with (the one in the middle of the search page), and it plays from there
@@ -296,7 +328,7 @@
     L.returnFocus = document.activeElement;
     L.filt = filt || PREF.get('lucky', {}) || {};
     if (L.filt.fav) L.filt = { who: L.filt.who, decade: L.filt.decade, theme: 'fav' };  // kept by an older version
-    L.shown = []; L.at = -1; L.next = null; L.none = false; L.playing = false;
+    L.shown = []; L.at = -1; L.next = null; L.none = false; L.playing = false; L.went = false;
     const btn = (cls, label, title, fn, pic) => h('button', { class: `lk-btn ${cls}`, title, 'aria-label': label, onclick: (e) => { e.currentTarget.blur(); fn(); } }, pic);
     const filtBox = h('div', { class: 'lk-filtbox' });
     L.el = h('div', { class: 'lucky', tabindex: -1, role: 'dialog', 'aria-label': 'Slideshow', onpointermove: awake, onpointerdown: awake },
@@ -313,7 +345,8 @@
           h('button', { class: 'lk-btn lk-go primary', title: 'Another random photo (Space)', onclick: (e) => { e.currentTarget.blur(); another(); } }, h('span', { class: 'lucky-die', 'aria-hidden': 'true' }, icon('dice')), ' Another one'),
           btn('lk-play', 'Play or pause', '', () => setPlaying(!L.playing), icon('play')),
           btn('lk-fav', 'Favorite', '', toggleFav, icon('starline')),
-          btn('lk-open', 'Details', 'Open the photo\'s own page: tags, date, people, map (I)', openHere, icon('info')))));
+          btn('lk-open', 'Details', 'Open the photo\'s own page: tags, date, people, map (I)', openHere, icon('info')),
+          btn('lk-del', 'Archive or delete', 'Archive or delete this photo (Delete)', remove, icon('deleted')))));
     document.body.append(L.el);
     setPlaying(false);
     window.addEventListener('keydown', onKey, true);

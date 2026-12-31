@@ -3742,7 +3742,7 @@ class Handler(BaseHTTPRequestHandler):
             from . import lucky
 
             lib = STATE.require_lib()
-            flat = {k: (v or [""])[0] for k, v in params.items()}
+            flat = {**{k: (v or [""])[0] for k, v in params.items()}, "leaving": _leaving(lib)}
             if path == "/api/lucky/options":
                 return self._json(_cached(lib, "lucky", f"{self.path} {time.strftime('%Y-%m-%d')}", lambda: lucky.options(lib)))  # (it says what there is from this day)
             try:
