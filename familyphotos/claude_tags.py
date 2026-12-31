@@ -13,8 +13,9 @@ import json
 import os
 import re
 import sqlite3
+import threading
 
-from . import paths, tagkinds, tooearly
+from . import diag, paths, tagkinds, tooearly
 from .catalog import Library, now
 
 AUTO_APPLY = 0.8  # at or above: applied; below: sent to Review
@@ -23,8 +24,20 @@ GROUPS = set(tagkinds.KINDS)
 
 # ------------------------------------------------------------------ import
 
+_IMPORTING: dict[str, threading.Lock] = {}  # one import for each library at a time: at start two threads look for new files
+
+
+def _import_lock(lib: Library) -> threading.Lock:
+    return _IMPORTING.setdefault(os.path.normcase(os.path.abspath(lib.lib_dir)), threading.Lock())
+
+
 def import_pending(lib: Library) -> dict:
     """Import every claude-tags/*.json not imported before."""
+    with _import_lock(lib):
+        return _import_pending(lib)
+
+
+def _import_pending(lib: Library) -> dict:
     c = lib.conn()
     done = {r[0] for r in c.execute("SELECT filename FROM imports")}
     results = {"files": 0, "applied": 0, "review": 0, "events": 0, "dates": 0, "skipped": 0, "errors": []}
@@ -41,8 +54,8 @@ def import_pending(lib: Library) -> dict:
             continue
         try:
             r = import_batch(lib, data)
-        except (TypeError, ValueError, AttributeError, KeyError) as e:  # an agent's slip (a word where a number goes): the other files still come in
-            c.rollback()
+        except (TypeError, ValueError, AttributeError, KeyError, sqlite3.InterfaceError, sqlite3.ProgrammingError, sqlite3.DataError,
+                sqlite3.IntegrityError) as e:  # an agent's slip (a word where a number goes): the other files still come in
             results["errors"].append(f"{name}: {e}")
             _BAD[path] = (stamp, f"it doesn't follow the format ({type(e).__name__}: {e})")
             continue
@@ -100,6 +113,15 @@ def is_note_keyword(name: str) -> bool:
 
 
 def import_batch(lib: Library, data: dict) -> dict:
+    """Save one tag file's answers. When it fails partway, what isn't committed is taken back, so the catalog is never left locked."""
+    try:
+        return _import_batch(lib, data)
+    except BaseException:
+        lib.undo_unsaved()
+        raise
+
+
+def _import_batch(lib: Library, data: dict) -> dict:
     c = lib.conn()
     r = {"applied": 0, "review": 0, "events": 0, "dates": 0, "skipped": 0}
     ids_by_path = {}
@@ -180,11 +202,14 @@ def import_batch(lib: Library, data: dict) -> dict:
                 r["notes"] = r.get("notes", 0) + 1  # a remark, not a tag
                 continue
             conf = float(t.get("confidence", 0.7))
+            note = t.get("note")
+            if note is not None and not isinstance(note, str):  # an agent wrote a list where a sentence goes
+                note = json.dumps(note, ensure_ascii=False)
             if grp == "Events":
-                st = event_tag(pid, nm, conf, t.get("note"))
+                st = event_tag(pid, nm, conf, note)
             else:
                 st = _status_for(conf)
-                lib.set_tag(pid, grp, nm, "claude", conf, st, t.get("note"))
+                lib.set_tag(pid, grp, nm, "claude", conf, st, note)
             r["applied" if st == "ok" else "review"] += 1
         if ph.get("date_estimate"):
             r["dates"] += _apply_date_estimate(lib, [pid], ph["date_estimate"])
@@ -640,6 +665,8 @@ def refresh(lib: Library, import_first: bool = True) -> dict:
     from . import licensing
 
     out: dict = {}
+    if import_first and _import_lock(lib).locked():
+        return out  # another thread is bringing them in right now, and does the rest of this too
     try:
         if import_first and licensing.unlocked_for(lib):
             out["imported"] = import_pending(lib)
@@ -647,6 +674,8 @@ def refresh(lib: Library, import_first: bool = True) -> dict:
             out["worklist"] = write_work_list(lib)
     except Exception as e:  # pragma: no cover - e.g. read-only drive
         out["error"] = f"{type(e).__name__}: {e}"
+        lib.undo_unsaved()
+        diag.record("Picking up AI tag files", e)
     return out
 
 

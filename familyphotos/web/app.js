@@ -411,6 +411,7 @@ function toast(msg, err) {
   t.classList.remove('has-action');
   // the app's own answers ("Type a name.") are not something to report
   if (err && (err.errorId || !(err.status >= 400 && err.status < 500))) t.append(' ', copyDetailsButton(err.errorId || null, 'Copy error details'));
+  if (err) t.append(h('button', { class: 'toast-close', 'aria-label': 'Close', title: 'Close', onclick: () => { clearTimeout(toastTimer); t.classList.remove('on'); } }, icon('close')));
   t.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), err ? 12000 : 3500);
