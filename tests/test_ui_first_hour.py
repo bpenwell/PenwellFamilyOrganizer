@@ -65,6 +65,7 @@ def test_damaged_photo_says_so(page):  # noqa: F811
     goto(page, "#/photos?q=broken.jpg")
     page.locator(".cell").first.click()
     page.wait_for_selector(".viewer .vcant")
+    page.wait_for_selector(".viewer .info:has-text('The file is damaged')")  # the details come in after the picture
     info = page.inner_text(".viewer .info")
     assert "The file is damaged" in info and "Error" not in info
     assert page.locator(".viewer button:text-is('Crop…'), .rotate-tools").count() == 0
