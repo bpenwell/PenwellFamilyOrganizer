@@ -617,6 +617,8 @@ main.content.archive-view { max-width: none; }
 
 /* error details and diagnostics */
 #toast.has-error.on, #toast.has-action.on { pointer-events: auto; }
+#toast.has-error { padding-right: 44px; }
+#toast .toast-close { position: absolute; top: 2px; right: 2px; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; background: none; border: 0; box-shadow: none; color: inherit; cursor: pointer; }
 #toast .copy-details { color: inherit; text-decoration: underline; margin-left: 4px; }
 .diag-text { width: 100%; min-height: 240px; max-height: 50vh; overflow: auto; font: 11px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .other-copies { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 6px; justify-items: start; }

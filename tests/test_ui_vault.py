@@ -241,3 +241,39 @@ def test_the_home_page_offers_what_wasnt_hidden_yet(page, env):  # noqa: F811
     assert page.locator(".unhidden-note").count() == 0
     assert not os.path.exists(os.path.join(env, "Pictures", "2005 Lake Trip", "DSC0001.jpg"))
     assert not page.errors
+
+
+def test_hiding_holds_nobody_up_while_the_app_is_busy(page, env):  # noqa: F811
+    from familyphotos import server as srv_mod
+
+    lib = srv_mod.STATE.lib
+    key, _ = vault.set_up(lib, PASS)
+    vault.SESSION.put(lib, key)
+    src = os.path.join(env, "Pictures", "Maine", "IMG_1001.jpg")
+    asked = []
+
+    def answer(route):  # the first time the drive is too busy to begin
+        asked.append(route)
+        if len(asked) > 1:
+            route.continue_()
+
+    page.route("**/api/vault/hide", answer)
+    _open(page, "#/photos?mode=gallery")
+    page.wait_for_selector(".cell")
+    page.locator('.cell img[alt="IMG_1001.jpg"]').click()
+    page.click(".viewer button:has-text('Hide')")
+    page.click(".modal button.primary:has-text('Hide 1 photo')")
+    # nothing has answered yet: the dialog is gone, the next photo is there and the app can be used
+    page.wait_for_selector(".modal", state="detached")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".viewer", state="detached")
+    page.wait_for_selector("#workbar.on:has-text('Hiding 2 photos')")
+    assert page.locator('.cell img[alt="IMG_1001.jpg"]').count() == 0
+    # it couldn't begin: the photo is back, and the bar offers to try again
+    asked[0].fulfill(status=503, content_type="application/json", body='{"error": "Your library was busy.", "error_id": "E1"}')
+    page.wait_for_selector("#workbar:has-text('Not saved: Hiding 2 photos')")
+    page.wait_for_selector('.cell img[alt="IMG_1001.jpg"]')
+    assert os.path.exists(src)
+    page.click("#workbar .wb-retry")
+    page.wait_for_selector("#toast:has-text('Hid 2 photos')")
+    assert not os.path.exists(src)

@@ -208,9 +208,9 @@ window.hideFlow = async function hideFlow(ids, after, opts = {}) {
   let copies = [];
   const also = h('input', { type: 'checkbox', checked: true });
   const others = h('div', { class: 'vault-copies' });
-  const go = h('button', { class: 'primary', disabled: true, onclick: async (e) => {
-    const all = also.checked ? [...ids, ...copies] : ids;
-    if (await vaultJob('hide', all, {}, () => after && after(all), e.currentTarget, opts.done)) close();
+  const go = h('button', { class: 'primary', disabled: true, onclick: () => {
+    close();
+    hideInTurn(also.checked ? [...ids, ...copies] : ids, after, opts.done);
   } }, `Hide ${plural(n, 'photo')}`);
   const close = modal(`Hide ${plural(n, 'photo')}?`, h('div', { class: 'vault-form' },
     h('p', {}, `Only your passcode or recovery code opens ${n === 1 ? 'it' : 'them'}. You can put ${n === 1 ? 'it' : 'them'} back any time.`),
@@ -244,6 +244,27 @@ async function vaultJob(action, items, body, after, btn, done) {
   watchJobs();
   followVault();
   return true;
+}
+// The dialog closes at once and the photos leave the page; asking the app to begin is a change like any other in the bar at the bottom, so
+// a busy drive holds nobody up. When it couldn't begin they come back, and the bar offers "Try again".
+function hideInTurn(ids, after, done) {
+  const going = () => { for (const id of ids) { GOING.set(id, 'hide'); DUP.gone.add(id); } };
+  going();
+  if (after) after(ids);
+  saveInTurn(`Hiding ${plural(ids.length, 'photo')}`, async () => {
+    going();
+    let st;
+    try { st = await api('/api/vault/hide', { ids, confirm: true }, SAVE_WAIT); } catch (e) {
+      for (const id of ids) { GOING.delete(id); DUP.gone.delete(id); }
+      DUP.data = null;
+      if (DUP.reload) DUP.reload();
+      if (done) done(null);
+      throw e;
+    }
+    VAULT_BATCHES.set(st.batch, { action: 'hide', ids, done });
+    watchJobs();
+    followVault();
+  });
 }
 async function followVault() {
   clearTimeout(vaultTimer);
