@@ -2,6 +2,12 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.98.1 — 2026-12-31
+
+When your key is already used on 2 computers, the app now asks one short question and has one button to move it here.
+
+- The page that says to check your email is shorter too.
+
 ## 2.98.0 — 2026-12-30
 
 Fixed: damaged videos that show nothing were listed as exact copies of each other. They now have a list of their own.
