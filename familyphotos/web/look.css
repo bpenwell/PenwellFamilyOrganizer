@@ -341,5 +341,6 @@ header.top button.free-badge { white-space: nowrap; padding: 4px 10px; font-size
 .unlock-ways .uw-check { display: flex; align-items: center; gap: 6px; font-weight: 400; }
 .unlock-ways .uw-paste { margin-top: 12px; }
 .unlock-ways .uw-paste summary { cursor: pointer; margin-bottom: 8px; }
-.unlock-ways .uw-waiting ol { margin: 8px 0; padding-left: 22px; }
-.unlock-ways .uw-waiting li { padding: 3px 0; }
+.unlock-ways .uw-waiting h3 { margin: 0 0 8px; }
+.unlock-ways .uw-other { padding: 0; }
+.licence-needed:has(.uw-waiting) > h2, .licence-needed:has(.uw-waiting) .uw-before { display: none; }

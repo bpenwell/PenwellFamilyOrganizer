@@ -923,3 +923,35 @@ def test_ui_manage_never_scrolls_sideways(page):
         tip = page.locator(".next-up h3 .info-tip")
         tip.hover()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_ui_a_key_on_two_other_computers_moves_with_one_button(page, monkeypatch):
+    """The key is known, so nobody types an email: one button, then only what to do with the email is on the screen."""
+    monkeypatch.setenv("KINSHELF_LICENCE_PUBLIC_KEY", PUBLIC)
+    monkeypatch.setenv("KINSHELF_SITE_URL", "http://127.0.0.1:9")
+    asked = []
+
+    def post(path, body):
+        asked.append((path, body))
+        return {"ask": "x", "code": "", "wait": 1800} if path == "/api/unlock/ask" else {"state": "waiting", "ok": False}
+    monkeypatch.setattr(licensing, "_site_post", post)
+    monkeypatch.setattr(licensing, "_asking", None)
+    paths.save_settings({"licence_key": key()})
+    assert licensing.count_computer(key()) is False
+    page.reload()
+    page.click(".modal.licence-choice button:has-text('Use the free version')")
+    page.click(".viewer-note button:has-text('Move my key here')")
+    page.wait_for_selector(".unlock-side .panel:first-child:has-text('Move your key here')")
+    page.evaluate("apiRaw('/api/tags', {ids: []}).catch(() => 0)")
+    dlg = page.locator(".modal.licence-needed")
+    dlg.locator("text=already used on 2 computers").wait_for()
+    assert not dlg.locator("input, a:has-text('Get a key')").count()
+    dlg.locator("button:has-text('Email me a link')").click()
+    dlg.locator(".uw-waiting:has-text('Replace')").wait_for()
+    assert [b["email"] for p, b in asked if p == "/api/unlock/ask"] == ["ann@example.com"]
+    assert not dlg.locator("text=already used on 2 computers").is_visible()
+    # somebody else's key after all: the whole question, with a box for the email
+    dlg.locator("button:has-text('Use a different key')").click()
+    dlg.locator(".uw-buyer").wait_for()
+    assert dlg.locator("a:has-text('Get a key')").count() and licensing.ask_status()["state"] == "none"
+    assert not page.errors

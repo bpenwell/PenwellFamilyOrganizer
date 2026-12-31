@@ -72,8 +72,12 @@ function thankForKey(st) {
           : 'Thank you! Your key is saved on this computer.');
 }
 
+// The key is known and fine, but on as many computers as it covers: all that's left is to move it here.
+const keyElsewhere = (st) => !!(st.keys_page && st.key && st.key.full && st.key.email);
+
 // Two ways to unlock: the buyer's email, which they approve, or the key itself. One box, wherever a key is asked for.
-function unlockWays(st, after) {
+// A key that only has to move here needs neither: one button, to the email the key belongs to. `other`: what "Use a different key" does there.
+function unlockWays(st, after, other) {
   const box = h('div', { class: 'unlock-ways' });
   let timer = null;
   const paste = () => {
@@ -113,30 +117,46 @@ function unlockWays(st, after) {
     h('div', { class: 'row' }, go, how)),
     h('details', { class: 'uw-paste' }, h('summary', {}, 'Paste the key instead'), paste()));
   };
+  const different = other || (() => form());
+  const move = (msg) => {
+    clearTimeout(timer);
+    const says = h('p', { class: 'licence-says bad small', role: 'alert', hidden: !msg }, msg || '');
+    const go = h('button', { class: 'primary', onclick: async () => {
+      go.disabled = true;
+      try { waiting(await apiRaw('/api/licence/ask', { email: st.key.email, mine: '' })); }
+      catch (err) { put(says, err.message); says.hidden = false; go.disabled = false; }
+    } }, 'Email me a link');
+    put(box, h('div', { class: 'row' }, go, h('span', { class: 'muted small' }, `We'll send it to ${st.key.email}.`)), says,
+      h('p', {}, h('button', { class: 'link uw-other', onclick: different }, 'Use a different key')));
+  };
+  const start = keyElsewhere(st) ? move : form;
   const waiting = (a) => {
     const theirs = a.mine && a.mine !== a.email;
+    const moving = start === move && !a.mine && a.email === st.key.email;
     put(box, h('div', { class: 'uw-waiting', role: 'status' },
-      h('h3', {}, theirs ? 'Ask them to check their email' : 'Now check your email'),
-      h('ol', {},
-        h('li', {}, theirs ? 'We just wrote to ' : 'Open the inbox of ', h('b', {}, a.email), '.'),
-        h('li', {}, theirs ? 'They open the email called ' : 'Open the new email called ', h('b', {}, 'Unlock Hand-Down Drive?')),
-        h('li', {}, theirs ? 'They click the link in it, then ' : 'Click the link in it, then ', h('b', {}, 'Approve'), '.')),
-      h('p', {}, 'Leave this open, and the app unlocks by itself.'),
-      h('p', { class: 'muted small' }, 'No email after a few minutes? Look in spam. Not there either? Then no key belongs to that email, so try another one.'),
-      h('button', { onclick: async () => { await apiRaw('/api/licence/ask/cancel', {}).catch(() => {}); form(); } }, 'Use a different email')));
+      h('h3', {}, theirs ? 'Ask them to check their email' : 'Check your email'),
+      h('p', {}, theirs ? 'They open ' : 'Open ', h('b', {}, 'Unlock Hand-Down Drive?'), ', sent to ', h('b', {}, a.email), theirs ? '. They click the link in it, then press ' : '. Click the link in it, then press ',
+        moving ? [h('b', {}, 'Replace'), ' next to the computer you no longer use.'] : [h('b', {}, 'Approve'), '.']),
+      h('p', {}, 'Leave this open. The app unlocks by itself.'),
+      h('p', { class: 'muted small' }, moving ? 'No email? Look in spam.' : 'No email? Look in spam. If it isn\'t there, no key belongs to that email.'),
+      h('button', { onclick: async () => {
+        clearTimeout(timer);
+        await apiRaw('/api/licence/ask/cancel', {}).catch(() => {});
+        if (moving) different(); else form();
+      } }, moving ? 'Use a different key' : 'Use a different email')));
     const look = async () => {
       if (!box.isConnected) return;  // the dialog closed: opening one again carries on
       const r = await apiRaw('/api/licence/ask').catch(() => null);
       if (!box.isConnected || !box.querySelector('.uw-waiting')) return;
       if (r && r.state === 'yes') { setLicence(r.licence); thankForKey(r.licence); if (after) after(r.licence); return; }
-      if (r && r.state === 'no') { form('They said no, so nothing was unlocked.'); return; }
-      if (r && r.state !== 'waiting') { form('Nobody approved it in time. You can ask again.'); return; }
+      if (r && r.state === 'no') { start('They said no, so nothing was unlocked.'); return; }
+      if (r && r.state !== 'waiting') { start('Nobody approved it in time. You can ask again.'); return; }
       timer = setTimeout(look, 4000);
     };
     timer = setTimeout(look, 4000);
   };
   if (!st.keys_page) { put(box, paste()); return box; }  // no website to ask
-  form();
+  start();
   apiRaw('/api/licence/ask').then((r) => {
     if (r.state === 'yes') { setLicence(r.licence); thankForKey(r.licence); if (after) after(r.licence); } else if (r.state === 'waiting') waiting(r);
   }).catch(() => {});
@@ -175,6 +195,10 @@ const lostLink = (st) => (st.keys_page ? h('a', { href: st.keys_page, target: '_
 window.viewerNote = () => {
   const st = LIC.status;
   if (!st || st.unlocked) return null;
+  if (keyElsewhere(st)) {
+    return h('section', { class: 'panel viewer-note' }, h('div', {}, st.key_problem),
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: openUnlock }, 'Move my key here')));
+  }
   return h('section', { class: 'panel viewer-note' },
     h('div', {}, h('b', {}, CAN_LOOK), ` ${NEEDS_KEY}`),
     st.key_problem ? h('p', { class: 'warn small' }, st.key_problem) : null,
@@ -301,10 +325,10 @@ function chooseVersion(st) {
     h('p', {}, 'Everything already on this drive stays, with or without a key.'),
     h('div', { class: 'version-choice' },
       h('section', { class: 'with-key' }, h('h3', {}, 'With your key'), list('adds', KEY_ADDS),
-        unlockWays(st, () => { shut(); redrawLocked(); }), st.buy_url ? h('p', { class: 'small' }, 'No key yet? ', buyLink(st)) : null),
+        unlockWays(st, () => { shut(); redrawLocked(); }), st.buy_url && !keyElsewhere(st) ? h('p', { class: 'small' }, 'No key yet? ', buyLink(st)) : null),
       h('section', { class: 'for-free' }, h('h3', {}, 'Free version'), list('can', FREE_CAN),
         h('button', { class: 'go-free', onclick: () => shut() }, 'Use the free version'))));
-  shut = modal('Do you have a product key?', body, () => [], 'licence-ask licence-choice sticky');
+  shut = modal(keyElsewhere(st) ? 'Move your key to this computer?' : 'Do you have a product key?', body, () => [], 'licence-ask licence-choice sticky');
 }
 
 // ---- Unlock everything: what Manage › Product key is while there's no key
@@ -345,6 +369,10 @@ function unlockPage(box, st) {
   const plans = h('div', { class: 'unlock-plans' });
   const buy = h('div', { class: 'row unlock-buy' }, buyLink(st, 'as-button'));
   const cell = (v) => h('td', {}, v === true ? h('span', { class: 'yes', role: 'img', 'aria-label': 'Yes' }, icon('check')) : v || h('span', { class: 'muted', 'aria-label': 'No' }, '–'));
+  const get = h('section', { class: 'panel' }, h('h3', {}, 'Get a key'), plans, buy,
+    h('p', { class: 'muted small' }, 'Your key is kept on this drive, so your other computer has it too.'));
+  const have = h('section', { class: 'panel licence-viewer' }, h('h3', {}, keyElsewhere(st) ? 'Move your key here' : 'Already bought?'), unlockWays(st, () => window.licencePanel(box)),
+    st.has_key ? h('button', { onclick: () => removeKey(() => window.licencePanel(box)) }, 'Remove key') : null);
   put(box, h('div', { class: 'unlock-page' },
     h('h2', {}, 'Unlock everything'),
     h('p', { class: 'unlock-lead' }, 'Name everyone and write down the stories while someone still remembers them. You pay once, with no monthly bill.'),
@@ -357,10 +385,7 @@ function unlockPage(box, st) {
           h('tbody', {}, COMPARE.map(([what, free, all]) => h('tr', {}, h('th', { scope: 'row' }, what), cell(free), cell(all))))),
         h('p', { class: 'muted small' }, 'Everything already on this drive stays, with or without a key.')),
       h('div', { class: 'unlock-side' },
-        h('section', { class: 'panel' }, h('h3', {}, 'Get a key'), plans, buy,
-          h('p', { class: 'muted small' }, 'Your key is kept on this drive, so your other computer has it too.')),
-        h('section', { class: 'panel licence-viewer' }, h('h3', {}, 'Already bought?'), unlockWays(st, () => window.licencePanel(box)),
-          st.has_key ? h('button', { onclick: () => removeKey(() => window.licencePanel(box)) }, 'Remove key') : null)))));
+        keyElsewhere(st) ? [have, get] : [get, have]))));
   apiRaw('/api/manage').then((m) => {
     const w = waitingFor(m);
     if (!w.length) return;
@@ -378,25 +403,33 @@ function unlockPage(box, st) {
 
 // Something the Viewer can't do: ask for a key, then the family member tries again.
 let needingKey = false;
-async function needKey(why, path) {
+async function needKey(why, path, different) {
   if (needingKey || document.querySelector('.modal.licence-needed')) return;
   needingKey = true;  // fresh every time: it says whether there's a key here that stopped working, and where to get one
   const st = (await licenceStatus()) || {};
   needingKey = false;
   const what = FEATURE_OF.find(([re]) => re.test(path || ''));
   let shut = () => {};
-  shut = modal(what ? `${what[1]} with a key` : 'This needs a product key', h('div', {},
-    st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
-    /^You've named/.test(why || '') ? h('p', {}, why) : h('p', {}, NEEDS_KEY),
-    h('p', { class: 'muted small' }, 'Nothing was lost. What you typed is still there when you close this.'),
-    h('p', { class: 'row' }, h('button', { class: 'see-all', onclick: () => { shut(); openUnlock(); } }, 'See everything a key adds'), buyLink(st)),
-    h('h3', { class: 'licence-have' }, 'Already have a key?'),
-    unlockWays(st, () => {
-      shut();
-      toast('Unlocked, thank you! Now press the same button again.');
-      redrawLocked();
-    })),
-  (close) => [h('button', { onclick: close }, 'Not now')], 'licence-needed');
+  const unlocked = () => {
+    shut();
+    toast('Unlocked, thank you! Now press the same button again.');
+    redrawLocked();
+  };
+  const kept = h('p', { class: 'muted small uw-before' }, 'What you typed is still there when you close this.');
+  const moving = keyElsewhere(st) && !different;
+  // once the email is on its way, only what to do with it is left on the screen (`uw-before` in look.css)
+  const body = moving
+    ? h('div', {}, h('p', { class: 'uw-before' }, st.key_problem), unlockWays(st, unlocked, () => { shut(); needKey(why, path, true); }))
+    : h('div', {},
+      h('div', { class: 'uw-before' },
+        st.key_problem && !different ? h('p', { class: 'warn' }, st.key_problem) : null,
+        /^You've named/.test(why || '') ? h('p', {}, why) : h('p', {}, NEEDS_KEY),
+        h('p', { class: 'row' }, h('button', { class: 'see-all', onclick: () => { shut(); openUnlock(); } }, 'See everything a key adds'), buyLink(st)),
+        h('h3', { class: 'licence-have' }, 'Already have a key?')),
+      unlockWays(different ? { ...st, key: null } : st, unlocked));
+  add(body, kept);
+  shut = modal(moving ? 'Move your key to this computer?' : what ? `${what[1]} with a key` : 'This needs a product key', body,
+    (close) => [h('button', { onclick: close }, 'Not now')], 'licence-needed');
 }
 window.needKey = needKey;
 
