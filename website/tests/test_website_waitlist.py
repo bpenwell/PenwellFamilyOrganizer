@@ -201,3 +201,25 @@ def test_export_has_the_link_name_and_no_formulas():
 def test_an_obvious_email_slip_is_asked_about(app):
     st, d = join(app, email="ann@gmial.com")
     assert st == 400 and "Did you mean ann@gmail.com?" in d["error"] and app.store.waitlist() == []
+
+
+def tips(app, **body):
+    return join(app, **{"platform": "tips", **body})
+
+
+def test_the_tips_box_is_off_until_the_switch_says_so(app):
+    assert json.loads((HERE / "backend" / "tiers.json").read_text("utf-8"))["tips_emails"] is False
+    assert json.loads(app.handle(Request("GET", "/api/tiers"))[2])["tips_emails"] is False
+    assert tips(app)[0] == 403 and app.store.waitlist() == []
+
+
+def test_tips_are_saved_with_a_yes_and_never_counted_as_waiting(app):
+    app.s.tiers["tips_emails"] = True
+    assert json.loads(app.handle(Request("GET", "/api/tiers"))[2])["tips_emails"] is True
+    assert tips(app, consent=False)[0] == 400 and tips(app, email="nope")[0] == 400
+    assert tips(app) == tips(app) == (200, {"ok": True})   # the same answer the second time
+    [row] = app.store.waitlist("tips")
+    assert row["email"] == "ann@example.com" and row["consent"] == waitlist.TIPS_CONSENT
+    assert app.mail.sent == [] and waitlist.TIPS not in waitlist.open_lists(app.s)
+    page = (HERE / "site" / "download.html").read_text("utf-8")
+    assert f'id="tips-consent">{waitlist.TIPS_CONSENT}</p>' in page and 'class="panel hidden" id="tips"' in page

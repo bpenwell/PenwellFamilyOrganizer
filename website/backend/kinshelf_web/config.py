@@ -93,6 +93,11 @@ class Settings:
                                                              and not self.stripe_live)
 
     @property
+    def tips_open(self):
+        """The optional email box on the download page (tiers.json "tips_emails")."""
+        return self.tiers.get("tips_emails") is True and self.sales_open
+
+    @property
     def deployed(self):
         """Behind CloudFront, not on somebody's computer."""
         return bool(self.origin_secret)

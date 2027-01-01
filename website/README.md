@@ -97,6 +97,10 @@ out: nobody can join them, and the export still has them.
 (`platform` / `email`, output `WaitlistTableName`). Joining sends no email. A hidden honeypot field and a
 per-address limit keep scripts out. The platforms are listed in `backend/kinshelf_web/waitlist.py`.
 
+The download page has an optional box, "Want the link by email?", kept in the same table as platform `tips`. It is hidden, and the API refuses it, until
+`tips_emails` in `tiers.json` is `true`. Saving the address is all the site does: turn it on only once those emails are really being sent (from Loops, in a team of
+its own, never the one of the company's other product). The numbers page leaves these people out of the waitlist.
+
 To write to everyone when a version ships, export the list (your own AWS credentials, read-only):
 
 ```

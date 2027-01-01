@@ -19,6 +19,11 @@ PLATFORMS = {
 COMING = ("ios", "android")   # the lists open once sales are
 CONSENT = "Email me once when it's ready. Nothing else; I can ask to be removed any time."
 
+# The optional box on the download page: kept in the same table, but nobody in it is waiting for anything, so it isn't one of the
+# PLATFORMS and the numbers page leaves it out. Off until tiers.json says "tips_emails": true.
+TIPS = "tips"
+TIPS_CONSENT = "Email me the link and 3 more emails with tips, over about 10 days. Every email has a link to stop them."
+
 
 
 def open_lists(settings):
