@@ -44,7 +44,7 @@ def test_the_link_name_survives_a_cancelled_payment(shop):
     app, page, url = shop
     # a customer's browser: one run by a program is counted as ours, under the name "mine" (analytics.js)
     page.add_init_script("Object.defineProperty(Navigator.prototype, 'webdriver', {get: () => false})")
-    page.goto(url + "/?ref=fb")
+    page.goto(url + "/prices?ref=fb")
     pay_page(page, '#tiers [data-tier="personal"]')
     page.click("text=Cancel")
     pay_page(page, "#unfinished [data-order]")
@@ -56,7 +56,7 @@ def test_the_link_name_survives_a_cancelled_payment(shop):
 
 def test_someone_who_paid_is_not_asked_to_pay_again(shop):
     app, page, url = shop
-    page.goto(url)
+    page.goto(url + "/prices")
     pay_page(page, '#tiers [data-tier="personal"]')
     page.goto(f"{url}/thanks?session={next(iter(app.store.orders))}")   # paid, but Stripe's news isn't here yet
     page.click("text=Prices")
@@ -66,7 +66,7 @@ def test_someone_who_paid_is_not_asked_to_pay_again(shop):
 
 def test_a_refunded_buyers_keys_page_has_no_null(shop):
     app, page, url = shop
-    page.goto(url)
+    page.goto(url + "/prices")
     pay_page(page, '#tiers [data-tier="personal"]')
     page.click("#mc-pay")
     page.wait_for_url("**/thanks*")
@@ -79,7 +79,7 @@ def test_a_refunded_buyers_keys_page_has_no_null(shop):
 
 def test_the_keys_page_shows_a_key_only_when_asked(shop):
     app, page, url = shop
-    page.goto(url)
+    page.goto(url + "/prices")
     pay_page(page, '#tiers [data-tier="personal"]')
     page.click("#mc-pay")
     page.wait_for_url("**/thanks*")
@@ -121,7 +121,7 @@ def test_a_third_computer_replaces_one(shop):
 
 def test_the_buyer_approves_a_relative_on_the_keys_page(shop):
     app, page, url = shop
-    page.goto(url)
+    page.goto(url + "/prices")
     pay_page(page, '#tiers [data-tier="family"]')
     page.click("#mc-pay")
     page.wait_for_url("**/thanks*")
@@ -141,7 +141,7 @@ def test_the_buyer_approves_a_relative_on_the_keys_page(shop):
 def test_the_waitlist_box_asks_which_device(shop):
     app, page, url = shop
     app.s.tiers["sales_open"] = False
-    page.goto(url)
+    page.goto(url + "/prices")
     page.wait_for_selector("#tiers [data-waitlist]")
     page.evaluate("Object.defineProperty(navigator, 'userAgent', {configurable: true, get: () => 'Mozilla/5.0 (iPhone)'})")
 
@@ -156,7 +156,7 @@ def test_the_waitlist_box_asks_which_device(shop):
             page.wait_for_selector("#wait-done:not(.hidden)")
             page.click("#wait-done [data-close-wait]")
         return chosen
-    hero = ".hero [data-waitlist]"
+    hero = "#tiers [data-want=personal]"
     assert join(hero, "a@example.com") is None and page.is_visible("#wait-ask")   # nothing picked: the browser asks for it
     assert app.store.waitlist() == []
     page.click("#wait [data-close-wait]")
@@ -171,7 +171,7 @@ def test_the_waitlist_box_asks_which_device(shop):
 
 def test_once_on_sale_the_box_offers_no_windows_list(shop):
     app, page, url = shop
-    page.goto(url)
+    page.goto(url + "/prices")
     page.wait_for_selector("#tiers [data-order]")
     page.click("[data-waitlist=ios]")
     assert page.is_checked("[value=ios]") and not page.is_visible("[value=windows]") and not page.is_visible("[value=unsure]")
@@ -185,7 +185,7 @@ def test_the_thank_you_page_says_two_drives_before_deleting(shop):
     app, page, url = shop
     page.goto(url + "/thanks")
     assert not page.is_visible("#th-safe")
-    page.goto(url)
+    page.goto(url + "/prices")
     pay_page(page, '#tiers [data-tier="personal"]')
     page.click("#mc-pay")
     page.wait_for_selector("#th-safe:not(.hidden)")
@@ -194,21 +194,58 @@ def test_the_thank_you_page_says_two_drives_before_deleting(shop):
 
 def test_an_ad_opens_the_page_with_its_own_words(shop):
     app, page, url = shop
-    plain = "Your phone is full. Keep your photos on a hard drive you own."
-    for ref, head, tapes_line in (("", plain, True), ("ad-full", plain, True), ("ad-tapesx", plain, True),
-                                  ("ad-tapes-2", "You paid to digitize them. Now watch them.", False),
-                                  ("ad-story", "My dad had 40,000 photos of us. I'd never gone through them.", True),
-                                  ("ad-bill", "Your photos shouldn't come with a monthly bill.", True),
-                                  ("ad-names", "Name the faces once. Hand down the whole story.", True)):
+    story, phone = "I made an app to search my dad's photos.", "Your phone is full. Keep your photos on a hard drive you own."
+    for ref, head, where in (("", story, "/"), ("ad-story-2", story, "/"), ("ad-story-3", story, "/"), ("ad-tapesx", story, "/"), ("ad-fuller", story, "/"),
+                             ("ad-tapes-2", "You paid to digitize them. Now watch them.", "/"),
+                             ("ad-full", phone, "/phone-photos"), ("ad-full-2", phone, "/phone-photos"), ("ad-bill", phone, "/phone-photos")):
         page.goto(f"{url}/?ref={ref}")
         page.wait_for_function("(i => i.complete && i.naturalWidth)(document.querySelector('.heropic img'))")   # its picture is there
-        assert " ".join(page.inner_text(".hero h1").split()) == head and page.locator("#hero-tapes").count() == tapes_line
-        assert page.is_visible("#hero-key")
+        assert " ".join(page.inner_text(".hero h1").split()) == head and page.url == f"{url}{where}?ref={ref}"
         main = page.locator(".hero .cta [data-second]")
-        assert (main.inner_text(), main.get_attribute("href")) == (
-            ("Download it free", "download") if ref in ("ad-tapes-2", "ad-story") else ("See the drive and prices", "#prices"))
+        assert (main.inner_text(), main.get_attribute("href")) == (("Download it free", "download") if where == "/" else ("Get a key, $39", "prices#pricing"))
 
 
+def test_old_links_to_the_prices_lead_to_their_page(shop):
+    app, page, url = shop
+    for part in ("prices", "pricing", "drives", "gift"):
+        page.goto(f"{url}/?ref=app#{part}")
+        page.wait_for_url(f"{url}/prices?ref=app#{part}")
+    page.wait_for_selector("#gift-buttons [data-order]:visible")   # a link to one question opens it
+
+
+def test_a_page_tells_how_far_somebody_got(shop):
+    """Opened, scrolled, a question, a button: once each, in one go, and nothing about who it was."""
+    app, page, url = shop
+    # the agent is set for the whole browser: a page's own isn't used for what it sends while it closes
+    browser = page.context.browser.browser_type.launch(args=[f"--user-agent={WINDOWS}"])
+    page = browser.new_page(viewport={"width": 1280, "height": 720})
+    page.add_init_script("Object.defineProperty(Navigator.prototype, 'webdriver', {get: () => false})")
+    page.goto(url + "/?ref=ad-story-2")
+    page.mouse.move(200, 200)
+    for _ in range(2):
+        page.evaluate("scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'})")
+        page.click("[data-ask=warning] summary")
+    page.wait_for_timeout(200)
+    with page.expect_navigation():
+        page.click("[data-track-cta=end_download]")
+    page.wait_for_selector("[data-file][href]:visible")
+    page.evaluate("document.querySelector('[data-file=windows]').addEventListener('click', (e) => e.preventDefault())")
+    page.click("[data-file=windows]")
+    assert page.is_visible("text=Your download has started.")
+    page.click("[data-file=windows]")
+    page.goto("about:blank")
+    page.wait_for_timeout(500)
+    browser.close()
+    rows = app.store.stats("2000-01-01", "PAGES")
+    home, got = (next(v for k, v in rows.items() if k.endswith(f"#{p}.pc")) for p in ("home", "download"))
+    assert {k: v for k, v in home.items() if not k.startswith("ref:")} == {k[15:]: v for k, v in home.items() if k.startswith("ref:ad-story-2:")}
+    assert set(home.values()) == {1} and {"open", "did", "s25", "s50", "s75", "s100", "at-questions", "q-warning", "b-end-download"} <= set(home)
+    assert got["open"] == got["b-download"] == 1
+    (day,) = app.store.stats("2000-01-01").values()
+    assert day["visit"] == day["download"] == 1
+
+
+WINDOWS, MAC, LINUX = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "Mozilla/5.0 (X11; Linux x86_64)")
 PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 [FBAN/FBIOS;FBAV/540]"
 SEND = '[data-topc]:visible'
 
@@ -258,11 +295,10 @@ def test_a_phone_browser_without_a_share_menu_offers_email_and_the_address(shop)
 def test_a_computer_has_no_send_button(shop):
     _, page, url = shop
     page.goto(url)
-    page.wait_for_selector("text=See the drive and prices")
+    page.wait_for_selector(".hero >> text=Download it free")
     assert not page.query_selector(SEND)
 
 
-WINDOWS, MAC, LINUX = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "Mozilla/5.0 (X11; Linux x86_64)")
 
 
 @pytest.mark.parametrize("agent,where,files,says", [
@@ -276,7 +312,8 @@ def test_the_download_page_shows_the_files_for_this_computer(shop, agent, where,
     page.wait_for_selector("[data-file][href]:visible")
     shown = lambda: [a.get_attribute("href").rsplit("/", 1)[1] for a in page.locator("[data-file]:visible").all()]  # noqa: E731
     assert shown() == files and page.is_visible(f"text={says}")
-    page.click(".systems [data-os=linux]")
+    if agent != LINUX:   # the one shown isn't offered
+        page.click(".systems [data-os=linux]")
     assert shown() == ["HandDownDrive-linux.AppImage"]
 
 
@@ -300,7 +337,7 @@ def test_the_mac_files_come_from_the_newest_release_that_has_them(shop):
 def test_a_personal_key_moves_to_family_on_the_keys_page(shop):
     """A relative asks for a key that Personal can't give: the offer is right there, and afterwards the request can be approved."""
     app, page, url = shop
-    page.goto(url)
+    page.goto(url + "/prices")
     pay_page(page, '#tiers [data-tier="personal"]')
     page.click("#mc-pay")
     page.wait_for_url("**/thanks*")
@@ -322,7 +359,7 @@ def test_a_personal_key_moves_to_family_on_the_keys_page(shop):
 
 def test_a_personal_key_moves_to_family_free_during_the_deal(shop):
     app, page, url = shop
-    page.goto(url)
+    page.goto(url + "/prices")
     pay_page(page, '#tiers [data-tier="personal"]')
     page.click("#mc-pay")
     page.wait_for_url("**/thanks*")
@@ -341,21 +378,19 @@ def test_the_deal_says_what_it_costs_after_and_goes_away(shop):
     app, page, url = shop
     app.s.tiers["deal"] = {"tier": "family", "name": "Launch price", "price_cents": 3900, "last_day": "January 10",
                            "ends": datetime.fromtimestamp(time.time() + 3600).astimezone().isoformat()}
-    page.goto(url)
+    page.goto(url + "/prices")
     page.wait_for_selector("#deal:not(.hidden)")
-    assert "$39 through January 10, then $69" in page.inner_text("#deal")
-    assert "$39 through" not in page.inner_text("#tiers") and "then $69" in page.inner_text("#tiers")
+    assert "Both keys are $39 through January 10." in page.inner_text("#deal") and "then $69" in page.inner_text("#tiers")
     assert page.query_selector("#tiers .was") is None   # never a crossed-out price
-    assert "a key: $39." in page.text_content("#receipt-own")
     app.s.tiers["deal"] = None
-    page.goto(url)
+    page.goto(url + "/prices")
     page.wait_for_selector("#tiers [data-order]")
     assert not page.is_visible("#deal") and "$69" in page.inner_text("#tiers")
 
 
 def test_a_gift_from_the_order_to_the_key(shop):
     app, page, url = shop
-    page.goto(url)
+    page.goto(url + "/prices#gift")
     page.click('#gift-buttons [data-tier="family"]')
     assert page.is_checked("#buy-gift") and "gift card" in page.inner_text("#buy-title") and page.is_visible("#buy-needs")
     assert "the day you pay" in page.inner_text("#buy-refund")
@@ -394,7 +429,7 @@ def test_a_gift_from_the_order_to_the_key(shop):
 
 def test_an_ordinary_order_isnt_a_gift(shop):
     app, page, url = shop
-    page.goto(url)
+    page.goto(url + "/prices#gift")
     page.click('#gift-buttons [data-tier="personal"]')
     page.click("#buy [data-close]")
     pay_page(page, '#tiers [data-tier="personal"]')

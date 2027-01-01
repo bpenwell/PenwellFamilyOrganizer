@@ -74,7 +74,7 @@ def test_launch_list_remembers_what_people_wanted(closed):
 
 
 def test_the_box_asks_only_for_lists_that_exist_and_shows_the_stored_consent():
-    page = (HERE / "site" / "index.html").read_text("utf-8")
+    page = (HERE / "site" / "prices.html").read_text("utf-8")
     devices = re.findall(r'name="device" value="(\w+)"', page)
     assert sorted(devices) == sorted([waitlist.LAUNCH, *waitlist.COMING, "unsure"])   # waitlist.js puts "unsure" on the launch list
     assert f'id="wait-consent">{waitlist.CONSENT}</p>' in page

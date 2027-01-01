@@ -128,10 +128,11 @@ const NOTE = { question: "Someone had a question", import_ok: "Phone import work
 function drawSlice(d) {
   const t = d.totals, s = d.sales, out = [];
   const opened = t.buy + t.waitbox;
-  const steps = [["Visits", t.visit], ["Saw the prices", t.pricing], ["Opened the order or waitlist box", opened], ["Joined the waitlist", t.waitlist], ["Went to pay", t.checkouts], ["Paid", s.orders]];
+  const steps = [["Visits", t.visit], ["Saw the prices", t.pricing], ["Pressed download", t.download], ["Opened the order or waitlist box", opened], ["Joined the waitlist", t.waitlist], ["Went to pay", t.checkouts], ["Paid", s.orders]];
   const share = (n) => t.visit >= d.few ? pct(n / t.visit) : "too few to judge";
   out.push(el("div", { class: "row" },
     tile("Visits", num(t.visit), hint("Someone who comes back counts again")),
+    tile("Downloads of the free app", num(t.download), hint("Presses of the button. We can't see whether the app was opened")),
     tile("Visits that joined the waitlist", `${num(t.waitlist)} of ${num(t.visit)}`, hint(rate(t.waitlist, t.visit, d.few))),
     tile("Visits that ordered", `${num(s.orders)} of ${num(t.visit)}`, hint(rate(s.orders, t.visit, d.few))),
     tile("Money in", usd(s.revenue), hint(`${plural(s.orders, "order")}${s.upgrades ? ` and ${plural(s.upgrades, "move")} to Family` : ""}, without sales tax`))));
@@ -140,13 +141,14 @@ function drawSlice(d) {
     bars(steps.map(([name, value]) => ({ name, value, label: num(value), tip: name === "Visits" ? num(value) : `${num(value)} · ${share(value)}` })), { max: Math.max(...steps.map((x) => x[1])), what: "Steps from visit to order" }),
     asTable(table(["Step", "#Count", "#Of visits"], steps.map(([n, v], i) => [n, num(v), i ? share(v) : ""])))));
   out.push(el("div", { class: "row two" }, box("Visits per day", null, columns(d.series, "visit", "visit")), box("Waitlist sign-ups per day", null, columns(d.series, "waitlist", "sign-up"))),
-    el("section", { class: "box wide" }, asTable(table(["Day", "#Visits", "#Sign-ups", "#Went to pay", "#Orders"], d.series.slice().reverse().map((x) => [day(x.day), num(x.visit), num(x.waitlist), num(x.checkouts), num(x.orders)])))));
+    el("section", { class: "box wide" }, asTable(table(["Day", "#Visits", "#Sign-ups", "#Downloads", "#Went to pay", "#Orders"], d.series.slice().reverse().map((x) => [day(x.day), num(x.visit), num(x.waitlist), num(x.download), num(x.checkouts), num(x.orders)])))));
   out[out.length - 1].querySelector("summary").textContent = "Show every day as a table";
   out.push(el("section", { class: "box wide" }, el("h2", {}, "Where people came from"),
     el("p", { class: "sub" }, "The ?ref= name in each link you post, and how far people from it got. The app needs a computer, so compare links on that column. A phone visitor may still have one at home."),
     d.refs.length ? table(["Link", "#Visits", "#On a computer", "#On a phone", "#Sent to a computer", "#Watched a video", "#Saw the prices", "#Opened the box", "#Pressed download", "#Joined", "#Joined for opening day", "#Orders", "#Money in"],
       d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.computer), num(r.phone), num(r.sent), num(r.video), num(r.pricing), num(r.opened), num(r.download), num(r.waitlist), num(r.waitlist_windows), num(r.orders), usd(r.revenue)])) : hint("Nobody yet."),
     hint("\"The box\" is the waitlist or order box. Devices, videos and boxes are counted by link from December 24, 2026, and \"Send the link to my computer\" from December 25. When they open it there, that is one more visit from the same link.")));
+  out.push(...drawPages(d.pages || []));
   out.push(el("div", { class: "row two" },
     box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Mac or iPad", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)], ["Used \"Send the link to my computer\" on a phone", num(t.sent)]])),
     box("What the waitlist wants", "Everyone waiting, whenever they joined. One person can select several.", d.waitlist.wants.length ? table(["Selected", "#People"], d.waitlist.wants.map((w) => [w.name, num(w.count)])) : hint("Nobody has selected anything yet."))));
@@ -183,6 +185,32 @@ function drawSlice(d) {
   out.push(yours(d));
   $("#slice").replaceChildren(...out);
   github(d.download_url);
+}
+
+// How each page did, on computers (the app needs one): the landing pages first, then one line for each link.
+const PAGE = { home: "Home page", "phone-photos": "Phone photos page", prices: "Prices page", download: "Download page", blog: "Blog", guides: "Guides", other: "Other pages" };
+const PART = { top: "The top", how: "How it works", what: "What it does", safe: "Photos stay with you, and Ben", price: "Free or $39", questions: "Questions", keys: "The keys", drives: "The drives",
+  steps: "How to open it", trouble: "If it won't open", end: "The end" };
+const ORDER = { home: ["top", "how", "what", "safe", "price", "questions"], "phone-photos": ["top", "how", "safe", "questions"], prices: ["top", "keys", "drives", "questions", "end"], download: ["top", "steps", "trouble"] };
+const words = (s) => (s.charAt(0).toUpperCase() + s.slice(1)).replace(/-/g, " ");
+function drawPages(rows) {
+  const pcs = rows.filter((r) => r.device === "pc"), out = [];
+  if (!pcs.length) return [box("How each page did", "Counted from January 1, 2027.", hint("Nothing yet."))];
+  for (const r of pcs.filter((x) => x.ref === null && ORDER[x.page])) {
+    const n = (k) => r.steps[k] || 0, of = (k) => n("open") ? `${num(n(k))} · ${Math.round(100 * n(k) / n("open"))}%` : num(n(k));
+    const line = (name, k) => ({ name, value: n(k), label: of(k) }), named = (start) => Object.keys(r.steps).filter((k) => k.startsWith(start)).sort((a, b) => n(b) - n(a));
+    const far = [line("Opened it", "open"), line("Moved or scrolled", "did"), ...ORDER[r.page].map((p) => line("Saw: " + PART[p], "at-" + p)), line("Stayed 10 seconds", "t10"), line("Stayed 30 seconds", "t30"), line("Stayed 1 minute", "t60"), line("Stayed 3 minutes", "t180")];
+    out.push(el("section", { class: "box wide" }, el("h2", {}, PAGE[r.page] + ", on computers"), bars(far, { max: n("open"), what: "How far people got on this page" }),
+      el("div", { class: "row two" }, el("div", {}, named("b-").length ? table(["Button pressed", "#Times opened"], named("b-").map((k) => [words(k.slice(2)), of(k)])) : hint("No button pressed yet.")),
+        el("div", {}, named("q-").length ? table(["Question opened", "#Times opened"], named("q-").map((k) => [words(k.slice(2)), of(k)])) : hint("No question opened yet.")))));
+  }
+  const all = rows.filter((r) => r.ref !== null), v = (r, k) => num(r.steps[k] || 0);
+  out.push(el("section", { class: "box wide" }, el("h2", {}, "Each link, page by page"),
+    el("p", { class: "sub" }, "Counted from January 1, 2027. \"Moved or scrolled\" shows that somebody was there: programs that check links open a page and do nothing. \"Pressed download\" on any page but Download means they went on to that page."),
+    table(["Link", "Page", "On", "#Opened", "#Moved or scrolled", "#Half way down", "#To the end", "#30 seconds", "#Pressed download"],
+      all.map((r) => [r.ref, PAGE[r.page], r.device === "pc" ? "Computer" : "Phone", v(r, "open"), v(r, "did"), v(r, "s50"), v(r, "s100"), v(r, "t30"),
+        num(r.page === "download" ? r.steps["b-download"] || 0 : ["hero-download", "price-download", "end-download", "page-download", "try-first", "try-first-order"].reduce((s, k) => s + (r.steps["b-" + k] || 0), 0))]))));
+  return out;
 }
 
 function yours(d) {

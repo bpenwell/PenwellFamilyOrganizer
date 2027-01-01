@@ -4,7 +4,9 @@
    email it to themselves, copy it or type it. We send nothing and never see an address. Loaded right after the buttons, before they are painted. */
 if (/iphone|ipad|ipod|android|mobile/i.test(navigator.userAgent)) {
   document.documentElement.classList.add("on-phone");
-  for (const b of document.querySelectorAll("[data-second]")) b.classList.add("ghost");   // the filled button is the one for the computer
+  const second = () => { for (const b of document.querySelectorAll("[data-second]")) b.classList.add("ghost"); };   // the filled button is the one for the computer
+  second();
+  document.addEventListener("DOMContentLoaded", second);   // and the ones further down the page
 
   const TITLE = "Hand-Down Drive", TEXT = "Open this on your computer to try Hand-Down Drive free:";
   const address = () => {

@@ -1,5 +1,6 @@
 """The CDK stack builds, and keeps the cheap, safe choices. Skipped when aws-cdk-lib isn't installed."""
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -172,6 +173,12 @@ def test_link_previews_get_the_full_address():
     page = '<html lang="en"><head></head>'
     assert "on-sale" not in page_with_site_url(page, "https://k.example")   # waitlist only until sales open
     assert '<html lang="en" class="on-sale">' in page_with_site_url(page, "https://k.example", on_sale=True)
+    assert 'rel="canonical" href="https://k.example/prices"' in page_with_site_url(page, "https://k.example", path="/prices")
+    html = (Path(__file__).resolve().parents[2] / "website" / "site" / "download.html").read_text("utf-8")
+    links = re.findall(r'<a [^>]*data-file="\w+"( href="https://[^"]+")?', page_with_site_url(html, "https://k.example", on_sale=True))
+    assert len(links) == 4 and all(links)   # the download works before its script has run, and without it
+    assert not any(re.findall(r'<a [^>]*data-file="\w+"( href="https://[^"]+")?', page_with_site_url(html, "https://k.example")))
+    assert all(f"<loc>https://k.example/{p}</loc>" in sitemap("https://k.example") for p in ("prices", "phone-photos"))
     assert "<loc>https://k.example/privacy</loc>" in sitemap("https://k.example") and ".html" not in sitemap("https://k.example")
     # the pictures the pages point at are in the repo (they used to be git-ignored along with photos)
     assets = Path(__file__).resolve().parents[2] / "website" / "site" / "assets"
@@ -312,14 +319,16 @@ def test_page_addresses_go_without_html_and_old_links_still_work():
     cases = [["/", {}], ["/contact", {}], ["/styles.css", {}], ["/assets/og.png", {}],
              ["/contact.html", {}], ["/index.html", {}], ["/thanks.html", {"session": {"value": "ord_1"}, "a": {"value": ""}}],
              ["/contact/", {}], ["/x.html", {"r": {"value": "1", "multiValue": [{"value": "1"}, {"value": "2"}]}}],
-             ["//evil.example/a.html", {}], ["/\\\\evil.example/", {}]]
+             ["//evil.example/a.html", {}], ["/\\\\evil.example/", {}],
+             *(["/", {"ref": {"value": r}, "fbclid": {"value": "x"}}] for r in ("ad-full-2", "AD-BILL", "ad-story-2", "ad-fuller")), ["/prices", {"ref": {"value": "ad-full"}}]]
     js = PAGE_ADDRESS_JS + f"""console.log(JSON.stringify({json.dumps(cases)}.map(function (c) {{
       var r = handler({{ request: {{ uri: c[0], querystring: c[1] }} }});
       return r.statusCode ? r.statusCode + ' ' + r.headers.location.value : r.uri; }})))"""
     out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
     assert out == ["/", "/contact.html", "/styles.css", "/assets/og.png",
                    "301 /contact", "301 /", "301 /thanks?session=ord_1&a", "301 /contact", "301 /x?r=1&r=2",
-                   "301 /evil.example/a", "301 /evil.example"]   # never off to another site
+                   "301 /evil.example/a", "301 /evil.example",
+                   "302 /phone-photos?ref=ad-full-2&fbclid=x", "302 /phone-photos?ref=AD-BILL&fbclid=x", "/", "/", "/prices.html"]   # never off to another site
 
 
 def test_claude_on_bedrock_is_tried_again_every_hour():

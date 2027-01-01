@@ -1,6 +1,7 @@
 """The owner's numbers page (site/numbers.html): visits, sign-ups, orders, and what is left after costs.
 
   POST /api/hit             {event, ref}: one more visit, price list seen... for today. A count and nothing else
+                            {page, steps, ref}: how far somebody got on one page, sent when they leave it (PAGE_STEPS)
   POST /api/numbers/link    {email} -> emails the owner a sign-in link (the same answer for anybody)
   POST /api/numbers/session {link} -> {token}
   GET  /api/numbers?days=30 the numbers  (owner session, or a read-only code)
@@ -43,8 +44,18 @@ RANGES = (7, 30, 90)
 FEW = 100                      # fewer visits than this say nothing about a rate
 SHIP_DAYS = 5                  # tiers.json "ships_in": about a week, counted in business days
 REFS_A_DAY = 40                # different ?ref= names counted per day; the rest count without their name
+PAGE_REFS_A_DAY = 12           # the same for each page, where a name takes more room
 
 HITS = ("visit", "pricing", "buy", "waitbox", "download", "video", "sent")   # what the pages may send
+# how each page did (analytics.js): only these names are counted, so nobody can fill the table with made-up ones
+PAGES = ("home", "phone-photos", "prices", "download", "blog", "guides", "other")   # a blog post counts as blog, a guide as guides
+BUTTONS = ("hero-download", "price-download", "end-download", "hero-key", "end-key", "nav-prices", "nav-questions", "price-prices", "download-prices",
+           "price-gift", "to-phone", "to-home", "to-drive", "try-first", "try-first-order", "download", "send-link", "order", "pay", "page-download", "page-how",
+           "gift-download", "keys-viewer", "thanks-viewer")
+PARTS = ("top", "how", "what", "safe", "price", "questions", "keys", "drives", "steps", "trouble", "end")   # data-part on a page, in the order of the page there
+QUESTIONS = ("why", "change", "warning", "upload", "phone", "family", "space", "auto", "icloud", "tried", "see", "family-keys", "gift", "mac", "offline", "drive", "blocked", "ntfs")
+PAGE_STEPS = frozenset(["open", "did", "s25", "s50", "s75", "s100", "t10", "t30", "t60", "t180", "video",
+                        *("at-" + p for p in PARTS), *("b-" + b for b in BUTTONS), *("q-" + q for q in QUESTIONS)])
 DEVICES = ("windows", "phone", "mac", "other")   # what a visit was on, told from the browser's User-Agent and counted as on-<device>
 NOTES = ("question", "import_ok", "import_failed", "windows_blocked", "refund_ask", "other", "ads", "aws")
 MONEY_NOTES = ("ads", "aws")
@@ -74,9 +85,14 @@ def clean_ref(ref):
     return ref if REF.fullmatch(ref) else ""
 
 
-def device_of(agent):
-    """The app needs a computer, so that is what matters; an iPad says it's a Mac and is counted as one."""
-    if re.search(r"iphone|ipad|ipod|android|mobile", agent, re.I):
+def page_of(name):
+    name = name if isinstance(name, str) else ""
+    return name if name in PAGES else "blog" if name.startswith("blog-") else "guides" if name.startswith("guide-") else "other"
+
+
+def device_of(agent, touch=False):
+    """The app needs a computer, so that is what matters. An iPad says it's a Mac; the page tells us it has a touch screen."""
+    if (touch is True and "Macintosh" in agent) or re.search(r"iphone|ipad|ipod|android|mobile", agent, re.I):
         return "phone"
     return "windows" if "Windows NT" in agent else "mac" if "Macintosh" in agent else "other"
 
@@ -273,6 +289,7 @@ def summarize(raw, settings, costs, days, now):
         "goal": {"by": FIRST_ORDER_BY, "days_left": round((goal - today) / 86400),
                  "first_order": day_of(first_order) if first_order else None},
         "sales_open": settings.sales_open, "payments": "live" if settings.stripe_live else "test",
+        "pages": page_rows(raw.get("pages") or {}, first),
         "series": list(series.values()), "totals": totals, "few": FEW,
         "refs": sorted(({"ref": k, **v} for k, v in refs.items() if any(v.values())),
                        key=lambda r: (-r["orders"], -r["waitlist"], -r["visits"], r["ref"])),
@@ -292,6 +309,20 @@ def summarize(raw, settings, costs, days, now):
     }
 
 
+def page_rows(stats, first):
+    """How each page did: one row for each page and device (pc or phone), all links together (ref None) and each link apart."""
+    rows = {}
+    for row, counts in stats.items():
+        day, _, where = row.partition("#")
+        page, device = where.split(".")
+        for k, n in counts.items() if day >= first else ():
+            ref, _, step = k[4:].partition(":") if k.startswith("ref:") else (None, "", k)
+            steps = rows.setdefault((page, device, ref), {})
+            steps[step] = steps.get(step, 0) + n
+    return [{"page": p, "device": d, "ref": r, "steps": s} for (p, d, r), s in
+            sorted(rows.items(), key=lambda x: (PAGES.index(x[0][0]), x[0][1] != "pc", x[0][2] is not None, -x[1].get("open", 0), x[0][2] or ""))]
+
+
 def _want_name(tiers, want):
     rows = tiers["tiers"] + (tiers.get("drives") or {}).get("options", [])
     return "Free version" if want == "viewer" else next((r["name"] for r in rows if r["id"] == want), want)
@@ -301,7 +332,7 @@ class Numbers:
     def __init__(self, app):
         self.app = app
         self.costs = load_costs()
-        self.per_visitor, self.everyone = RateLimit(60), RateLimit(3000)   # per running copy, per 10 minutes
+        self.per_visitor, self.everyone = RateLimit(120), RateLimit(6000)   # per running copy, per 10 minutes
         self._cache, self._lock = None, threading.Lock()
         self._left_out = (0, frozenset())   # when they were read, and the networks left out
 
@@ -355,20 +386,28 @@ class Numbers:
         return {"ok": True}
 
     # ---- counting ----
-    def count(self, *events, ref=""):
+    def count(self, *events, ref="", page=""):
         """One more for today. A count that can't be saved must never stop what somebody came to do."""
         try:
-            self.app.store.add_stats(day_of(time.time()), events, ref, REFS_A_DAY)
+            day = day_of(time.time())
+            if page:   # a row of its own for each page, so no page's row can grow large: a write costs by the size of its row
+                self.app.store.add_stats(f"{day}#{page}", events, ref, PAGE_REFS_A_DAY, "PAGES")
+            else:
+                self.app.store.add_stats(day, events, ref, REFS_A_DAY)
         except Exception:
             traceback.print_exc()
 
     def hit(self, req):
         body = req.json()
-        event = body.get("event")
-        if (event in HITS and clean_ref(body.get("ref")) != OWN and not self.ours(req) and not no_tracking(req.headers) and not BOTS.search(req.headers.get("user-agent", ""))
+        event, steps, agent = body.get("event"), body.get("steps"), req.headers.get("user-agent", "")
+        steps = sorted({s for s in steps if isinstance(s, str)} & PAGE_STEPS) if isinstance(steps, list) else []
+        if ((steps or isinstance(event, str) and event in HITS) and clean_ref(body.get("ref")) != OWN and not self.ours(req) and not no_tracking(req.headers) and not BOTS.search(agent)
                 and self.per_visitor.allow(client_ip(req.headers)) and self.everyone.allow("all")):
-            on = ["on-" + device_of(req.headers.get("user-agent", ""))] if event == "visit" else []
-            self.count(event, *on, ref=clean_ref(body.get("ref")))
+            device = device_of(agent, body.get("touch"))
+            if steps:
+                self.count(*steps, ref=clean_ref(body.get("ref")), page=f"{page_of(body.get('page'))}.{'phone' if device == 'phone' else 'pc'}")
+            else:
+                self.count(event, *(["on-" + device] if event == "visit" else []), ref=clean_ref(body.get("ref")))
         return {"ok": True}
 
     def app_checked_in(self, req):
@@ -417,7 +456,8 @@ class Numbers:
         except Exception:
             traceback.print_exc()
             waitlist = None   # the page says so, and shows the rest
-        raw = {"stats": store.stats(day_of(now - max(RANGES) * 86400)), "orders": orders,
+        since = day_of(now - max(RANGES) * 86400)
+        raw = {"stats": store.stats(since), "pages": store.stats(since, "PAGES"), "orders": orders,
                "family_keys": family_keys, "waitlist": waitlist,
                "notes": [n for n in store.notes() if n["kind"] != NETWORK]}
         with self._lock:

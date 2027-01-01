@@ -375,7 +375,7 @@ def drive_ordered(s, drive, tier, order):
     key = (f"\nYour Hand-Down Drive {tier['name']} key comes in its own email. Keep that email. You can look\n"
            "through your photos without the key, and you need it to bring in phone photos, name everyone and add stories.\n") if tier else \
         ("\nHand-Down Drive is on it. Without a key you can look through your photos, search, play\n"
-         f"videos and name three people. To name everyone, add stories or fix dates, buy a key: {s.site_url}/#pricing\n")
+         f"videos and name three people. To name everyone, add stories or fix dates, buy a key: {s.site_url}/prices#pricing\n")
     if tier and order.get("gift"):
         key = (f"\nThe gift card for the Hand-Down Drive {tier['name']} key comes in its own email, for you to print. We don't write to\n"
                "the person it's for. If the drive goes straight to them, the steps below are for them.\n")

@@ -69,7 +69,7 @@ def local_files():
 def test_every_file_a_page_uses_is_there_and_in_git():
     used = sorted(set(local_files()))
     assert ("index.html", "demo.mp4") in used and ("index.html", "demo.jpg") in used
-    for page in ("index.html", "guide-phone-photos-to-pc-without-cable.html"):
+    for page in ("phone-photos.html", "guide-phone-photos-to-pc-without-cable.html"):
         assert (page, "assets/phone-import.mp4") in used and (page, "assets/phone-import.jpg") in used
     missing = [u for u in used if u[1] not in DEPLOY_MAKES and not (SITE / u[1]).is_file()]
     assert not missing
@@ -111,18 +111,19 @@ def test_downloads_go_through_the_download_page_only_when_on_sale():
         assert words in page
 
 
-def test_the_home_page_says_which_pcs_cant_open_the_app_before_people_pay():
-    page = text("index.html")
-    hint = re.search(r'<p class="hint try-first when-sale">.*?</p>', page, re.S)
-    assert page.index('id="choose"') < hint.start() < page.index('id="drives"') < page.index('id="pricing"')
-    warning = re.search(r"<summary>Why does Windows say.*?</details>", page, re.S)
-    for words in (hint.group(), warning.group()):
+def test_the_pages_say_which_pcs_cant_open_the_app_before_people_pay():
+    for words in (re.search(r'data-ask="warning">.*?</details>', text("index.html"), re.S).group(), text("download.html")):
         assert "S mode" in words and "Smart App Control" in words
+    page = text("prices.html")
+    hint = re.search(r'<p class="hint try-first when-sale" id="free">.*?</p>', page, re.S)
+    assert hint.start() < page.index('id="pricing"') < page.index('id="drives"') and "can't open it" in hint.group()
+    warning = re.search(r"<summary>Why does Windows say.*?</details>", page, re.S)
+    assert "S mode" in warning.group() and "Smart App Control" in warning.group()
     order = page[page.index('<dialog id="buy"'):page.index('<dialog id="wait"')]
     assert 'href="download"' in hint.group() and 'href="download"' in order
 
 
-@pytest.mark.parametrize("page", ["index.html", "download.html", "thanks.html", "account.html", "404.html"])
+@pytest.mark.parametrize("page", ["index.html", "phone-photos.html", "prices.html", "download.html", "thanks.html", "account.html", "404.html"])
 def test_help_is_on_the_page(page):
     support = json.loads((ROOT / "infra" / "cdk.json").read_text("utf-8"))["context"]["supportEmail"]
     assert f"mailto:{support}" in text(page)
@@ -144,7 +145,7 @@ def test_readme_prices_match():
 def test_drives_say_what_they_are():
     for d in json.loads((HERE / "backend" / "tiers.json").read_text("utf-8"))["drives"]["options"]:
         said = " ".join(d["features"])
-        page = (HERE / "site" / "index.html").read_text("utf-8")
+        page = text("prices.html")
         assert f"{d['model']}, model {d['model_number']}" in page   # the exact drive, also where the page is read without scripts
         assert "amazon." not in page   # named, not linked to a store
         assert "not an SSD" in said and "5 MB a photo" in d["holds"]
@@ -163,9 +164,9 @@ def sitemap_guides():
     return ast.literal_eval(values["GUIDES"])
 
 
-def test_every_guide_is_in_the_sitemap_and_on_the_home_page():
+def test_every_guide_is_in_the_sitemap_and_on_the_blog_page():
     assert len(GUIDES) >= 4 and sorted(sitemap_guides()) == GUIDES
-    assert all(f'<li><a href="{g[:-5]}">' in text("index.html") for g in GUIDES)
+    assert all(f'href="{g[:-5]}"' in text("blog.html") for g in GUIDES)
 
 
 @pytest.mark.parametrize("page", GUIDES)
@@ -211,7 +212,6 @@ def test_blog_posts_have_what_they_need():
         # prices live in tiers.json; docs/wording.md: no em dashes
         assert 'href="/#prices"' in body and not re.search(r"\$\d", body) and "\u2014" not in body, p["slug"]
         assert f'href="blog-{p["slug"]}"' in text("blog.html") and "drafted with AI help" in text(f"blog-{p['slug']}.html")
-    assert f'href="blog-{posts[0]["slug"]}"' in text("index.html")
     ET.fromstring(text("blog.xml"))
 
 
@@ -222,7 +222,7 @@ def test_a_waiting_post_is_released_whole_or_not_at_all(tmp_path, monkeypatch):
 
     shutil.copytree(HERE / "blog", tmp_path / "blog")
     (tmp_path / "site" / "assets" / "blog").mkdir(parents=True)
-    for page in ("index.html", *GUIDES, *BLOG_PAGES):
+    for page in (*GUIDES, *BLOG_PAGES):
         shutil.copyfile(SITE / page, tmp_path / "site" / page)
     monkeypatch.setattr(make_blog, "BLOG", tmp_path / "blog")
     monkeypatch.setattr(make_blog, "SITE", tmp_path / "site")
@@ -252,22 +252,55 @@ def test_a_waiting_post_is_released_whole_or_not_at_all(tmp_path, monkeypatch):
     site = tmp_path / "site"
     assert "<p>Hello</p>" in (site / "blog-a-new-one.html").read_text("utf-8")
     assert '<a href="blog-a-new-one">Boxes &amp; albums</a>' in (site / f"blog-{old}.html").read_text("utf-8")
-    assert 'href="blog-a-new-one"' in (site / "index.html").read_text("utf-8") and "linked_from" not in (tmp_path / "blog" / "posts.json").read_text("utf-8")
+    assert 'href="blog-a-new-one"' in (site / "blog.html").read_text("utf-8") and "linked_from" not in (tmp_path / "blog" / "posts.json").read_text("utf-8")
     assert "blog-a-new-one" in (site / GUIDES[0]).read_text("utf-8")
     with pytest.raises(SystemExit, match="published already"):
         release_post.release(folder, "2099-01-05")
 
 
-@pytest.mark.parametrize("page", ["index.html", *GUIDES, *BLOG_PAGES])
+MOVED = re.search(r"/\^#\(([a-z|]+)\)\$/", text("index.html"))[1].split("|")   # parts that were on the home page once: it sends them on to /prices
+
+
+@pytest.mark.parametrize("page", ["index.html", "phone-photos.html", "prices.html", "download.html", "privacy.html", "404.html", *GUIDES, *BLOG_PAGES])
 def test_links_to_our_own_pages_land_somewhere(page):
     """The page exists, and so does the #part it points to."""
     p = Links()
     p.feed(text(page))
     for url in (u for u in p.found if not re.match(r"[a-z]+:|//|/api/", u)):
         path, _, part = url.partition("#")
+        if path == "/" and part in MOVED:
+            path = "prices"
         path = path.split("?")[0].lstrip("/")
         target = path or ("index.html" if url.startswith("/") else page)
         target += "" if "." in target else ".html"
         assert (SITE / target).is_file(), url
         if part:
             assert f'id="{part}"' in text(target), url
+
+
+def test_the_price_in_the_pages_is_the_lowest_one_we_have():
+    """The home, phone and download pages don't ask for the prices, so the one they name is written there (data-price)."""
+    lowest = min(t["price_cents"] for t in json.loads((HERE / "backend" / "tiers.json").read_text("utf-8"))["tiers"])
+    for page in ("index.html", "phone-photos.html", "download.html"):
+        said = re.findall(r"<span data-price>([^<]*)</span>", text(page))
+        assert said and set(said) == {f"${lowest // 100}"}, page
+        assert len(re.findall(r"\$\d", text(page))) == len(said), f"{page}: a price without data-price"
+    assert not re.search(r"\$\d", text("prices.html"))   # this one asks
+
+
+def test_everything_the_pages_count_has_a_name_the_server_knows():
+    import sys
+    sys.path.insert(0, str(HERE / "backend"))
+    from kinshelf_web import numbers
+    for page in [p for p in PAGES if p not in ("numbers.html", "dev-inbox.html", "mock-checkout.html")]:
+        html = text(page)
+        assert set(re.findall(r'data-part="([^"]+)"', html)) <= set(numbers.PARTS), page
+        assert set(re.findall(r'data-ask="([^"]+)"', html)) <= set(numbers.QUESTIONS), page
+        ctas = {re.sub("^guide_.*", "page-how", re.sub("^blog_.*", "page-download", c)).replace("_", "-") for c in re.findall(r'data-track-cta="([^"]+)"', html)}
+        assert ctas - {"download-waitlist"} <= set(numbers.BUTTONS), page   # only there while nothing is on sale
+
+
+def test_the_phone_page_says_what_it_needs_before_the_price_page():
+    page = text("phone-photos.html")
+    top = page[:page.index('id="how"')]
+    assert "needs a key and Immich" in top and "haven't tried a real Android phone" in page and "deletes it there" in page

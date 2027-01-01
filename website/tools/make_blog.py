@@ -1,7 +1,6 @@
 """Write the blog's pages into site/ from blog/posts.json and the text of each post, blog/<slug>.html.
 
   python website/tools/make_blog.py              site/blog.html (the list), site/blog-<slug>.html, site/blog.xml (the feed)
-                                                 and the newest post on the home page (between the blog:newest marks)
   python website/tools/make_blog.py --pictures   first redraws site/assets/blog/<slug>.jpg from blog/pictures/<slug>.html
 
 Run it after changing a post and commit what it writes: the deploy has no build step, and a test fails when the pages are older
@@ -23,7 +22,6 @@ WEBSITE = Path(__file__).resolve().parents[1]
 BLOG, SITE = WEBSITE / "blog", WEBSITE / "site"
 URL = "https://handdowndrive.com"
 NAME, ABOUT = "Photo tips", "Short, practical help with family photos: scans, phones, drives and names. A new post or two a week."
-MARKS = re.compile(r"(<!-- blog:newest -->\n).*?([ \t]*<!-- /blog:newest -->)", re.S)
 MAKER = {"@type": "Organization", "name": "Hand-Down Drive", "url": URL + "/"}
 
 
@@ -82,11 +80,11 @@ def page(title: str, description: str, url: str, image: str, kind: str, data: li
 <!-- written by website/tools/make_blog.py: change website/blog/ instead -->
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Hand-Down Drive</a>
-<nav><a class="keep" href="/#prices">Prices</a><a href="account">Your keys</a></nav></div></header>
+<nav><a class="keep" href="prices">Prices</a><a href="account">Your keys</a></nav></div></header>
 <main id="main" class="page">
 {main}
 </main>
-<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="/#guides">Guides</a> · <a href="blog">Blog</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
+<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="blog">Blog and guides</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
 <script src="analytics.js"></script>
 </body></html>
 """
@@ -168,19 +166,10 @@ def feed(all_posts: list[dict]) -> str:
 """
 
 
-def home(html: str, newest: dict) -> str:
-    card = f"""    <p><b>New on the blog:</b> <a href="blog-{newest["slug"]}">{escape(newest["title"])}</a>. {escape(newest["summary"])} <a href="blog">See all posts</a></p>
-"""
-    out, n = MARKS.subn(lambda m: m[1] + card + m[2], html)
-    assert n == 1, "index.html lost its blog:newest marks"
-    return out
-
-
 def build() -> dict[str, str]:
     """Every file this writes, by its name in site/."""
     found = posts()
     return {"blog.html": list_page(found), "blog.xml": feed(found),
-            "index.html": home((SITE / "index.html").read_text("utf-8"), found[0]),
             **{f"blog-{p['slug']}.html": post_page(p) for p in found}}
 
 

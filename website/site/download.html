@@ -12,106 +12,108 @@
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="download.css">
 </head>
-<body>
+<body class="landing">
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Hand-Down Drive</a>
-<nav><a class="keep" href="/#prices">Prices</a><a href="account">Your keys</a></nav></div></header>
+<nav><a class="keep" href="prices">Prices</a><a href="account">Your keys</a></nav></div></header>
 <main id="main" class="page get">
   <div class="narrow" style="width:min(760px,100% - 40px)">
     <div class="panel when-wait">
       <span class="kicker">For Windows, Mac and Linux</span>
       <h1>Not out yet</h1>
-      <p>Leave your email on the home page and we'll write once, the day you can download it.</p>
-      <p><a class="btn" href="/#main" data-track="cta_clicked" data-track-cta="download_waitlist">Go to the home page</a></p>
+      <p>Leave your email on the prices page and we'll write once, the day you can download it.</p>
+      <p><a class="btn" href="prices" data-track="cta_clicked" data-track-cta="download_waitlist">Go to the prices page</a></p>
       <p class="fine">Already have a key? The download link is in the email your key came in.</p>
       <p class="msg bad hidden" id="dl-failed" role="status">We couldn't check whether it's out yet. <button class="linkish" type="button" id="dl-again">Try again</button></p>
       <noscript><p class="fine">This page needs JavaScript to know whether the download is open.</p></noscript>
     </div>
 
-    <div class="panel when-sale">
-      <span class="kicker">For Windows, Mac and Linux</span>
-      <h1>Try Hand-Down Drive free</h1>
-      <p>Without a key you can look through your photos, search them, play home videos and name three people, for as long as you like.</p>
-      <p>To bring in photos from your phone, name everyone or add stories, <a href="/#prices">buy a key</a> later. It unlocks the same app, on any of these computers.</p>
-      <p class="phone-only"><button class="btn" type="button" data-topc="download_page">Send the link to my computer</button></p>
-      <p class="phone-only fine">The app runs on a computer, not on a phone. Open this page there: <b>handdowndrive.com/download</b>. No computer? <a href="/#platforms">Ask us to email you</a> when there is a phone version.</p>
-      <h2 id="which">Which computer is it for?</h2>
-      <div class="systems" role="group" aria-labelledby="which">
-        <button type="button" data-os="windows" aria-pressed="true">Windows</button>
-        <button type="button" data-os="mac" aria-pressed="false">Mac</button>
-        <button type="button" data-os="linux" aria-pressed="false">Linux</button>
-      </div>
+    <div class="panel when-sale" id="get" data-part="top">
+      <h1>Download it free</h1>
+      <p class="lead">Look through your photos, search them and name three people, for as long as you like.</p>
+      <p class="phone-only"><button class="btn big" type="button" data-topc="download_page">Send the link to my computer</button></p>
+      <p class="phone-only fine">The app runs on a computer, not on a phone. Open this page there: <b>handdowndrive.com/download</b>. No computer? <a href="prices#platforms">Ask us to email you</a> when there is a phone version.</p>
 
       <div class="system" id="for-windows">
-        <p><a class="btn" data-second data-file="windows" data-track="download_clicked" data-track-where="download_page" data-track-file="windows">Download for Windows</a></p>
-        <p class="fine">Windows 10 or 11. One file, about 160 MB, with nothing to install.</p>
+        <p><a class="btn big" data-second data-file="windows" data-track="download_clicked" data-track-where="download_page" data-track-file="windows">Download for Windows</a></p>
+        <p class="fine">Windows 10 or 11. One file, about 175 MB, with nothing to install. Windows may warn you, because the app is new. The steps below show what to press.</p>
       </div>
       <div class="system hidden" id="for-mac">
         <p class="files">
           <a class="btn" data-second data-file="mac_apple" data-track="download_clicked" data-track-where="download_page" data-track-file="mac_apple">Mac with an Apple chip</a>
           <a class="btn ghost" data-file="mac_intel" data-track="download_clicked" data-track-where="download_page" data-track-file="mac_intel">Mac with an Intel chip</a>
         </p>
-        <p class="fine">macOS 15 or newer, about 115 MB for Apple and 145 MB for Intel. <b>Not sure which chip?</b> Click the Apple menu at the top left, then <b>About This Mac</b>.
-          If it says Apple, take the first. If it says Intel, take the second. The macOS version is there too.</p>
+        <p class="fine">macOS 15 or newer, about 130 MB for Apple and 160 MB for Intel. <b>Not sure which chip?</b> Click the Apple menu at the top left, then <b>About This Mac</b>. The macOS version is there too.</p>
       </div>
       <div class="system hidden" id="for-linux">
-        <p><a class="btn" data-second data-file="linux" data-track="download_clicked" data-track-where="download_page" data-track-file="linux">Download for Linux</a></p>
-        <p class="fine">64-bit Intel or AMD computers. One file (an AppImage), about 195 MB, with nothing to install.</p>
+        <p><a class="btn big" data-second data-file="linux" data-track="download_clicked" data-track-where="download_page" data-track-file="linux">Download for Linux</a></p>
+        <p class="fine">64-bit Intel or AMD computers. One file (an AppImage), about 210 MB, with nothing to install.</p>
       </div>
+      <div class="systems" role="group" aria-label="Which computer is it for?">
+        <span>For another computer:</span>
+        <button type="button" data-os="windows" aria-pressed="true">Windows</button>
+        <button type="button" data-os="mac" aria-pressed="false">Mac</button>
+        <button type="button" data-os="linux" aria-pressed="false">Linux</button>
+      </div>
+      <p>Looking through your photos doesn't change or upload them.</p>
+      <p>Naming everyone and copying photos from your phone need a key, <span data-price>$39</span> once. <a href="prices" data-track="cta_clicked" data-track-cta="download_prices">See prices</a></p>
     </div>
 
-    <div class="panel when-sale system" data-for="windows">
-      <h2>Opening the app the first time</h2>
-      <ol>
-        <li><b>Download the app.</b> Your browser may say the file isn't downloaded often. In Edge, point at the file in the
-          downloads list, click the three dots, then <b>Keep</b>, <b>Show more</b> and <b>Keep anyway</b>. In Chrome, click <b>Keep</b>.</li>
-        <li><b>Put the app on your photo drive.</b> Copy HandDownDrive.exe from your Downloads folder to the top of the drive, next to your folders.
-          Trying it from Downloads works too.</li>
-        <li><b>Double-click the app.</b> Windows may show a blue box, "Windows protected your PC". It does that for new programs. Click <b>More info</b>, then <b>Run anyway</b>.</li>
-        <li><b>Select your drive and press Look for photos here.</b> Looking doesn't change your photos. A big drive takes a while.</li>
-        <li><b>Want an icon on your desktop?</b> The app offers to put one there on its first page.</li>
+    <div class="panel when-sale" id="steps" data-part="steps" tabindex="-1">
+      <p class="started hidden" id="started" role="status"><b>Your download has started.</b> Follow these steps when it's done. Nothing downloading? <button class="linkish" type="button" id="dl-once-more">Download it again</button></p>
+      <h2>How to open it the first time</h2>
+
+      <ol class="system" data-for="windows">
+        <li class="browser" data-browser="edge"><b>If Edge asks, keep the file.</b> Point at HandDownDrive in the downloads list, click the three dots, then <b>Keep</b>, <b>Show more</b> and <b>Keep anyway</b>.</li>
+        <li class="browser" data-browser="chrome"><b>If Chrome asks, click Keep.</b></li>
+        <li><b>Open the file.</b> Double-click HandDownDrive in your Downloads folder.</li>
+        <li><b>Windows may show a blue box.</b> It doesn't know this app yet, because it's new. If you downloaded it from this page, click <b>More info</b>, then <b>Run anyway</b>.
+          <div class="boxes" role="img" aria-label="A drawing of the blue Windows box in two steps. First, More info is circled. Then, the Run anyway button is circled.">
+            <div class="bluebox"><b>Windows protected your PC</b><span>Windows stopped an app it doesn't know from starting.</span><span class="ring">More info</span><i>Don't run</i></div>
+            <div class="bluebox"><b>Windows protected your PC</b><span>App: HandDownDrive.exe</span><span>Publisher: Unknown publisher</span><em><i class="ring">Run anyway</i><i>Don't run</i></em></div>
+          </div>
+          <span class="fine">A drawing. Yours may look a little different.</span></li>
+        <li><b>Select where your photos are and press Look for photos here.</b> Your Pictures folder is usually on drive C. A big drive takes a while, so you can start with one folder: untick "Everything on the drive" and tick that folder.</li>
+        <li><b>The app asks for a key.</b> No key yet? Press <b>Use the free version</b>. Bought one? Type the email you paid with and press <b>Email me a link</b>.</li>
+        <li><b>Say yes to looking for faces.</b> It starts after your photos are read, so it can take a while. When it has found them, open <b>Manage</b>, <b>People and tags</b>, then <b>People</b>, and name someone.</li>
       </ol>
-      <h2>Two kinds of PC block the app</h2>
-      <p>PCs in <b>Windows S mode</b> only open programs from Microsoft's store. PCs with <b>Smart App Control</b> on block new programs like this
-        one. Neither shows a "Run anyway" button, and we can't change that.</p>
-      <p><b>So try the app free before you buy a key or a drive.</b> If it opens there, a key will work there too.</p>
-    </div>
 
-    <div class="panel when-sale system hidden" data-for="mac">
-      <h2>Opening the app the first time</h2>
-      <p>Your Mac will stop the app once, because it's new and Apple hasn't checked it. You allow it in System Settings.</p>
+      <div class="system hidden" data-for="mac">
       <ol>
         <li><b>Open the file you downloaded</b> and drag Hand-Down Drive onto <b>Applications</b>.</li>
-        <li><b>Open Hand-Down Drive from Applications.</b> The Mac says it can't check the app. Click <b>Done</b>, not Move to Trash.</li>
+        <li><b>Open Hand-Down Drive from Applications.</b> The Mac says it can't check the app, because it's new. Click <b>Done</b>, not Move to Trash.</li>
         <li><b>Open System Settings</b> from the Apple menu and click <b>Privacy &amp; Security</b>. Scroll down to the line about Hand-Down Drive and click <b>Open Anyway</b>.
           The button stays there for about an hour. If it's gone, open the app again first.</li>
         <li><b>Click Open Anyway once more</b> and type your Mac's password. After that it opens like any other app.</li>
-        <li><b>Plug in your drive, select it in the app and press Look for photos here.</b> If the Mac asks whether the app may open files on the drive, click <b>Allow</b>.
-          Looking doesn't change your photos. A big drive takes a while.</li>
+        <li><b>Select your drive and press Look for photos here.</b> If the Mac asks whether the app may open files on the drive, click <b>Allow</b>. A big drive takes a while, so you can start with one folder: untick "Everything on the drive" and tick that folder.</li>
+        <li><b>The app asks for a key.</b> No key yet? Press <b>Use the free version</b>. Bought one? Type the email you paid with and press <b>Email me a link</b>.</li>
+        <li><b>Say yes to looking for faces.</b> It starts after your photos are read, so it can take a while. When it has found them, open <b>Manage</b>, <b>People and tags</b>, then <b>People</b>, and name someone.</li>
       </ol>
-      <h2>If the app can't open your drive</h2>
-      <p>The drive may be in Windows' own format, called NTFS. A Mac can look at the files on it but can't add anything, and the app needs to keep its album there.
-        A drive in the <b>exFAT</b> format works on both Macs and Windows. Changing the format erases the drive, so copy your photos to a new exFAT drive instead.</p>
-      <p><b>Try the app free before you buy a key or a drive.</b> If it opens your photos, a key will work there too.</p>
-    </div>
+      </div>
 
-    <div class="panel when-sale system hidden" data-for="linux">
-      <h2>Opening the app the first time</h2>
+      <div class="system hidden" data-for="linux">
       <ol>
         <li><b>Allow the file to run.</b> Right-click it, open <b>Properties</b>, and turn on the setting that lets it run as a program. Its name depends on your
           Linux: "Executable as Program" or "Allow executing file as program", often under Permissions.</li>
-        <li><b>Double-click it.</b> You can also put it at the top of your photo drive and open it from there.</li>
-        <li><b>Select your drive and press Look for photos here.</b> Looking doesn't change your photos. A big drive takes a while.</li>
+        <li><b>Double-click it.</b> It opens in a window of its own if you have Chrome, Chromium, Edge or Brave, and otherwise as a tab in your browser.</li>
+        <li><b>Select your drive and press Look for photos here.</b> A big drive takes a while, so you can start with one folder: untick "Everything on the drive" and tick that folder.</li>
+        <li><b>The app asks for a key.</b> No key yet? Press <b>Use the free version</b>. Bought one? Type the email you paid with and press <b>Email me a link</b>.</li>
+        <li><b>Say yes to looking for faces.</b> It starts after your photos are read, so it can take a while. When it has found them, open <b>Manage</b>, <b>People and tags</b>, then <b>People</b>, and name someone.</li>
       </ol>
-      <p>The app opens in a window of its own if you have Chrome, Chromium, Edge or Brave. Without one of them it opens as a tab in your browser.</p>
-      <p><b>Try the app free before you buy a key or a drive.</b> If it opens there, a key will work there too.</p>
+      </div>
     </div>
 
-    <p class="fine">Stuck? Write to <a href="mailto:ben@handdowndrive.com">ben@handdowndrive.com</a>. Ben, who makes Hand-Down Drive, answers within 2 working days.</p>
+    <div class="when-sale" data-part="trouble">
+      <details class="system" data-for="windows" data-ask="blocked"><summary>No "Run anyway" button?</summary><p>Click <b>More info</b> first. If the button still isn't there, your PC is probably in Windows S mode or has Smart App Control on. Then it can't open this app, and we can't change that. Please don't buy a key for it. Another computer may work.</p></details>
+      <details class="system hidden" data-for="mac" data-ask="ntfs"><summary>The app can't open your drive?</summary><p>The drive may be in Windows' own format, called NTFS. A Mac can't add anything to it, and the app needs to keep its album there. A drive in the <b>exFAT</b> format works on both. Changing the format erases the drive, so copy your photos to a new exFAT drive instead.</p></details>
+      <details data-ask="warning"><summary>Why does my computer warn me?</summary><p>The app is new and isn't signed yet, so your computer can't tell who made it. It's right to be careful: only open it if you downloaded it from handdowndrive.com. If it opens on your computer, a key will work there too.</p></details>
+    </div>
+
+    <p>Stuck? Write to <a href="mailto:ben@handdowndrive.com">ben@handdowndrive.com</a>. Ben, who makes Hand-Down Drive, answers within 2 working days.</p>
   </div>
 </main>
 <script src="topc.js"></script>
-<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="/#guides">Guides</a> · <a href="blog">Blog</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
+<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="blog">Blog and guides</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
 <script src="analytics.js"></script>
 <script>
 // The download is offered only once sales are open (backend/tiers.json "sales_open"): the link isn't on the page before that.
@@ -157,6 +159,19 @@ async function macFiles() {
     }
   } catch (e) { /* the links from tiers.json stay */ }
 }
+// After the press the page turns to what comes next. The press itself stays a plain link, so the download starts either way.
+let pressed = null;
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("[data-file][href]");
+  if (!a) return;
+  pressed = a;
+  document.getElementById("started").classList.remove("hidden");
+  setTimeout(() => document.getElementById("steps").focus({ preventScroll: true }), 0);
+  document.getElementById("steps").scrollIntoView();
+});
+document.getElementById("dl-once-more").addEventListener("click", () => { location.href = pressed.href; });
+const browser = /Edg\//.test(navigator.userAgent) ? "edge" : /Chrome\//.test(navigator.userAgent) ? "chrome" : "";
+document.querySelectorAll("[data-browser]").forEach((x) => x.classList.toggle("hidden", x.dataset.browser !== browser));
 document.querySelectorAll(".systems [data-os]").forEach((b) => b.addEventListener("click", () => show(b.dataset.os)));
 const SYSTEMS = ["windows", "mac", "linux"], ua = navigator.userAgent;
 const linked = () => SYSTEMS.find((s) => location.hash === "#" + s);

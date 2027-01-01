@@ -1,11 +1,26 @@
 /* the download page */
+.get { padding-top: 34px; }
 .get .panel { margin-bottom: 26px; }
-.get h2 { font-size: 28px; }
-.get ol { padding-left: 24px; }
-.get li { padding: 6px 0; }
-.systems { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 20px; }
-.systems button { flex: 1 1 80px; min-height: 48px; cursor: pointer; border: 3px solid var(--ink); border-radius: 4px; background: var(--frame);
-  color: var(--ink); font: 900 18px/1 var(--display); }
-.systems button[aria-pressed="true"] { background: var(--ink); color: #fff8ec; }
+.get .lead { margin: 0 0 20px; }
+.get ol { padding-left: 28px; margin: 0; }
+.get li { padding: 8px 0; }
+.get li::marker { font: 900 22px var(--display); color: var(--rust-dark); }
+.get .browser { display: block; margin-top: 4px; }
+.get li.browser:not(.hidden) { display: list-item; margin-top: 0; }
+.get #steps { scroll-margin-top: 90px; outline: none; }
+.systems { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin: 6px 0 14px; font-size: 17px; }
+.systems button { min-height: 44px; padding: 0 2px; cursor: pointer; border: 0; background: none; color: var(--rust-dark); font: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.systems button[aria-pressed="true"] { display: none; }
 .get .files { display: flex; flex-wrap: wrap; gap: 14px 16px; }
-.get .panel ol + h2 { margin-top: 30px; }
+.started { margin: 0 0 20px; padding: 14px 18px; background: #fff4c9; border-left: 6px solid var(--rust); }
+/* the blue Windows box, drawn: what to press is ringed */
+.boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 14px 0 6px; }
+.bluebox { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-height: 210px; padding: 18px; background: #1565b0; color: #fff; font: 15px/1.4 var(--body); }
+.bluebox > b { font-size: 20px; font-weight: 400; }
+.bluebox > i, .bluebox > em { margin-top: auto; align-self: flex-end; }
+.bluebox em { display: flex; gap: 12px; }
+.bluebox i { font-style: normal; padding: 7px 14px; border: 1px solid #fff; }
+.bluebox .ring { outline: 4px solid var(--sun); outline-offset: 4px; }
+.bluebox span.ring { text-decoration: underline; padding: 0 4px; }
+@media (max-width: 620px) { .boxes { grid-template-columns: 1fr; } .bluebox { min-height: 170px; } }
+@media print { .bar, #get, footer { display: none; } }

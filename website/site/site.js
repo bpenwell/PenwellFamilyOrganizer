@@ -32,12 +32,10 @@ function orderButton(cls, label, drive, tier, gift) {
 
 // A price for a while (tiers.json "deal"): the server takes it off by itself, and always says what it costs after
 const dealLine = (t) => `${t.deal.name} through ${t.deal.last_day}, then ${price(t.deal.then_cents)}`;
-function showDeal() {
-  const t = selling && tiers.find((x) => x.deal), box = $("#deal");
-  box.classList.toggle("hidden", !t);
-  if (!t) return;
-  $("#deal-text").textContent = `${t.deal.name}: the ${t.name} key is ${price(t.price_cents)} through ${t.deal.last_day}, then ${price(t.deal.then_cents)}. `
-    + `For you and ${t.invites} relatives, paid once.`;
+function showDeal() {   // two cards with the same price: say what the difference is
+  const t = selling && tiers.find((x) => x.deal), other = t && tiers.find((x) => x !== t && x.price_cents === t.price_cents), box = $("#deal");
+  box.classList.toggle("hidden", !other);
+  if (other) box.textContent = `Both keys are ${price(t.price_cents)} through ${t.deal.last_day}. ${t.name} gives you more: the same key, and ${t.invites} more for relatives.`;
 }
 
 function tierCard(t, presale) {
@@ -79,17 +77,14 @@ async function loadTiers() {
   showDrives();
   $("#tiers").innerHTML = tiers.map((t) => tierCard(t, data.presale)).join("");
   $("#gift-buttons").innerHTML = tiers.map((t) => orderButton("btn ghost", `Give ${esc(t.name)} · ${esc(price(t.price_cents))}`, null, t, true)).join("");
-  $("#hero-key").textContent = `${selling ? "" : "planned at "}${price(leadTier().price_cents)} once`;
-  $("#key-cost").textContent = `From ${price(Math.min(...tiers.map((t) => t.price_cents)))}, paid once`;
-  $("#choose-key").textContent = `From ${price(Math.min(...tiers.map((t) => t.price_cents)))}, once`;
-  showReceipt();
   showUnfinished();
   const unfinished = !$("#unfinished").classList.contains("hidden");
   addStructuredData(data);
-  watchPricing();
+  kTrack("pricing_viewed", { waitlist: !selling });   // the whole page is about prices: opening it is seeing them
   // someone who came to a part of the page below the prices was pushed away from it when the cards appeared
   const back = unfinished && ["#drives", "#pricing"].includes(location.hash);   // where the payment page's Cancel leads
   const here = back ? $("#unfinished") : location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+  if (here && here.tagName === "DETAILS") here.open = true;   // a link to one question (#gift) opens it
   if (here && !moved) here.scrollIntoView({ behavior: "instant" });
 }
 let moved = false;
@@ -98,33 +93,6 @@ for (const ev of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListe
 // The drive that leads the page, and the key it is priced with first: the cheapest way to get everything (the bigger key when both cost the same)
 const leadDrive = () => (shop && (shop.options || []).find((d) => d.featured)) || (shop && (shop.options || [])[0]) || null;
 const leadTier = () => tiers.reduce((a, b) => (b.price_cents <= a.price_cents ? b : a));
-
-// Five years of cloud against our own drive with a key. The cloud row is a 2 TB plan, so only a 2 TB drive is compared.
-function showReceipt() {
-  const d = driveOf("drive-2tb"), t = leadTier();
-  if (!d || !t) { $("#receipt").classList.add("hidden"); $("#cloud-line").parentElement.classList.add("hidden"); return; }
-  const all = orderCents(d, t), second = Number($("#receipt-second").dataset.cents), both = `about ${price(Math.round((all + second) / 100) * 100)}`;
-  $("#receipt-what").textContent = `Our 2 TB drive, the app and a ${t.name} key`;
-  $("#receipt-ours").textContent = price(all);
-  $("#receipt-second").textContent = `about ${price(second)}`;   // one drive is not a backup, so the fair total has two
-  $("#receipt-total").textContent = both;
-  $("#receipt-own").textContent = `Already have two drives? Then you only need a key: ${[...new Set(tiers.map((x) => price(x.price_cents)))].join(" or ")}.`;
-  $("#receipt").setAttribute("aria-label", `Five years of a 2 terabyte cloud plan costs about 600 dollars. Our 2 terabyte drive with a ${t.name} key costs ${price(all)}, and another drive for the second copy about ${price(second)}: ${both} in all, once.`);
-  $("#cloud-line").textContent = `We sell one with a key. With another drive for the second copy, it costs as much as about ${Math.round((all + second) / 999)} months of a 2 TB cloud plan.`;
-}
-
-// Analytics (analytics.js): pricing seen once per page view, and which questions people open
-function watchPricing() {
-  const el = $(".chooser");   // small enough to be fully seen on a phone
-  if (!el || !window.IntersectionObserver) return;
-  const io = new IntersectionObserver((seen) => {
-    if (seen.some((s) => s.isIntersecting)) { io.disconnect(); kTrack("pricing_viewed", { waitlist: !selling }); }
-  }, { threshold: 0.35 });
-  io.observe(el);
-}
-document.querySelectorAll("#faq details").forEach((d) => d.addEventListener("toggle", () => {
-  if (d.open) kTrack("faq_opened", { question: d.querySelector("summary").textContent.trim().slice(0, 80) });
-}));
 
 // Search engines read these: what Hand-Down Drive is and costs (from the same /api/tiers answer) and the questions below.
 function addStructuredData(data) {
@@ -188,16 +156,13 @@ function driveCard(d, t) {
 function showDrives() {
   if (!shop || !(shop.options || []).length) {
     $("#drives").classList.add("hidden");
-    document.querySelector('.chooser a[href="#drives"]').classList.add("hidden");
     return;
   }
   if (shop.blurb) $("#drives-blurb").textContent = shop.blurb;
   const lead = leadDrive();
   const first = leadTier();
   $("#drive-facts").innerHTML = driveFacts(lead);
-  $("#drive-facts").classList.toggle("hidden", !lead.model);
   $("#drive-cards").innerHTML = [first, ...tiers.filter((t) => t !== first)].map((t) => driveCard(lead, t)).join("");
-  $("#choose-drive").textContent = `${price(orderCents(lead, first))} for the drive, the app and a ${first.name} key${shop.shipping_cents ? "" : ", shipped free"}`;
   const places = (shop.ship_to || []).join(", ");
   $("#drives-fine").textContent = `${shop.ships_in || "Ships within about a week"}${places ? `, to ${places === "US" ? "addresses in the United States" : places}` : ""}.`;
 }
@@ -230,11 +195,11 @@ function sayGift() {
   $("#buy-note").textContent = gift
     ? "After you pay, we email you a card to print, with room for a note. We don't write to the other person. You give them the card when you like."
       + (d ? " The next page asks where to ship the drive: your address, or theirs." : "")
-    : "Check it's right: your key goes to this address after you pay." + (d ? " The next page asks where to ship the drive." : "");
+    : "Your key goes to this address after you pay. Then type the same email in the app to unlock it." + (d ? " The next page asks where to ship the drive." : "");
   $("#buy-refund").textContent = !gift ? "Full refund within 30 days."
     : `Full refund within 30 days. For the key, they start the day you pay, not the day the gift is opened.${d ? " For the drive, they start the day it arrives." : ""}`;
   $("#buy-needs").classList.toggle("hidden", !gift);
-  $("#buy-try").classList.toggle("hidden", gift);
+  $("#buy-try").classList.toggle("hidden", gift || cameFrom() === "app");   // from the app's own "Get a key": it opens there
 }
 $("#buy-gift").addEventListener("change", sayGift);
 

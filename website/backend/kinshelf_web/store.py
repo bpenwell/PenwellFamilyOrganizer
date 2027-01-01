@@ -14,6 +14,7 @@ One DynamoDB table, keys pk/sk:
   SHAREMAIL#<email> / <day> how many shared files this person had us email that day: gone after two days (`expires`)
   SHAREMAIL#<email> / TO#<hash>#<minute> somebody was sent one just now: gone after a day
   STATS         / <day>     how many visits, price list views... that day (numbers.py): totals only, nobody's details
+  PAGES         / <day>#<page>.<pc or phone>   how that page did that day, a total for each step: apart so they can never fill up STATS
   NOTES         / <id>      lines the owner logged on the numbers page
   ONCE          / <name>    when something that may only happen now and then last happened
 An owner keeps its member emails in a list on its own item (at most a handful), so no index is needed.
@@ -69,8 +70,8 @@ class Store:
     def put_seats(self, licence_id, row): raise NotImplementedError   # row['v'] is the version it was read at; False if it changed since
     def get_shares(self, email): raise NotImplementedError       # {v, rows: [{id, email, from, people, at}]}
     def put_shares(self, email, row, expires): raise NotImplementedError  # like put_seats; no rows left: the item goes
-    def add_stats(self, day, events, ref, max_refs): raise NotImplementedError  # one more of each event, and `ref:<ref>:<event>`
-    def stats(self, since): raise NotImplementedError            # {day: {event: count}}
+    def add_stats(self, day, events, ref, max_refs, kind="STATS"): raise NotImplementedError  # kind: STATS or PAGES; one more of each event, and `ref:<ref>:<event>`
+    def stats(self, since, kind="STATS"): raise NotImplementedError            # {day: {event: count}}
     def add_note(self, note): raise NotImplementedError          # {id, at, kind, cents?}
     def delete_note(self, note_id): raise NotImplementedError
     def notes(self): raise NotImplementedError                   # newest first
@@ -87,7 +88,7 @@ class MemoryStore(Store):
         self._counters = {}   # "name sk" -> numbers
         self.seats = {}       # licence id -> the computers it is used on
         self.shares = {}      # email -> what relatives told them they shared
-        self._stats, self._notes, self._once = {}, {}, {}
+        self._stats, self._page_stats, self._notes, self._once = {}, {}, {}, {}
 
     def _saved(self):
         pass
@@ -227,18 +228,18 @@ class MemoryStore(Store):
             rows = [copy.deepcopy(e) for e in self._waitlist.values() if platform in (None, e["platform"])]
         return sorted(rows, key=lambda e: (e.get("joined_at", 0), e["platform"], e["email"]))
 
-    def add_stats(self, day, events, ref, max_refs):
+    def add_stats(self, day, events, ref, max_refs, kind="STATS"):
         with self._lock:
-            counts = self._stats.setdefault(day, {})
+            counts = (self._stats if kind == "STATS" else self._page_stats).setdefault(day, {})
             names = {k.split(":")[1] for k in counts if k.startswith("ref:")}
             keep = ref and (ref in names or len(names) < max_refs)
             for k in stat_names(events, ref if keep else ""):
                 counts[k] = counts.get(k, 0) + 1
             self._saved()
 
-    def stats(self, since):
+    def stats(self, since, kind="STATS"):
         with self._lock:
-            return {d: dict(c) for d, c in self._stats.items() if d >= since}
+            return {d: dict(c) for d, c in (self._stats if kind == "STATS" else self._page_stats).items() if d >= since}
 
     def add_note(self, note):
         with self._lock:
@@ -287,7 +288,7 @@ class FileStore(MemoryStore):
             self._counters = data.get("counters", {})
             self.seats = data.get("seats", {})
             self.shares = data.get("shares", {})
-            self._stats, self._notes, self._once = (data.get(k, {}) for k in ("stats", "notes", "once"))
+            self._stats, self._page_stats, self._notes, self._once = (data.get(k, {}) for k in ("stats", "page_stats", "notes", "once"))
 
     def _saved(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -295,7 +296,7 @@ class FileStore(MemoryStore):
         tmp.write_text(json.dumps({"users": self.users, "orders": self.orders,
                                    "revoked": sorted(self._revoked),
                                    "waitlist": list(self._waitlist.values()),
-                                   "counters": self._counters, "seats": self.seats, "shares": self.shares, "stats": self._stats,
+                                   "counters": self._counters, "seats": self.seats, "shares": self.shares, "stats": self._stats, "page_stats": self._page_stats,
                                    "notes": self._notes, "once": self._once}, indent=1), "utf-8")
         os.replace(tmp, self.path)
 
@@ -488,9 +489,9 @@ class DynamoStore(Store):
         return sorted(rows, key=lambda e: (e.get("joined_at", 0), e["platform"], e["email"]))
 
     # ---- the numbers page ----
-    def add_stats(self, day, events, ref, max_refs):
+    def add_stats(self, day, events, ref, max_refs, kind="STATS"):
         from botocore.exceptions import ClientError
-        key = {"pk": "STATS", "sk": day}
+        key = {"pk": kind, "sk": day}
 
         def adds(names):
             return "ADD " + ", ".join(f"#n{i} :one" for i in range(len(names))), {f"#n{i}": n for i, n in enumerate(names)}
@@ -522,8 +523,8 @@ class DynamoStore(Store):
     def _rows(self, pk, **kw):
         return self._pages(self.table.query, ExpressionAttributeValues={":p": pk, **kw.pop("values", {})}, **kw)
 
-    def stats(self, since):
-        rows = self._rows("STATS", KeyConditionExpression="pk = :p AND sk >= :s", values={":s": since})
+    def stats(self, since, kind="STATS"):
+        rows = self._rows(kind, KeyConditionExpression="pk = :p AND sk >= :s", values={":s": since})
         return {r["sk"]: {k: int(v) for k, v in r.items() if k not in ("pk", "sk", "ref_names")} for r in rows}
 
     def add_note(self, note):
