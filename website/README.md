@@ -59,7 +59,7 @@ orders can't be refunded or shipped.
 All prices and seat counts are in [`backend/tiers.json`](backend/tiers.json). The page, the checkout
 and the invite limits read that file, so a price change is a one-line edit.
 A price for a while is the `deal` block there: which key, the price, the last day and the moment it ends. The server puts the
-usual price back by itself (`config.apply_deal`), and the line above the keys on `/prices` goes with it.
+usual price back by itself (`config.apply_deal`), and the banner on `/prices` goes with it.
 
 | id | name | price | keys |
 | --- | --- | --- | --- |

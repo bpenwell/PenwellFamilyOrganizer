@@ -32,10 +32,11 @@ function orderButton(cls, label, drive, tier, gift) {
 
 // A price for a while (tiers.json "deal"): the server takes it off by itself, and always says what it costs after
 const dealLine = (t) => `${t.deal.name} through ${t.deal.last_day}, then ${price(t.deal.then_cents)}`;
-function showDeal() {   // two cards with the same price: say what the difference is
+function showDeal() {   // the banner: only while the bigger key really costs the same as the smaller one
   const t = selling && tiers.find((x) => x.deal), other = t && tiers.find((x) => x !== t && x.price_cents === t.price_cents), box = $("#deal");
   box.classList.toggle("hidden", !other);
-  if (other) box.textContent = `Both keys are ${price(t.price_cents)} through ${t.deal.last_day}. ${t.name} gives you more: the same key, and ${t.invites} more for relatives.`;
+  if (other) box.innerHTML = `<strong>Get a ${esc(t.name)} key for the price of a ${esc(other.name)} key</strong>
+    <span>That's ${t.seats} keys for ${esc(price(t.price_cents))}: one for you and ${t.invites} for relatives. Through ${esc(t.deal.last_day)}, then ${esc(price(t.deal.then_cents))}.</span>`;
 }
 
 function tierCard(t, presale) {
@@ -72,7 +73,8 @@ async function loadTiers() {
   }
   selling = data.sales_open === true;
   document.documentElement.classList.toggle("on-sale", selling);
-  tiers = data.tiers; currency = data.currency; shop = data.drives;
+  tiers = [...data.tiers].sort((a, b) => !!b.featured - !!a.featured);   // the Family key first, in every list (the owner asked for this)
+  currency = data.currency; shop = data.drives;
   showDeal();
   showDrives();
   $("#tiers").innerHTML = tiers.map((t) => tierCard(t, data.presale)).join("");
@@ -90,9 +92,8 @@ async function loadTiers() {
 let moved = false;
 for (const ev of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(ev, () => { moved = true; }, { once: true, passive: true });
 
-// The drive that leads the page, and the key it is priced with first: the cheapest way to get everything (the bigger key when both cost the same)
+// The drive that leads the page. The key it is priced with first is the one that leads the keys.
 const leadDrive = () => (shop && (shop.options || []).find((d) => d.featured)) || (shop && (shop.options || [])[0]) || null;
-const leadTier = () => tiers.reduce((a, b) => (b.price_cents <= a.price_cents ? b : a));
 
 // Search engines read these: what Hand-Down Drive is and costs (from the same /api/tiers answer) and the questions below.
 function addStructuredData(data) {
@@ -135,7 +136,7 @@ function driveFacts(d) {
     <p>If we ever have to use a different drive, we'll name it here before you order.</p>`;
 }
 function driveCard(d, t) {
-  const lead = t === leadTier(), total = price(orderCents(d, t));
+  const lead = t === tiers[0], total = price(orderCents(d, t));
   const covers = [`The ${d.model || d.name}, new`, "The app already on it, set up and checked",
     t.seats === 1 ? `A ${t.name} key, so one person can bring in phone photos and add names and stories`
       : `${t.seats} keys: one for you and ${t.invites} for relatives who want to add names and stories too`,
@@ -160,9 +161,8 @@ function showDrives() {
   }
   if (shop.blurb) $("#drives-blurb").textContent = shop.blurb;
   const lead = leadDrive();
-  const first = leadTier();
   $("#drive-facts").innerHTML = driveFacts(lead);
-  $("#drive-cards").innerHTML = [first, ...tiers.filter((t) => t !== first)].map((t) => driveCard(lead, t)).join("");
+  $("#drive-cards").innerHTML = tiers.map((t) => driveCard(lead, t)).join("");
   const places = (shop.ship_to || []).join(", ");
   $("#drives-fine").textContent = `${shop.ships_in || "Ships within about a week"}${places ? `, to ${places === "US" ? "addresses in the United States" : places}` : ""}.`;
 }
