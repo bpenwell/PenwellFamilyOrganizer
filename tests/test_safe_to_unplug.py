@@ -41,23 +41,29 @@ def what_is_left(lib):
         f"saving: {diag.holders(exclude_current=False)}", *(t for t in threads if "familyphotos" in t)])
 
 
+def saved_soon(lib):
+    """Something the app began by itself may still be at work, also a moment after everything was saved."""
+    until = time.time() + 20
+    while not (saved := srv_mod.drive_saved()) and time.time() < until:
+        time.sleep(0.1)
+    assert saved is True, what_is_left(lib)
+
+
 def test_saved_only_when_nothing_is_at_work_and_all_is_on_the_drive(app_url, monkeypatch):  # noqa: F811
     quiet(monkeypatch)
     lib = srv_mod.STATE.lib
     lib.conn().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('x', '1')")
     lib.conn().commit()
-    until = time.time() + 20
-    while srv_mod.drive_saved() is not True and time.time() < until:  # something the app began by itself may still be at work
-        time.sleep(0.1)
-    assert srv_mod.drive_saved() is True, what_is_left(lib)
-    assert lib.conn().execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()[1:] in ((0, 0), (-1, -1)) or srv_mod.drive_saved()
+    saved_soon(lib)
+    _, pages, written = lib.conn().execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+    assert pages == written, what_is_left(lib)   # the second file keeps its pages after they were written through: the same number, not 0
     with jobs.user_action():
         assert srv_mod.drive_saved() is False
     monkeypatch.setattr(srv_mod, "LAST_CHANGE", [-1e9])
     monkeypatch.setattr(jobs, "all_status", lambda: [{"state": "working"}])
     assert srv_mod.drive_saved() is False
     monkeypatch.setattr(jobs, "all_status", lambda: [{"state": "paused"}])
-    assert srv_mod.drive_saved() is True
+    saved_soon(lib)
     monkeypatch.setattr(srv_mod.STATE, "scan", Reading())
     assert srv_mod.drive_saved() is False and srv_mod.closing_stops() == {"label": "Reading your photos", "goes_on": True}
 

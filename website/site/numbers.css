@@ -39,6 +39,10 @@ body.numbers {
 .numbers form.money input[type=email] { width: min(300px, 100%); }
 .numbers #give-msg, .numbers #buy-msg, .numbers #buy-how { margin: 10px 0 0; }
 .numbers #give-msg:empty, .numbers #buy-msg:empty { display: none; }
+.numbers.viewing .owner { display: none; }
+.numbers .log button:disabled { cursor: default; }
+.numbers #lasting-link { width: 100%; margin-top: 10px; font: 16px var(--sans); padding: 9px 10px; border: 1px solid var(--axis); border-radius: 6px; background: var(--card); color: var(--text); }
+.numbers #lasting-msg { margin: 10px 0 0; } .numbers #lasting-msg:empty { display: none; }
 .numbers .scroll { overflow-x: auto; }
 .numbers table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .numbers th { text-align: left; font-weight: 600; color: var(--soft); font-size: 14px; }
