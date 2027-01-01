@@ -125,7 +125,7 @@ def post_page(post: dict) -> str:
 <ul>
 {links}<li><a href="blog">All blog posts</a></li>
 </ul>
-<p class="promise"><strong>Who is writing:</strong> Hand-Down Drive is made by one person, Ben Penwell, in Seattle. This post was drafted with AI help and checked against the pages linked in it. Is something wrong or unclear? <a href="contact">Tell Ben</a>.</p>
+<p class="promise"><strong>Who is writing:</strong> Hand-Down Drive is made by Ben Penwell, in Seattle, and Ben's dad. This post was drafted with AI help and checked against the pages linked in it. Is something wrong or unclear? <a href="contact">Tell Ben</a>.</p>
 </article>"""
     return page(post["title"], post["description"], url, image, "article", [article, crumbs((post["title"], url))], main)
 

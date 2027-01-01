@@ -176,7 +176,7 @@ def test_guides_keep_their_address_and_say_who_wrote_them(page):
     article, crumbs = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)[1])["@graph"]
     assert article["url"] == article["mainEntityOfPage"] == crumbs["itemListElement"][-1]["item"] == address
     assert article["author"]["@type"] == "Organization"
-    assert "Hand-Down Drive is made by one person" in html and "drafted with AI help" in html
+    assert "Hand-Down Drive is made by Ben Penwell, in Seattle, and Ben's dad" in html and "drafted with AI help" in html
     # prices live in tiers.json, and these pages don't load it: they link to the prices and don't say whether it's on sale
     assert "when-sale" not in html and "when-wait" not in html and "on sale yet" not in html and 'href="/#prices"' in html
     assert "ooking is free" not in html and "<style" not in html

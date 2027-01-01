@@ -74,3 +74,10 @@ def test_the_pretend_page_asks_for_the_email_too(app):  # noqa: F811
     assert call(app, "POST", "/api/mock/complete", {"session": sid})[0] == 400
     assert call(app, "POST", "/api/mock/complete", {"session": sid, "email": "ann@example.com"})[0] == 200
     assert key_from(app, "ann@example.com")
+
+
+def test_with_sales_tax_on_the_page_asks_only_for_the_address_the_tax_needs():
+    app = stripe_app(stripe_automatic_tax=True)
+    start(app)
+    p = app.pay.http.calls[0][2]
+    assert p["billing_address_collection"] == "auto" and p["automatic_tax"] == {"enabled": True}
