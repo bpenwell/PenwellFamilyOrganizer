@@ -44,6 +44,7 @@ Write one sentence that works for both of these people. If it only works for one
 
 | Say | Not |
 |---|---|
+| the full app (what a key unlocks, on the website); the full app for 5 people | "$39 to name everyone", paid once (say "no monthly bill"), a key on its own where nobody has read yet what it does |
 | Refresh (the page and its button); looking for new photos (while it runs) | scan, rescan (people scan paper photos) |
 | People (the page); look for faces (its button) | a page or step called Name faces, Find faces or Look for faces |
 | look for faces, check the other faces again | detect, re-match, run |

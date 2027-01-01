@@ -36,8 +36,11 @@ function showDeal() {   // the banner: only while the bigger key really costs th
   const t = selling && tiers.find((x) => x.deal), other = t && tiers.find((x) => x !== t && x.price_cents === t.price_cents), box = $("#deal");
   box.classList.toggle("hidden", !other);
   if (other) box.innerHTML = `<strong>Get a ${esc(t.name)} key for the price of a ${esc(other.name)} key</strong>
-    <span>That's ${t.seats} keys for ${esc(price(t.price_cents))}: one for you and ${t.invites} for relatives. Through ${esc(t.deal.last_day)}, then ${esc(price(t.deal.then_cents))}.</span>`;
+    <span>The full app for ${t.seats} people, ${esc(price(t.price_cents))}. Through ${esc(t.deal.last_day)}, then ${esc(price(t.deal.then_cents))}.</span>`;
 }
+
+// What a key is, in the words the whole site uses for it
+const fullApp = (t) => `The full app for ${t.seats === 1 ? "1 person" : `${t.seats} people: you and ${t.invites} relatives`}`;
 
 function tierCard(t, presale) {
   const was = !t.deal && t.list_price_cents > t.price_cents ? `<span class="was">${esc(price(t.list_price_cents))}</span>` : "";
@@ -46,8 +49,8 @@ function tierCard(t, presale) {
       ${t.featured ? '<span class="flag">For the family</span>' : ""}
       <h3>${esc(t.name)} key</h3>
       <div class="price">${esc(price(t.price_cents))}${was}</div>
-      <div class="once">${t.deal ? `${esc(dealLine(t))}. Paid once` : presale ? "Launch price, paid once" : "Paid once, no subscription"}</div>
-      <span class="seats">${t.seats === 1 ? "1 key" : `${t.seats} keys: you + ${t.invites} relatives`}</span>
+      <div class="once">${t.deal ? `${esc(dealLine(t))}. No monthly bill` : presale ? "Launch price, no monthly bill" : "No monthly bill"}</div>
+      <span class="seats">${esc(fullApp(t))}</span>
       <p>${esc(t.blurb || "")}</p>
       <ul>${(t.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
       ${orderButton(`btn${t.featured ? "" : " ghost"}`, selling ? `${presale ? "Pre-order" : "Buy"} ${esc(t.name)} · ${esc(price(t.price_cents))}` : "Tell me when I can buy it", null, t)}
@@ -75,6 +78,7 @@ async function loadTiers() {
   document.documentElement.classList.toggle("on-sale", selling);
   tiers = [...data.tiers].sort((a, b) => !!b.featured - !!a.featured);   // the Family key first, in every list (the owner asked for this)
   currency = data.currency; shop = data.drives;
+  $("#from").textContent = price(Math.min(...tiers.map((t) => t.price_cents)));
   showDeal();
   showDrives();
   $("#tiers").innerHTML = tiers.map((t) => tierCard(t, data.presale)).join("");
@@ -138,15 +142,15 @@ function driveFacts(d) {
 function driveCard(d, t) {
   const lead = t === tiers[0], total = price(orderCents(d, t));
   const covers = [`The ${d.model || d.name}, new`, "The app already on it, set up and checked",
-    t.seats === 1 ? `A ${t.name} key, so one person can bring in phone photos and add names and stories`
-      : `${t.seats} keys: one for you and ${t.invites} for relatives who want to add names and stories too`,
+    t.seats === 1 ? `A ${t.name} key: the full app for 1 person`
+      : `${t.seats} keys: the full app for you and ${t.invites} relatives`,
     shop.shipping_cents ? "Shipping in the United States" : "Free shipping in the United States"];
   return `
     <div class="tier drive${lead ? " featured" : ""}">
       <span class="flag">Drive + ${t.seats === 1 ? "1 key" : `${t.seats} keys`}</span>
       <h3>${esc(orderName(d, t))}</h3>
       <div class="price">${esc(total)}</div>
-      <div class="once">Paid once</div>
+      <div class="once">No monthly bill</div>
       <p><b>What you get:</b></p>
       <ul>${covers.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
       ${orderButton(`btn${lead ? "" : " ghost"}`, selling ? `Order drive + ${esc(t.name)} key` : "Tell me when I can order it", d, t)}

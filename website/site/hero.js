@@ -5,8 +5,10 @@
 const ad = (/^ad-(tapes|story)(-|$)/.exec((new URLSearchParams(location.search).get("ref") || "").trim().toLowerCase()) || [])[1];
 const $h = (s) => document.querySelector(".hero " + s);
 if (ad === "story") {
-  $h("h1 em").textContent = "my dad's photos.";
-  $h("#hero-whose").textContent = "He had";
+  const em = document.createElement("em");
+  em.textContent = "my dad's photos.";
+  $h("h1").replaceChildren("I made an app to search ", em);
+  $h("#hero-whose").textContent = "My dad had";
   $h(".heropic img").src = "assets/hero-story.jpg";
   $h(".heropic img").alt = $h(".heropic img").alt.replace("Family photos", "Dad's photos");
 }
@@ -16,8 +18,8 @@ if (ad === "tapes") {
   $h(".kicker").textContent = "For tapes and prints you had digitized";
   $h("h1").replaceChildren("You paid to digitize them. ", em);
   $h(".lead").textContent = "Put the files on a hard drive and open them on your computer. Search for \"happy birthday\" and go to the moment everyone sang it. It gets some words wrong, and works in English.";
-  $h("#hero-needs").textContent = "To search what was said, it's";
-  $h(".under-cta").firstElementChild.nextSibling.textContent = " to play your videos and look through your photos. ";
+  $h("#hero-story").remove();
+  $h("#hero-needs").textContent = "Playing your videos is free. The full app, to search what was said, is";
   $h(".heropic img").src = "assets/hero-tapes.jpg";
   $h(".heropic img").alt = "A drawn computer screen playing a home video from 1989 of a girl on a tricycle, with two tapes beside it and a mother and daughter watching.";
 }

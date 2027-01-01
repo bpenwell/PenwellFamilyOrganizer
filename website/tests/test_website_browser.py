@@ -194,7 +194,7 @@ def test_the_thank_you_page_says_two_drives_before_deleting(shop):
 
 def test_an_ad_opens_the_page_with_its_own_words(shop):
     app, page, url = shop
-    family, story, phone = "I made an app to search my family's photos.", "I made an app to search my dad's photos.", "Your phone is full. Keep your photos on a hard drive you own."
+    family, story, phone = "Enjoy your family's photos again, without putting them in the cloud.", "I made an app to search my dad's photos.", "Your phone is full. Keep your photos on a hard drive you own."
     for ref, head, where in (("", family, "/"), ("ad-story-2", story, "/"), ("ad-story-3", story, "/"), ("ad-storyx", family, "/"), ("ad-tapesx", family, "/"), ("ad-fuller", family, "/"),
                              ("ad-tapes-2", "You paid to digitize them. Now watch them.", "/"),
                              ("ad-full", phone, "/phone-photos"), ("ad-full-2", phone, "/phone-photos"), ("ad-bill", phone, "/phone-photos")):
@@ -202,7 +202,7 @@ def test_an_ad_opens_the_page_with_its_own_words(shop):
         page.wait_for_function("(i => i.complete && i.naturalWidth)(document.querySelector('.heropic img'))")   # its picture is there
         assert " ".join(page.inner_text(".hero h1").split()) == head and page.url == f"{url}{where}?ref={ref}"
         main = page.locator(".hero .cta [data-second]")
-        assert (main.inner_text(), main.get_attribute("href")) == (("Download it free", "download") if where == "/" else ("Get a key, $39", "prices#pricing"))
+        assert (main.inner_text(), main.get_attribute("href")) == (("Download it free", "download") if where == "/" else ("Get the full app, $39", "prices#pricing"))
 
 
 def test_old_links_to_the_prices_lead_to_their_page(shop):
@@ -380,8 +380,9 @@ def test_the_deal_says_what_it_costs_after_and_goes_away(shop):
                            "ends": datetime.fromtimestamp(time.time() + 3600).astimezone().isoformat()}
     page.goto(url + "/prices")
     page.wait_for_selector("#deal:not(.hidden)")
+    assert page.inner_text("h1") == "$39 for the full app. No monthly bill."
     banner = page.inner_text("#deal")
-    assert "Get a Family key for the price of a Personal key" in banner and "5 keys for $39" in banner
+    assert "Get a Family key for the price of a Personal key" in banner and "The full app for 5 people, $39." in banner
     assert "Through January 10, then $69." in banner and "then $69" in page.inner_text("#tiers")
     assert page.query_selector("#tiers .was") is None   # never a crossed-out price
     app.s.tiers["deal"] = None
