@@ -1,4 +1,4 @@
-// Pricing and checkout. Prices come from /api/tiers (backend/tiers.json), so changing a price needs no HTML edit.
+// The prices page; a press on a button goes to buy.js. Prices come from /api/tiers (backend/tiers.json), so changing a price needs no HTML edit.
 // In production checkout is Stripe's own hosted page (no Stripe script on this site); locally it's a pretend card page.
 const $ = (s) => document.querySelector(s);
 const money = (cents, cur) => new Intl.NumberFormat("en-US", { style: "currency", currency: cur.toUpperCase(),
@@ -8,8 +8,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 // Until tiers.json says "sales_open": true the page only takes waitlist sign-ups (waitlist.js). The HTML starts that way;
 // .on-sale on <html> swaps every .when-wait part for its .when-sale one (styles.css).
 let selling = false;
-let tiers = [], currency = "usd", chosen = null, shop = null, chosenDrive = null;
-const CHOICE = "handdowndrive-choice";   // the order someone started, kept in this tab until they come back from paying
+let tiers = [], currency = "usd", shop = null;
 const price = (cents) => money(cents, currency);
 const tierOf = (id) => tiers.find((t) => t.id === id) || null;
 const driveOf = (id) => (shop && (shop.options || []).find((d) => d.id === id)) || null;
@@ -42,6 +41,10 @@ function showDeal() {   // the banner: only while the bigger key really costs th
 // What a key is, in the words the whole site uses for it
 const fullApp = (t) => `The full app for ${t.seats === 1 ? "1 person" : `${t.seats} people: you and ${t.invites} relatives`}`;
 
+// What somebody wants to know with a finger on the button
+const trust = (back) => `<ul class="trust"><li>${back}</li><li>Next: Stripe's secure payment page</li></ul>`;
+const TRUST = trust("Full refund within 30 days, for any reason");
+
 function tierCard(t, presale) {
   const was = !t.deal && t.list_price_cents > t.price_cents ? `<span class="was">${esc(price(t.list_price_cents))}</span>` : "";
   return `
@@ -51,10 +54,10 @@ function tierCard(t, presale) {
       <div class="price">${esc(price(t.price_cents))}${was}</div>
       <div class="once">${t.deal ? `${esc(dealLine(t))}. No monthly bill` : presale ? "Launch price, no monthly bill" : "No monthly bill"}</div>
       <span class="seats">${esc(fullApp(t))}</span>
+      ${orderButton(`btn big${t.featured ? "" : " ghost"}`, selling ? `${presale ? "Pre-order the" : "Get the"} ${esc(t.name)} key · ${esc(price(t.price_cents))}` : "Tell me when I can buy it", null, t)}
+      ${selling ? TRUST : ""}
       <p>${esc(t.blurb || "")}</p>
       <ul>${(t.features || []).map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-      ${orderButton(`btn${t.featured ? "" : " ghost"}`, selling ? `${presale ? "Pre-order" : "Buy"} ${esc(t.name)} · ${esc(price(t.price_cents))}` : "Tell me when I can buy it", null, t)}
-      <p class="under">Full refund within 30 days</p>
     </div>`;
 }
 
@@ -82,7 +85,10 @@ async function loadTiers() {
   showDeal();
   showDrives();
   $("#tiers").innerHTML = tiers.map((t) => tierCard(t, data.presale)).join("");
-  $("#gift-buttons").innerHTML = tiers.map((t) => orderButton("btn ghost", `Give ${esc(t.name)} · ${esc(price(t.price_cents))}`, null, t, true)).join("");
+  $("#gift-buttons").innerHTML = tiers.map((t) => orderButton("btn ghost", `Give a ${esc(t.name)} key · ${esc(price(t.price_cents))}`, null, t, true)).join("");
+  const d = leadDrive();   // the whole drive as a gift
+  $("#gift-drive").classList.toggle("hidden", !d || !selling);
+  if (d) $("#gift-drive-buttons").innerHTML = tiers.map((t) => orderButton("btn ghost", `Give the drive and a ${esc(t.name)} key · ${esc(price(orderCents(d, t)))}`, d, t, true)).join("");
   showUnfinished();
   const unfinished = !$("#unfinished").classList.contains("hidden");
   addStructuredData(data);
@@ -151,10 +157,10 @@ function driveCard(d, t) {
       <h3>${esc(orderName(d, t))}</h3>
       <div class="price">${esc(total)}</div>
       <div class="once">No monthly bill</div>
+      ${orderButton(`btn big${lead ? "" : " ghost"}`, selling ? `Get the drive and key · ${esc(total)}` : "Tell me when I can order it", d, t)}
+      ${selling && !d.sold_out ? trust("30-day returns") : ""}
       <p><b>What you get:</b></p>
       <ul>${covers.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
-      ${orderButton(`btn${lead ? "" : " ghost"}`, selling ? `Order drive + ${esc(t.name)} key` : "Tell me when I can order it", d, t)}
-      <p class="under">30-day returns</p>
     </div>`;
 }
 
@@ -169,11 +175,6 @@ function showDrives() {
   $("#drive-cards").innerHTML = tiers.map((t) => driveCard(lead, t)).join("");
   const places = (shop.ship_to || []).join(", ");
   $("#drives-fine").textContent = `${shop.ships_in || "Ships within about a week"}${places ? `, to ${places === "US" ? "addresses in the United States" : places}` : ""}.`;
-}
-
-// The ?ref= name of the link that brought them. The payment page's Cancel comes back without it, so it's kept with the choice.
-function cameFrom() {
-  try { return (window.kRef && kRef()) || (JSON.parse(sessionStorage.getItem(CHOICE)) || {}).ref || ""; } catch (e) { return ""; }
 }
 
 // Back from the payment page without paying: offer the same order again instead of making them pick it twice.
@@ -192,79 +193,16 @@ function showUnfinished() {
     ${orderButton("btn", "Continue to payment", ...c)}<button class="linkish" type="button" data-forget>Never mind</button>`;
 }
 
-// What the order box says: where the key goes, or for a gift, that only the buyer hears from us.
-function sayGift() {
-  const gift = $("#buy-gift").checked, d = chosenDrive;
-  $("#buy-title").textContent = gift ? "Where should we send the gift card?" : "Where should we send your key?";
-  $("#buy-note").textContent = gift
-    ? "After you pay, we email you a card to print, with room for a note. We don't write to the other person. You give them the card when you like."
-      + (d ? " The next page asks where to ship the drive: your address, or theirs." : "")
-    : "Your key goes to this address after you pay. Then type the same email in the app to unlock it." + (d ? " The next page asks where to ship the drive." : "");
-  $("#buy-refund").textContent = !gift ? "Full refund within 30 days."
-    : `Full refund within 30 days. For the key, they start the day you pay, not the day the gift is opened.${d ? " For the drive, they start the day it arrives." : ""}`;
-  $("#buy-needs").classList.toggle("hidden", !gift);
-  $("#buy-try").classList.toggle("hidden", gift || cameFrom() === "app");   // from the app's own "Get a key": it opens there
-}
-$("#buy-gift").addEventListener("change", sayGift);
-
-function openBuy(id, driveId, gift) {
-  chosen = tierOf(id); chosenDrive = driveOf(driveId);
-  if (!chosen) return;
-  if (chosen.deal && Date.now() / 1000 >= chosen.deal.ends) { location.reload(); return; }   // left open since before the deal ended
-  const cents = orderCents(chosenDrive, chosen);
-  $("#buy-tier").textContent = `${orderName(chosenDrive, chosen)} · ${price(cents)} once`;
-  $("#buy-gift").checked = !!gift;
-  sayGift();
-  $("#buy-msg").textContent = "";
-  $("#buy-msg").className = "msg";
-  $("#buy-go").disabled = false;
-  $("#buy").showModal();
-  kTrack("checkout_opened", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase() });
-  $("#buy-email").focus();
-}
-
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-order]");
-  if (b) openBuy(b.dataset.tier, b.dataset.drive, "gift" in b.dataset);
+  if (b) {
+    const t = tierOf(b.dataset.tier), d = driveOf(b.dataset.drive);
+    if (t) startOrder(b, { tier: t.id, drive: d && d.id, gift: "gift" in b.dataset }, orderCents(d, t), currency, t.deal && t.deal.ends);   // buy.js
+  }
   if (e.target.closest("[data-forget]")) { sessionStorage.setItem(CHOICE, JSON.stringify({ ref: cameFrom() })); showUnfinished(); }
-  if (e.target.closest("[data-close]")) $("#buy").close();
 });
-
-// Sends a form and gives back the answer, or throws words a visitor can read (never the browser's own error text).
-async function post(url, body) {
-  let r;
-  try {
-    r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  } catch (e) {
-    throw new Error("We couldn't reach the website. Check your internet connection and try again.");
-  }
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok || !Object.keys(data).length) throw new Error(data.error || "Something went wrong on our side. Please try again in a minute.");
-  return data;
-}
-
-$("#buy-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const go = $("#buy-go"), msg = $("#buy-msg");
-  go.disabled = true; msg.className = "msg"; msg.textContent = "Opening payment…";
-  try {
-    const ref = cameFrom(), gift = $("#buy-gift").checked;
-    const data = await post("/api/checkout", { tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, email: $("#buy-email").value, ref, gift });
-    const cents = orderCents(chosenDrive, chosen);
-    try { sessionStorage.setItem(CHOICE, JSON.stringify({ drive: chosenDrive && chosenDrive.id, tier: chosen && chosen.id, ref, gift })); } catch (e) { /* no storage: nothing to come back to */ }
-    kTrack("checkout_started", { gift, tier: chosen.id, drive: chosenDrive ? chosenDrive.id : null, value: cents / 100, currency: currency.toUpperCase(),
-      payments: data.url && data.url.startsWith("https://checkout.stripe.com") ? "stripe" : "mock" });
-    location.href = data.url;   // Stripe's checkout page (locally: the pretend card page)
-  } catch (err) {
-    msg.className = "msg bad"; msg.textContent = err.message;
-    kTrack("checkout_failed", { tier: chosen && chosen.id, drive: chosenDrive && chosenDrive.id, error: String(err.message).slice(0, 120) });
-    go.disabled = false;
-  }
-});
-
-// Back from Stripe's page: the browser may bring this page back as it was left, with the button still off.
-window.addEventListener("pageshow", (e) => {
-  if (e.persisted) { $("#buy-go").disabled = false; $("#buy-msg").textContent = ""; showUnfinished(); }
-});
+window.addEventListener("pageshow", (e) => { if (e.persisted) showUnfinished(); });   // back from Stripe's page
+// A link to one question ("Is it a gift?") opens it
+window.addEventListener("hashchange", () => { const d = document.getElementById(location.hash.slice(1)); if (d && d.tagName === "DETAILS") d.open = true; });
 
 loadTiers();

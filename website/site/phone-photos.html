@@ -36,10 +36,16 @@
       <p class="lead">An app for your computer. Choose albums on your phone, and they're copied over your home Wi-Fi to a hard drive plugged into your computer. Then find them by year, by face or by name.</p>
       <div class="cta">
         <button class="btn phone-only" type="button" data-topc="hero">Send the link to my computer</button>
-        <a class="btn big" data-second href="prices#pricing" data-track="cta_clicked" data-track-cta="hero_key">Get the full app, <span data-price>$39</span></a>
+        <a class="btn big" data-second href="prices#pricing" data-buy data-track="cta_clicked" data-track-cta="hero_key">Get the full app, <span data-price>$39</span></a>
         <a class="btn ghost pc-only" href="download" data-track="cta_clicked" data-track-cta="hero_download">Try the app free first</a>
       </div>
-      <p class="under-cta"><b>No monthly bill.</b> Full refund within 30 days, for any reason.</p>
+      <p class="key-what" data-key-what>We email you a key that unlocks it, right after you pay.</p>
+      <ul class="trust">
+        <li>Full refund within 30 days, for any reason</li>
+        <li>No monthly bill</li>
+        <li>Next: Stripe's secure payment page</li>
+      </ul>
+      <p class="under-cta"><a href="prices" data-track="cta_clicked" data-track-cta="price_prices">Compare the keys</a></p>
       <p class="under-cta">Copying from a phone needs the full app and Immich, a free phone app made by other people. Try the free version first to see if the app opens on your computer.</p>
     </div>
     <figure class="heropic">
@@ -99,7 +105,7 @@
     <details data-ask="see"><summary>Can I see the photos on my phone afterwards?</summary><p>No. You look at them on the computer. There's no phone or tablet version yet.</p></details>
     <div class="cta last">
       <button class="btn phone-only" type="button" data-topc="end">Send the link to my computer</button>
-      <a class="btn big" data-second href="prices#pricing" data-track="cta_clicked" data-track-cta="end_key">Get the full app, <span data-price>$39</span></a>
+      <a class="btn big" data-second href="prices#pricing" data-buy data-track="cta_clicked" data-track-cta="end_key">Get the full app, <span data-price>$39</span></a>
     </div>
     <p class="elsewhere"><b>Old family photos on a drive already?</b> <a href="/" data-track="cta_clicked" data-track-cta="to_home">Find the people in them, free</a></p>
   </div>
@@ -108,6 +114,7 @@
 
 <footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="phone-photos">Phone photos</a> · <a href="prices">Prices</a> · <a href="account">Your keys</a> · <a href="/#faq">Help</a> · <a href="blog">Blog and guides</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
 <script src="analytics.js"></script>
+<script src="buy.js"></script>
 <script src="demo.js"></script>
 </body>
 </html>

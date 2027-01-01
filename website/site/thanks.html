@@ -20,6 +20,7 @@
     <span class="kicker" id="th-kicker">Your order</span>
     <h1 id="th-title">Thank you!</h1>
     <p id="th-text" role="status">Checking your payment…</p>
+    <p id="th-wrong" class="hidden"><b>Wrong address?</b> Write to <a href="mailto:ben@handdowndrive.com">ben@handdowndrive.com</a> and we'll send it again.</p>
     <p id="th-safe" class="hidden">Bringing in phone photos? Don't delete from your phone until the photos open on two drives.</p>
     <p id="th-keys" class="hidden" style="display:flex; flex-wrap:wrap; justify-content:center; gap:14px"><a class="btn" href="download" data-track="cta_clicked" data-track-cta="thanks_viewer">Get Hand-Down Drive</a>
       <a class="btn ghost" href="account">Your keys page</a></p>
@@ -71,6 +72,9 @@
             keysPage();
             return;
           }
+          const wrong = document.getElementById("th-wrong");
+          wrong.classList.remove("hidden");
+          if (o.meant) wrong.querySelector("b").textContent = `Did you mean ${o.meant}?`;   // it looks mistyped, and the key would go nowhere
           document.getElementById("th-kicker").textContent = o.presale && !o.drive ? "Pre-order confirmed" : "Order confirmed";
           if (o.gift) {
             text.textContent = `We emailed your gift card to ${o.email}${o.emailed ? "" : ". It can take a little while"}. Open that email to add a note and print the card. `
@@ -78,7 +82,7 @@
             return;
           }
           const ship = "Your drive ships within about a week. We'll email you the tracking number when it does.";
-          const key = (o.emailed ? `We emailed your product key to ${o.email}, with the steps to use it.`
+          const key = (o.emailed ? `We emailed your product key to ${o.email}. Open the app and type that same email to unlock it.`
             : `Your product key is on its way to ${o.email}. It can take a little while.`)
             + (o.family_keys ? " Your keys page is where you send keys to family." : "");
           text.textContent = !o.tier ? `${ship} The confirmation ${o.emailed ? "went" : "is on its way"} to ${o.email}.`

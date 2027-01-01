@@ -139,7 +139,7 @@ the `cryptography` package.
   and then, but nothing depends on it.
 * **Buying again** adds a key and keeps the bigger plan. A family member who buys their own leaves the old
   family (that key is revoked and the seat goes back to the buyer).
-* **Gifts.** "This is a gift" in the order box (`gift: true` at checkout) emails the buyer a page with a card to print (`gift-card.html`, `gift.js`) instead of
+* **Gifts.** The gift buttons on `/prices#gift` (`gift: true` at checkout) email the buyer a page with a card to print (`gift-card.html`, `gift.js`) instead of
   a key. The key is made when somebody types the card's code and their own email on `/gift` (`POST /api/gift/open`); until then nobody but the buyer hears
   from us, and we never ask who it's for. The code (`gift_code` on the order, looked up through the item `gift_<code>`, whose `to` is who opened it) has no end date and works once. The 30 days for a refund start
   at payment, and a refund stops the card and the key. The names and note on the card never leave the buyer's browser.
@@ -157,6 +157,8 @@ unlocking by email work. `python website/issue_key.py you@example.com` signs one
   no Stripe script runs on this site. `terms.html`, `privacy.html` and `refunds.html` are drafts to review
   (fill-ins are highlighted). `mock-checkout.html` and `dev-inbox.html` exist only locally; the AWS deploy
   leaves them out.
+* **Buying takes one press** (`site/buy.js`): the button makes the order and opens Stripe's page, which asks for the email. The order has an empty `email` until
+  Stripe says who paid. On the home and phone pages a button sells the key that gives the most for the lowest price; without the prices it is a link to `/prices`.
 * `backend/kinshelf_web/` the API (standard library Python; `boto3` in Lambda).
   The same `App` runs in Lambda (`lambda_entry.handler`) and in `dev_server.py`.
   * `app.py` routes: tiers, checkout, Stripe webhook, refunds, keys page, family keys, licence checks
@@ -192,14 +194,14 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `waitlist_submitted` | the visitor sees "You're on the list" (the browser's side of `waitlist_joined`) | `platform`, `wants`, `where` |
 | `waitlist_failed` | joining answered with an error | `platform`, `where`, `error` |
 | `waitlist_joined` | server, someone new joined a list | `platform`, `wants`, `ref` |
-| `cta_clicked` | the buttons and links between pages (`hero_download`, `hero_key`, `price_prices`...; all in `numbers.BUTTONS`), and "try it free first" by the prices (`try_first`) and in the order box (`try_first_order`) | `cta` |
+| `cta_clicked` | the buttons and links between pages (`hero_download`, `hero_key`, `price_prices`...; all in `numbers.BUTTONS`), and "try it free first" by the prices (`try_first`; until January 1, 2027 also `try_first_order` in the order box) | `cta` |
 | `prices_failed` | the prices could not load, twice | |
 | `download_clicked` | free Viewer links | `where` |
 | `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
 | `video_watched` | a demo video played for 10 seconds (once a page view) | `video` |
 | `sent_to_pc` | on a phone, "Send the link to my computer" was used (`site/topc.js`, once a page view) | `how` (`share`, `email`, `copy`), `where` |
 | `faq_opened` | a question opened | `question` |
-| `checkout_opened` | an order button (email box opens) | `tier`, `drive`, `value`, `currency` |
+| `checkout_opened` | a buy button was pressed (until January 1, 2027 it opened a box that asked for the email) | `tier`, `drive`, `gift`, `value`, `currency` |
 | `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments`, `gift`, `upgrade` (from the keys page) |
 | `checkout_failed` | checkout answered with an error | `tier`, `drive`, `error` |
 | `purchase_completed` | thank-you page once the order is paid (once per order) | `tier`, `revenue`, `currency` |
@@ -209,7 +211,7 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `family_key_sent` | server, a buyer sends a family key | `tier`, `keys_used`, `keys_allowed` |
 
 Server events use the order id (or a throwaway id) and never an email or a key. A new payment provider only
-needs to call `App.fulfill(order_id)`, which sends `order_fulfilled`; keep `checkout_started` in `site.js`.
+needs to call `App.fulfill(order_id)`, which sends `order_fulfilled`; keep `checkout_started` in `buy.js`.
 
 ### Your numbers
 

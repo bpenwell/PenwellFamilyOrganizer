@@ -145,7 +145,7 @@ const NOTE = { question: "Someone had a question", import_ok: "Phone import work
 function drawSlice(d) {
   const t = d.totals, s = d.sales, out = [];
   const opened = t.buy + t.waitbox;
-  const steps = [["Visits", t.visit], ["Saw the prices", t.pricing], ["Pressed download", t.download], ["Opened the order or waitlist box", opened], ["Joined the waitlist", t.waitlist], ["Went to pay", t.checkouts], ["Paid", s.orders]];
+  const steps = [["Visits", t.visit], ["Saw the prices", t.pricing], ["Pressed download", t.download], ["Pressed a buy or waitlist button", opened], ["Joined the waitlist", t.waitlist], ["Went to pay", t.checkouts], ["Paid", s.orders]];
   const share = (n) => t.visit >= d.few ? pct(n / t.visit) : "too few to judge";
   out.push(el("div", { class: "row fifths" },
     tile("Visits", num(t.visit), hint("Someone who comes back counts again")),
@@ -165,7 +165,7 @@ function drawSlice(d) {
     el("p", { class: "sub" }, "The ?ref= name in each link you post, and how far people from it got. The app needs a computer, so compare links on that column. A phone visitor may still have one at home."),
     d.refs.length ? table(["Link", "#Visits", "#On a computer", "#On a phone", "#Sent to a computer", "#Watched a video", "#Saw the prices", "#Opened the box", "#Pressed download", "#Joined", "#Joined for opening day", "#Orders", "#Money in"],
       d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.computer), num(r.phone), num(r.sent), num(r.video), num(r.pricing), num(r.opened), num(r.download), num(r.waitlist), num(r.waitlist_windows), num(r.orders), usd(r.revenue)])) : hint("Nobody yet."),
-    hint("\"The box\" is the waitlist or order box. Devices, videos and boxes are counted by link from December 24, 2026, and \"Send the link to my computer\" from December 25. When they open it there, that is one more visit from the same link.")));
+    hint("\"The box\" is the waitlist box, and until January 1, 2027 the order box. Since then one press on a buy button goes straight to the payment page, so more people \"went to pay\" than before. Devices, videos and boxes are counted by link from December 24, 2026, and \"Send the link to my computer\" from December 25. When they open it there, that is one more visit from the same link.")));
   out.push(el("div", { class: "row thirds" },
     box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Mac or iPad", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)], ["Used \"Send the link to my computer\" on a phone", num(t.sent)]])),
     box("What the waitlist wants", "Everyone waiting, whenever they joined. One person can select several.", d.waitlist.wants.length ? table(["Selected", "#People"], d.waitlist.wants.map((w) => [w.name, num(w.count)])) : hint("Nobody has selected anything yet.")),

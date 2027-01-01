@@ -54,7 +54,7 @@ PAGE_REFS_A_DAY = 12           # the same for each page, where a name takes more
 HITS = ("visit", "pricing", "buy", "waitbox", "download", "video", "sent")   # what the pages may send
 # how each page did (analytics.js): only these names are counted, so nobody can fill the table with made-up ones
 PAGES = ("home", "phone-photos", "prices", "download", "blog", "guides", "other")   # a blog post counts as blog, a guide as guides
-BUTTONS = ("hero-download", "price-download", "end-download", "hero-key", "end-key", "nav-prices", "nav-questions", "price-prices", "download-prices",
+BUTTONS = ("hero-download", "price-download", "end-download", "hero-key", "end-key", "price-key", "nav-prices", "nav-questions", "price-prices", "download-prices",
            "price-gift", "to-phone", "to-home", "to-drive", "try-first", "try-first-order", "download", "send-link", "order", "pay", "page-download", "page-how",
            "gift-download", "keys-viewer", "thanks-viewer")
 PARTS = ("top", "how", "what", "safe", "price", "questions", "keys", "drives", "steps", "trouble", "end")   # data-part on a page, in the order of the page there

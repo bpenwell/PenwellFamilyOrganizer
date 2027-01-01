@@ -53,6 +53,7 @@ h3 { font-size: 24px; }
 .btn.small { font-size: 15px; padding: 11px 14px; min-height: 44px; white-space: nowrap; box-shadow: 3px 3px 0 var(--ink); }
 @media (max-width: 480px) { .btn.small, .bar nav a.btn.small { font-size: 13px; padding: 11px 9px; box-shadow: 2px 2px 0 var(--ink); } }
 .btn[disabled] { opacity: .55; cursor: progress; }
+.btn[aria-disabled="true"] { background: var(--rust-dark); color: #fff8ec; cursor: progress; }   /* opening the payment page */
 
 /* hero */
 .hero { padding: 40px 0 34px; overflow: hidden; }
@@ -260,7 +261,19 @@ fieldset input { width: 20px; height: 20px; margin: 0; flex: none; accent-color:
 .tier .price { font-size: 56px; }
 .tier h3 { margin-right: 20px; }
 .tier p { margin: 14px 0 0; }
-.tier .under { margin: 12px 0 0; text-align: center; font-size: 16px; color: var(--ink-soft); }
+.tier .btn { margin-top: 20px; }
+.tier .btn.big { padding-left: 16px; padding-right: 16px; }
+@media (max-width: 480px) { .tier .btn.big { font-size: 18px; letter-spacing: 0; padding-left: 8px; padding-right: 8px; } }
+.gift-line { margin: 30px 0 0; }
+/* beside every button that leads to paying: which key it is, the refund, and what comes next */
+.key-what, .side .key-what { margin: 16px 0 0; font-weight: 600; max-width: 34em; }
+.trust, .tier ul.trust, .side ul.trust { flex: none; list-style: none; margin: 14px 0 0; padding: 0; font-size: 17px; color: var(--ink-soft); }
+.trust li, .tier .trust li, .side .trust li { position: relative; border: 0; padding: 3px 0 3px 28px; }
+.trust li::before, .tier .trust li::before { content: "✓"; position: absolute; left: 4px; color: var(--moss); font-weight: 900; }
+.hero .trust { margin-bottom: 14px; }
+.buy-msg, .side .buy-msg { margin: 14px 0 0; font-size: 17px; }
+.cta .buy-msg { order: 9; flex-basis: 100%; margin: 0; }
+.cta { align-items: center; }
 .drive-facts { padding: 0 20px 18px; }
 .drive-facts h4 { margin: 0; font: 900 22px/1.25 var(--display); }
 .drive-facts .model { margin: 4px 0 0; font: 600 16px var(--body); }
@@ -270,9 +283,11 @@ fieldset input { width: 20px; height: 20px; margin: 0; flex: none; accent-color:
 /* free without a key, and what a key adds */
 .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 30px; max-width: 970px; }
 .side { display: flex; flex-direction: column; align-items: flex-start; padding: 22px 24px 24px; background: var(--paper-2); color: var(--ink); border: 3px solid var(--moss); border-radius: 4px; }
-.side.paid { background: var(--frame); border-color: var(--rust); }
+.side.paid { background: #fff1dc; border-color: var(--ink); box-shadow: 7px 7px 0 var(--rust); }
+.side.paid .btn { align-self: stretch; }
 .side h3, .side p { margin: 0; }
-.side .cost { margin-top: 4px; font: 900 19px/1.3 var(--display); color: var(--rust-dark); }
+.side .cost { margin-top: 6px; font: 900 26px/1 var(--display); color: var(--rust); }
+.side .cost span { font-size: 56px; }
 .side .plus, .side .aka { margin-top: 14px; }
 .side ul { margin: 12px 0 0; padding-left: 22px; }
 .side li { padding: 4px 0; }
@@ -301,10 +316,8 @@ footer a { min-height: 44px; }
   .tier ul { margin: 12px 0 16px; }
 }
 
-/* a key as a gift: the order box, the page that opens it (gift.html) and the card to print (gift-card.html) */
+/* a key as a gift: the page that opens it (gift.html) and the card to print (gift-card.html) */
 details .go { margin: 0; padding: 0 20px 20px; }
-.tick { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 10px 0 0; cursor: pointer; }
-.tick input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--rust); }
 textarea { width: 100%; font: 18px/1.45 var(--body); padding: 12px 14px; border: 3px solid var(--ink); border-radius: 3px; background: #fff; color: var(--ink); resize: vertical; }
 textarea:focus-visible { outline: 3px dashed var(--rust-dark); outline-offset: 3px; }
 #gf-code { text-transform: uppercase; letter-spacing: .06em; }

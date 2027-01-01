@@ -27,8 +27,8 @@ Either key can be bought as a gift: the buyer gets a card to print, and the key 
 | Looks at the prices | `pricing_viewed` | `site/prices.html` |
 | Carries on at the computer | `sent_to_pc` | `site/topc.js`: on a phone the main button sends the download page to the computer, with the link's `ref` |
 | Tries it free | `download_clicked` | `site/download.html` (every download is in `tiers.json` `downloads`), then the app's first run |
-| Opens an order | `checkout_opened` | plan and drive cards in `site/prices.html`, `site/site.js` |
-| Goes to pay | `checkout_started` | `backend/kinshelf_web/app.py`, `payments.py` |
+| Presses a buy button | `checkout_opened` | `site/site.js` (prices), `data-buy` links on the home and phone pages, `site/buy.js` |
+| Goes to pay (the same press; Stripe asks for the email) | `checkout_started` | `site/buy.js`, `backend/kinshelf_web/app.py`, `payments.py` |
 | Pays | `order_fulfilled` (server, the count to trust) | Stripe's hosted page; its name, logo and statement name are Stripe account settings, not code |
 | Key arrives and works | the order's `emails_left`; `orders.py list` | `emails.py`, `email_receipt.py`; `web/licence.js` in the app |
 
