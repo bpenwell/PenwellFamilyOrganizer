@@ -314,4 +314,4 @@ def test_everything_the_pages_count_has_a_name_the_server_knows():
 def test_the_phone_page_says_what_it_needs_before_the_price_page():
     page = text("phone-photos.html")
     top = page[:page.index('id="how"')]
-    assert "needs a key and Immich" in top and "haven't tried a real Android phone" in page and "deletes it there" in page
+    assert "needs the full app and Immich" in top and "haven't tried a real Android phone" in page and "deletes it there" in page
