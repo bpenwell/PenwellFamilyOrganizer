@@ -399,3 +399,35 @@ def test_an_ordinary_order_isnt_a_gift(shop):
     page.click("#buy [data-close]")
     pay_page(page, '#tiers [data-tier="personal"]')
     assert "gift" not in next(iter(app.store.orders.values()))
+
+
+def test_the_lasting_link_to_the_numbers_opens_anywhere_and_changes_nothing(shop):
+    from kinshelf_web import numbers
+    app, page, url = shop
+    page.goto(numbers.make_link(app.s.session_key, url))
+    page.wait_for_selector("#slice .box")
+    page.click("#lasting-go")
+    page.wait_for_function("document.querySelector('#lasting-msg').textContent")
+    link = page.input_value("#lasting-link")
+    assert link.startswith(url + "/numbers#view=")
+    # the sign-in on this device runs out: the plain address still shows the numbers
+    page.evaluate("localStorage.setItem('handdowndrive-numbers', 'run.out')")
+    page.goto(url + "/numbers")
+    page.wait_for_selector("body.viewing #slice .box")
+    # another device, and again after a reload, as a bookmark does
+    other = page.context.browser.new_page()
+    other.goto(link)
+    for _ in range(2):
+        other.wait_for_selector("body.viewing #slice .box")
+        assert not other.is_visible("#give") and not other.is_visible("#reader") and not other.is_visible("#slice form")
+        assert other.is_visible("#in") and other.url == link
+        other.reload()
+    # replaced: the old one asks to sign in
+    page.goto(numbers.make_link(app.s.session_key, url))
+    page.on("dialog", lambda d: d.accept())
+    page.click("#lasting-new")
+    page.wait_for_function("document.querySelector('#lasting-msg').textContent.startsWith('The old link')")
+    assert page.input_value("#lasting-link") != link
+    other.reload()
+    other.wait_for_selector("#ask:not(.hidden)")
+    assert not other.is_visible("#page")
