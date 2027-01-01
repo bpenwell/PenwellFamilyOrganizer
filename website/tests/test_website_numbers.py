@@ -469,6 +469,8 @@ def test_the_answer_names_nobody(app):
     app.store.put_user({**app._new_user("cousin@example.com", "member"), "licences": [{"id": "k1", "key": "KS1.secret"}]})
     call(app, "POST", "/api/waitlist", {"platform": "ios", "email": "waiting@example.com", "consent": True})
     d = page(app)
+    signed = d.pop("view")   # its signature is random letters, which can spell any of these
+    assert auth.read_token(numbers._owner_key(app.s.session_key), signed, kind="numbers-view") == ("viewer", 1)
     text = json.dumps(d)
     for private in ("@", "Ann", "Elm", "KS1", "o1"):
         assert private not in text
