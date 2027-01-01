@@ -271,3 +271,14 @@ def test_links_to_our_own_pages_land_somewhere(page):
         assert (SITE / target).is_file(), url
         if part:
             assert f'id="{part}"' in text(target), url
+
+
+def test_the_numbers_page_takes_no_looks_from_the_shop_by_accident():
+    """Its small print was called "hint", which is a yellow note on the shop's pages, and could not be read on a dark screen."""
+    import re
+    text = (SITE / "numbers.html").read_text("utf-8") + (SITE / "numbers.js").read_text("utf-8")
+    used = {c for group in re.findall(r'class(?:=|: )"([^"]+)"', text) for c in group.split()}
+    shop = set(re.findall(r"\.([a-z][\w-]*)", re.sub(r"/\*.*?\*/|\{[^{}]*\}", " ", (SITE / "styles.css").read_text("utf-8"), flags=re.S)))
+    meant = {"bar", "brand", "wrap", "skip", "btn", "panel", "narrow", "msg", "bad", "good", "hidden"}   # the site's own, on purpose
+    reset = {"row", "label"}   # numbers.css says everything about these itself
+    assert used & shop <= meant | reset
