@@ -194,8 +194,8 @@ def test_the_thank_you_page_says_two_drives_before_deleting(shop):
 
 def test_an_ad_opens_the_page_with_its_own_words(shop):
     app, page, url = shop
-    story, phone = "I made an app to search my dad's photos.", "Your phone is full. Keep your photos on a hard drive you own."
-    for ref, head, where in (("", story, "/"), ("ad-story-2", story, "/"), ("ad-story-3", story, "/"), ("ad-tapesx", story, "/"), ("ad-fuller", story, "/"),
+    family, story, phone = "I made an app to search my family's photos.", "I made an app to search my dad's photos.", "Your phone is full. Keep your photos on a hard drive you own."
+    for ref, head, where in (("", family, "/"), ("ad-story-2", story, "/"), ("ad-story-3", story, "/"), ("ad-storyx", family, "/"), ("ad-tapesx", family, "/"), ("ad-fuller", family, "/"),
                              ("ad-tapes-2", "You paid to digitize them. Now watch them.", "/"),
                              ("ad-full", phone, "/phone-photos"), ("ad-full-2", phone, "/phone-photos"), ("ad-bill", phone, "/phone-photos")):
         page.goto(f"{url}/?ref={ref}")

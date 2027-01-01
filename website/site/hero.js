@@ -1,9 +1,17 @@
 "use strict";
 /* Somebody who pressed the home video ad lands on the same words and picture: ?ref=ad-tapes, with anything after it (ad-tapes-2).
-   Everybody else, ad-story included, sees the page as it is written. ad-full and ad-bill never get here: the server sends them to
+   ad-story says "my dad's photos", so its visitors read that here too. Everybody else sees the page as it is written. ad-full and ad-bill never get here: the server sends them to
    /phone-photos (PAGE_ADDRESS_JS in infra). Runs right after the hero, before it is painted. */
-if (/^ad-tapes(-|$)/.test((new URLSearchParams(location.search).get("ref") || "").trim().toLowerCase())) {
-  const $h = (s) => document.querySelector(".hero " + s), em = document.createElement("em");
+const ad = (/^ad-(tapes|story)(-|$)/.exec((new URLSearchParams(location.search).get("ref") || "").trim().toLowerCase()) || [])[1];
+const $h = (s) => document.querySelector(".hero " + s);
+if (ad === "story") {
+  $h("h1 em").textContent = "my dad's photos.";
+  $h("#hero-whose").textContent = "He had";
+  $h(".heropic img").src = "assets/hero-story.jpg";
+  $h(".heropic img").alt = $h(".heropic img").alt.replace("Family photos", "Dad's photos");
+}
+if (ad === "tapes") {
+  const em = document.createElement("em");
   em.textContent = "Now watch them.";
   $h(".kicker").textContent = "For tapes and prints you had digitized";
   $h("h1").replaceChildren("You paid to digitize them. ", em);
