@@ -216,7 +216,11 @@ after costs against the two margin rules. Nothing links to it and search engines
 * type the owner's address on the page, and the link is emailed. Only `numbersEmail` in `infra/cdk.json` gets one; any other
   address sees the same answer and gets nothing.
 
-The device then stays signed in for 30 days. To end every sign-in at once, change the session key in AWS (that ends buyers' keys-page
+**The lasting link** (`/numbers#view=…`) shows the same numbers and never runs out, so it can be bookmarked. It can't change anything. It is in
+that email and under "Your link to this page" when signed in, and a device that was signed in keeps showing the numbers with it. Whoever has it sees the numbers:
+"Replace the link" ends the old one at once (`POST /api/numbers/view`).
+
+Signed in, the device can change things for 30 days. To end every sign-in at once, change the session key in AWS (that ends buyers' keys-page
 links too; they can ask for new ones). `python website/dev_server.py --sample` shows the page with made-up numbers.
 
 * **Try buying a key** (owner only, `POST /api/numbers/buy`) opens the real payment page, also while sales are closed. In Stripe's test mode a test

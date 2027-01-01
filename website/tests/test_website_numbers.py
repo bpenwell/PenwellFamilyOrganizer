@@ -84,6 +84,33 @@ def test_a_helpers_code_reads_the_numbers_and_nothing_else(app):
     assert app.store.notes() == []
 
 
+def test_the_lasting_link_shows_the_numbers_until_it_is_replaced(app, monkeypatch):
+    def see(v):
+        return call(app, "GET", "/api/numbers", headers={"Authorization": "Bearer " + v})
+    h = signed_in(app)
+    first = page(app)["view"]
+    st, out = see(first)
+    assert st == 200 and out["totals"] == page(app)["totals"] and "view" not in out
+    for method, path in app.numbers.routes():
+        if path not in ("/api/hit", "/api/numbers/link", "/api/numbers/session", "/api/numbers"):
+            assert call(app, method, path, {"kind": "question", "tier": "family", "pcs": 1, "email": "a@example.com"},
+                        {"Authorization": "Bearer " + first})[0] == 401, path
+    assert call(app, "POST", "/api/numbers/session", {"link": first})[0] == 401
+    assert call(app, "GET", "/api/account", headers={"Authorization": "Bearer " + first})[0] == 401
+    # a helper's code runs out, so it never learns the link that doesn't
+    helper = call(app, "POST", "/api/numbers/reader", headers=h)[1]["token"]
+    assert "view" not in see(helper)[1]
+    # replaced twice within a second: only the newest works, and taking back a log line can't bring an old one to life
+    second = call(app, "POST", "/api/numbers/view", headers=h)[1]["view"]
+    third = call(app, "POST", "/api/numbers/view", headers=h)[1]["view"]
+    call(app, "POST", "/api/numbers/undo", {"id": numbers.VIEW}, h)
+    assert [see(v)[0] for v in (first, second, third)] == [401, 401, 200]
+    assert page(app)["view"].split(".")[0] and page(app)["notes"] == []
+    now = time.time()
+    monkeypatch.setattr(auth.time, "time", lambda: now + 20 * 365 * 86400)
+    assert see(third)[0] == 200
+
+
 def test_the_owners_tokens_open_no_buyers_page(app):
     app.store.put_user(app._new_user("owner", "owner"))
     assert call(app, "GET", "/api/account", headers=signed_in(app))[0] == 401
@@ -177,7 +204,10 @@ def test_the_link_is_emailed_to_the_owner_only_and_not_too_often(app):
     tried = ("x@example.com", "help@example.com", "ship@example.com", "", 7, OWNER.upper(), OWNER)
     assert [call(app, "POST", "/api/numbers/link", {"email": e}) for e in tried] == [(200, {"ok": True})] * len(tried)
     assert [m["to"] for m in app.mail.sent] == [OWNER]
-    assert "/numbers#link=" in app.mail.sent[0]["text"]
+    text = app.mail.sent[0]["text"]
+    assert "/numbers#link=" in text
+    view = re.search(r"/numbers#view=(\S+)", text)[1]
+    assert call(app, "GET", "/api/numbers", headers={"Authorization": "Bearer " + view})[0] == 200
 
 
 def test_without_an_owners_address_nobody_is_emailed(app):
@@ -460,6 +490,8 @@ def test_the_answer_names_nobody(app):
     app.store.put_user({**app._new_user("cousin@example.com", "member"), "licences": [{"id": "k1", "key": "KS1.secret"}]})
     call(app, "POST", "/api/waitlist", {"platform": "ios", "email": "waiting@example.com", "consent": True})
     d = page(app)
+    signed = d.pop("view")   # its signature is random letters, which can spell any of these
+    assert auth.read_token(numbers._owner_key(app.s.session_key), signed, kind="numbers-view") == ("viewer", 1)
     text = json.dumps(d)
     for private in ("@", "Ann", "Elm", "KS1", "o1"):
         assert private not in text

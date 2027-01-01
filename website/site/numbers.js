@@ -1,11 +1,13 @@
 // The owner's numbers page. Opened from a signed link (#link=..., from deploy.py numbers or by email), swapped for a
-// 30-day session kept on this device. All sums are made by the API (backend numbers.py), which sends totals only.
+// 30-day session kept on this device. The lasting link (#view=...) never runs out and only shows the numbers; it stays in
+// the address, so a bookmark works, and on this device, so the page still opens when the session has run out. All sums are made by the API (backend numbers.py), which sends totals only.
 const $ = (s) => document.querySelector(s);
 const KEY = "handdowndrive-numbers";
 const MINE = "handdowndrive-mine";   // "1": analytics.js counts nothing on this device. "0": counted again, by choice
 const ownDevice = (v) => { try { if (v) localStorage.setItem(MINE, v); return localStorage.getItem(MINE); } catch (e) { return null; } };
-let token = null, days = 30, data = null, asked = 0;
-try { token = localStorage.getItem(KEY); } catch (e) { /* a private window: signed in until it closes */ }
+const VIEW = "handdowndrive-numbers-view";
+let token = null, view = null, days = 30, data = null, asked = 0;
+try { token = localStorage.getItem(KEY); view = localStorage.getItem(VIEW); } catch (e) { /* a private window: signed in until it closes */ }
 
 // Everything is built from text nodes, so a name in the data can never become part of the page's code.
 function el(tag, attrs, ...kids) {
@@ -26,20 +28,32 @@ const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many || one + "s"}
 
 async function api(path, body) {
   const headers = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = "Bearer " + token;
+  const used = token || view;
+  if (used) headers.Authorization = "Bearer " + used;
   let r;
   try { r = await fetch("/api/" + path, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) }); }
   catch (e) { throw new Error("The site can't be reached. Check your connection and try again."); }
   const out = await r.json().catch(() => ({}));
-  if (r.status === 401) { signOut(out.error); throw new Error(out.error); }
+  if (r.status === 401) {
+    if (used === token && view && path !== "numbers/session") {   // the session ran out: the numbers still show
+      keep(null);
+      if (body === undefined) return api(path);
+      setTimeout(load);
+      throw new Error("Your sign-in ran out. Sign in again to change things.");
+    }
+    signOut(out.error); throw new Error(out.error);
+  }
   if (!r.ok) throw new Error(out.error || "Something went wrong on our side. Please try again in a minute.");
   return out;
 }
 function keep(t) { token = t; try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch (e) { /* see above */ } }
+function keepView(v) { view = v; try { v ? localStorage.setItem(VIEW, v) : localStorage.removeItem(VIEW); } catch (e) { /* see above */ } }
+const viewLink = () => `${location.origin}/numbers#view=${view}`;
 function say(where, text, bad) { $(where).textContent = text || ""; $(where).className = "msg" + (bad ? " bad" : ""); }
 function signOut(why) {
-  keep(null);
-  $("#page").classList.add("hidden"); $("#out").classList.add("hidden"); $("#ask").classList.remove("hidden");
+  keep(null); keepView(null);
+  if (location.hash) history.replaceState(null, "", location.pathname);
+  $("#page").classList.add("hidden"); $("#in").classList.add("hidden"); $("#out").classList.add("hidden"); $("#ask").classList.remove("hidden");
   say("#ask-msg", why, !!why);
 }
 
@@ -173,11 +187,11 @@ function drawSlice(d) {
       return [k.name, usd(k.price), usd(k.left), room > 0 ? usd(room) : "none", num(k.sold), usd(k.sold_left)]; })))));
 
   out.push(el("div", { class: "row two" },
-    box("What people tell you", "Press a button when it happens. The app reports nothing back, so this is the only way to know if phone imports work. Don't type names anywhere here.",
-      el("div", { class: "log" }, Object.keys(d.log).map((k) => el("button", { type: "button", onclick: () => add(k) }, "+ " + NOTE[k], el("b", {}, num(d.log[k]))))),
-      hint(importLine(d.log)), money("ads", "Spent on ads, $"), money("aws", "AWS bill so far this month, $")),
+    box("What people tell you", !token ? null : "Press a button when it happens. The app reports nothing back, so this is the only way to know if phone imports work. Don't type names anywhere here.",
+      el("div", { class: "log" }, Object.keys(d.log).map((k) => el("button", { type: "button", disabled: !token, onclick: () => add(k) }, (token ? "+ " : "") + NOTE[k], el("b", {}, num(d.log[k]))))),
+      hint(importLine(d.log)), token ? [money("ads", "Spent on ads, $"), money("aws", "AWS bill so far this month, $")] : null),
     box("Latest in the log", null, d.notes.length ? el("ul", { class: "notes" }, d.notes.slice(0, 8).map((n) => el("li", {}, `${day(n.day)} · ${NOTE[n.kind]}${n.cents === null ? "" : " " + usd(n.cents)}`,
-      el("button", { type: "button", "aria-label": `Undo ${NOTE[n.kind]}`, onclick: () => act(() => api("numbers/undo", { id: n.id })) }, "Undo")))) : hint("Nothing logged yet."))));
+      !token ? null : el("button", { type: "button", "aria-label": `Undo ${NOTE[n.kind]}`, onclick: () => act(() => api("numbers/undo", { id: n.id })) }, "Undo")))) : hint("Nothing logged yet."))));
   out.push(el("div", { class: "row two" },
     box("The app out there", "Two rough counts. Neither says who.", table(["What", "#Count"], [["Download pressed on the site", num(t.download)], ["Weekly check-ins from computers with a key", num(t.app)], ["Downloads from GitHub, all time", el("span", { id: "gh" }, "…")]]),
       hint("GitHub's count also includes updates and our own tests.")),
@@ -221,9 +235,9 @@ function yours(d) {
   return box("Your own visits", "Left out here and in PostHog. Signing in here leaves this browser out. For your other phones and computers, open handdowndrive.com/?internal=1 on each, once in every browser.",
     el("ul", { class: "notes" },
       row("This device", here ? "left out" : "counted", here ? "Count it" : "Leave it out", () => { ownDevice(here ? "0" : "1"); draw(); }),
-      n.known ? row("This network", n.out ? "left out, with everyone on it" : "counted", n.out ? "Count it" : "Leave it out", () => act(() => api("numbers/network", { out: !n.out }))) : null,
-      n.others ? row("Other networks", `${num(n.others)} left out`, "Count them", () => act(() => api("numbers/network", { others: true }))) : null),
-    hint("Leave a network out only at home. Its address can change, so look here now and then; changes take a minute."),
+      token && n.known ? row("This network", n.out ? "left out, with everyone on it" : "counted", n.out ? "Count it" : "Leave it out", () => act(() => api("numbers/network", { out: !n.out }))) : null,
+      token && n.others ? row("Other networks", `${num(n.others)} left out`, "Count them", () => act(() => api("numbers/network", { others: true }))) : null),
+    token && hint("Leave a network out only at home. Its address can change, so look here now and then; changes take a minute."),
     own.length ? hint(`Of yours, not counted: ${own.join(" and ")}.`) : null);
 }
 
@@ -240,7 +254,7 @@ function money(kind, label) {
 }
 const add = (kind, cents) => act(() => api("numbers/note", cents === undefined ? { kind } : { kind, cents }));
 async function act(fn) {
-  try { await fn(); await load(); } catch (e) { if (token) say("#msg", e.message, true); }
+  try { await fn(); await load(); } catch (e) { if (token || view) say("#msg", e.message, true); }
 }
 
 let downloads = null;
@@ -265,13 +279,16 @@ async function load() {
     const got = await api("numbers?days=" + days);
     if (mine !== asked) return;
     data = got;
+    if (got.view) keepView(got.view);
     if (ownDevice() === null) ownDevice("1");   // whoever may read this page is the owner
     say("#msg", "");
     draw();
-  } catch (e) { if (token) say("#msg", e.message, true); }
+  } catch (e) { if (token || view) say("#msg", e.message, true); }
   $("#slice").classList.remove("stale");
 }
 function draw() {
+  document.body.classList.toggle("viewing", !token);
+  $("#in").classList.toggle("hidden", !!token);
   $("#buy-how").textContent = data.payments === "live" ? "You pay $0." : "Payments are in test mode, so no money moves. Pay with card 4242 4242 4242 4242, any later date and any 3 digits.";
   drawNow(data); drawSlice(data);
   $("#ask").classList.add("hidden"); $("#page").classList.remove("hidden"); $("#out").classList.remove("hidden");
@@ -279,9 +296,25 @@ function draw() {
 
 document.querySelectorAll("[data-days]").forEach((b) => b.addEventListener("click", () => { days = Number(b.dataset.days); load(); }));
 $("#out").addEventListener("click", () => signOut());
+$("#in").addEventListener("click", () => { $("#ask").classList.remove("hidden"); $("#ask-email").focus(); });
+async function copyLink(done) {
+  const box = $("#lasting-link");
+  box.value = viewLink();
+  try { await navigator.clipboard.writeText(box.value); say("#lasting-msg", done + "Copied."); }
+  catch (e) { box.classList.remove("hidden"); box.select(); say("#lasting-msg", done + "Copy the link above."); }   // no clipboard in this browser
+}
+$("#lasting-go").addEventListener("click", () => copyLink(""));
+$("#lasting-new").addEventListener("click", async () => {
+  if (!confirm("Replace the link? The one you have now stops working everywhere.")) return;
+  const go = $("#lasting-new");
+  go.disabled = true;
+  try { keepView((await api("numbers/view", {})).view); await copyLink("The old link no longer works. "); }
+  catch (err) { say("#lasting-msg", err.message, true); }
+  go.disabled = false;
+});
 $("#ask-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  try { await api("numbers/link", { email: $("#ask-email").value }); say("#ask-msg", "If that's the owner's address, a link is on its way. It works for an hour."); }
+  try { await api("numbers/link", { email: $("#ask-email").value }); say("#ask-msg", "If that's the owner's address, an email is on its way. It has a link to these numbers that doesn't run out."); }
   catch (err) { say("#ask-msg", err.message, true); }
 });
 $("#buy-form").addEventListener("submit", async (e) => {
@@ -320,13 +353,14 @@ let width = innerWidth;
 addEventListener("resize", () => { if (data && Math.abs(innerWidth - width) > 40) { width = innerWidth; draw(); } });
 
 async function start() {
-  const link = new URLSearchParams(location.hash.slice(1)).get("link");
+  const hash = new URLSearchParams(location.hash.slice(1)), link = hash.get("link");
+  if (hash.get("view")) keepView(hash.get("view"));
   if (link) {
     history.replaceState(null, "", location.pathname);
     keep(null);
     try { keep((await api("numbers/session", { link })).token); } catch (e) { return signOut(e.message); }
   }
-  if (!token) return signOut();
+  if (!token && !view) return signOut();
   $("#page").classList.remove("hidden");
   await load();
 }

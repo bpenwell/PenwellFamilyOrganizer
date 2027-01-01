@@ -4,12 +4,16 @@
                             {page, steps, ref}: how far somebody got on one page, sent when they leave it (PAGE_STEPS)
   POST /api/numbers/link    {email} -> emails the owner a sign-in link (the same answer for anybody)
   POST /api/numbers/session {link} -> {token}
-  GET  /api/numbers?days=30 the numbers  (owner session, or a read-only code)
+  GET  /api/numbers?days=30 the numbers  (owner session, the lasting link, or a read-only code)
+  POST /api/numbers/view    -> {view}: a new lasting link; the one before it stops working  (owner session)
   POST /api/numbers/reader  -> {token, days}: a read-only code for a helper, good for the line above and nothing else  (owner session)
   POST /api/numbers/note    {kind, cents} logs a question, an import that worked, ad money...  (owner session)
   POST /api/numbers/undo    {id} takes a logged line back  (owner session)
   POST /api/numbers/network {out} leaves the network the owner is on out of every count, or counts it again;
                             {others: true} counts all the other ones again  (owner session)
+
+The lasting link (/numbers#view=...) never runs out and only shows the numbers. Only an owner session or the owner's email
+gives it out, never a helper's code, and a new one ends the old one.
 
 The owner's own visits, sign-ups and orders are left out: from a device that signed in here (analytics.js then sends
 nothing, and the ref name "mine" with a sign-up or an order), and from a network the owner left out. So are our own
@@ -37,6 +41,7 @@ COSTS_FILE = Path(__file__).resolve().parent.parent / "costs.json"
 DAY_OFFSET = -8 * 3600         # days start at midnight in Seattle (winter time all year; Lambda may have no time zone data)
 FIRST_ORDER_BY = "2027-01-01"
 LINK_HOURS, SESSION_DAYS = 1, 30
+VIEW_DAYS = 100 * 365          # the lasting link: ended by making a new one, never by time
 READER_DAYS = 90               # how long a helper's read-only code works
 LINK_GAP = 10 * 60             # at most one emailed sign-in link per 10 minutes
 CACHE_SECONDS = 60
@@ -64,6 +69,7 @@ REF = re.compile(r"[a-z0-9-]{1,20}")
 OWN = "mine"                   # the ref name of the owner's own sign-ups and orders: kept, never counted
 CHECK = re.compile(r"HandDownDrive-\S*check", re.I)   # in the User-Agent of every check we run on the live site
 NETWORK = "network"            # the kind of note that holds a network left out: a keyed hash, never the address
+VIEW = "view-link"             # the kind and id of the note that says which lasting link is the one that works
 
 
 def load_costs():
@@ -142,6 +148,10 @@ def make_session(session_key, now=None):
 
 def make_reader(session_key, now=None):
     return auth.make_token(_owner_key(session_key), "reader", 1, "numbers-reader", now=now, seconds=READER_DAYS * 86400)
+
+
+def make_view(session_key, version, now=None):
+    return auth.make_token(_owner_key(session_key), "viewer", version, "numbers-view", now=now, seconds=VIEW_DAYS * 86400)
 
 
 def is_owner(session_key, token, kind="owner"):
@@ -341,6 +351,7 @@ class Numbers:
                 ("POST", "/api/numbers/link"): self.send_link,
                 ("POST", "/api/numbers/session"): self.open_session,
                 ("GET", "/api/numbers"): self.show,
+                ("POST", "/api/numbers/view"): self.new_view,
                 ("POST", "/api/numbers/reader"): self.reader,
                 ("POST", "/api/numbers/note"): self.note,
                 ("POST", "/api/numbers/undo"): self.undo,
@@ -425,6 +436,21 @@ class Numbers:
         if not (h.lower().startswith("bearer ") and any(is_owner(self.app.s.session_key, h[7:].strip(), k) for k in kinds)):
             self._refuse(401, "This page needs a fresh link.")
 
+    def _view_version(self):
+        """Read anew each time: another running copy may have made a new link a moment ago."""
+        return next((int(n["at"]) for n in self.app.store.notes() if n["kind"] == VIEW), 1)
+
+    def _may_view(self, req):
+        h = req.headers.get("authorization", "")
+        got = h.lower().startswith("bearer ") and auth.read_token(_owner_key(self.app.s.session_key), h[7:].strip(), kind="numbers-view")
+        return bool(got) and got[1] == self._view_version()
+
+    def new_view(self, req):
+        self._owner(req)
+        version = max(int(time.time()), self._view_version() + 1)
+        self.app.store.add_note({"id": VIEW, "at": version, "kind": VIEW})
+        return {"view": make_view(self.app.s.session_key, version)}
+
     def reader(self, req):
         self._owner(req)
         return {"token": make_reader(self.app.s.session_key), "days": READER_DAYS}
@@ -434,8 +460,10 @@ class Numbers:
         try:
             if email and email == s.numbers_email.strip().lower() and self.app.store.once_every("numbers-link", LINK_GAP):
                 self.app.mail.send(email, "Your Hand-Down Drive numbers",
-                                   "Open your numbers page:\n\n" + make_link(s.session_key, s.site_url)
-                                   + "\n\nThe link works for an hour. Didn't ask for it? Nothing to do: only you get it.\n")
+                                   f"See your numbers:\n\n{s.site_url}/numbers#view={make_view(s.session_key, self._view_version())}"
+                                   "\n\nThis link doesn't run out, so you can bookmark it. Anyone who has it can see your numbers, but can't change anything."
+                                   "\n\nSign in, to give keys or change something:\n\n" + make_link(s.session_key, s.site_url)
+                                   + "\n\nThat one works for an hour. Didn't ask for this? Nothing to do: only you get it.\n")
         except Exception:
             traceback.print_exc()   # the same answer whatever happened, so nobody can test addresses here
         return {"ok": True}
@@ -459,19 +487,24 @@ class Numbers:
         since = day_of(now - max(RANGES) * 86400)
         raw = {"stats": store.stats(since), "pages": store.stats(since, "PAGES"), "orders": orders,
                "family_keys": family_keys, "waitlist": waitlist,
-               "notes": [n for n in store.notes() if n["kind"] != NETWORK]}
+               "notes": [n for n in store.notes() if n["kind"] not in (NETWORK, VIEW)]}
         with self._lock:
             self._cache = (now, raw)
         return raw
 
     def show(self, req):
-        self._owner(req, ("owner", "numbers-reader"))
+        viewing = self._may_view(req)
+        if not viewing:
+            self._owner(req, ("owner", "numbers-reader"))
+        key = self.app.s.session_key
+        owner = not viewing and is_owner(key, req.headers.get("authorization", "")[7:].strip())
         days = int(req.query.get("days") or 30) if str(req.query.get("days") or 30).isdigit() else 30
         now = time.time()
         here = network_id(self.app.s.session_key, client_ip(req.headers))
         nets = self._networks()
         return {**summarize(self._raw(now), self.app.s, self.costs, days if days in RANGES else 30, now),
-                "network": {"known": bool(here), "out": here in nets, "others": len(nets - {here})}}
+                "network": {"known": bool(here), "out": here in nets, "others": len(nets - {here})},
+                **({"view": make_view(key, self._view_version())} if owner else {})}   # never to a helper: their code runs out
 
     def note(self, req):
         self._owner(req)
@@ -510,6 +543,8 @@ class Numbers:
 
     def undo(self, req):
         self._owner(req)
-        self.app.store.delete_note(str(req.json().get("id") or "")[:40])
+        note = str(req.json().get("id") or "")[:40]
+        if note != VIEW:   # without it, a lasting link that was ended would work again
+            self.app.store.delete_note(note)
         self._cache = None
         return {"ok": True}
