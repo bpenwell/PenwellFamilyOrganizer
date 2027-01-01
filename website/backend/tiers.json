@@ -1,7 +1,8 @@
 {
   "currency": "usd",
-  "note": "sales_open is the launch switch: false = waitlist only (no checkout, no download links), true = on sale. ai_photos is how many photos the AI tags look at for one order (cloud_tags.py), shared by everybody on it. Prices and seats live here only: the site, checkout and the backend all read this file. price_cents is what a buyer pays now (the pre-order launch price); list_price_cents is only shown (struck through) when it is higher than price_cents: use it only for a price people were really charged.",
+  "note": "sales_open is the launch switch: false = waitlist only (no checkout, no download links), true = on sale. tips_emails shows the optional email box on the download page: keep it false until the emails it promises are really being sent. ai_photos is how many photos the AI tags look at for one order (cloud_tags.py), shared by everybody on it. Prices and seats live here only: the site, checkout and the backend all read this file. price_cents is what a buyer pays now (the pre-order launch price); list_price_cents is only shown (struck through) when it is higher than price_cents: use it only for a price people were really charged.",
   "sales_open": true,
+  "tips_emails": false,
   "presale": false,
   "deal": {
     "note": "A price for a while, on one key. It ends by itself: 'ends' is when last_day is over everywhere in the United States (midnight in Hawaii). The price must really go back up, and the page never shows the usual price crossed out, because it was only on sale for a few days before. Take the whole block out when it's over.",

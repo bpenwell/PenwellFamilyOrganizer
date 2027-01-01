@@ -43,7 +43,8 @@ Routes (all JSON):
   POST /api/tag, /api/tag/left, GET /api/tag/check     Hand-Down Drive cloud, AI tags with a product key: see cloud_tags.py
   GET  /api/dev/outbox                  local testing only: the mock mailbox
   GET  /api/waitlist                    the waitlists open now ("windows", the launch list, only until sales open)
-  POST /api/waitlist                    {platform, email, consent: true, wants: [plan / drive ids]} join a waitlist
+  POST /api/waitlist                    {platform, email, consent: true, wants: [plan / drive ids]} join a waitlist,
+                                        or "tips", the optional box on the download page (tiers.json "tips_emails")
   POST /api/hit, /api/numbers/...       counting visits, and the owner's numbers page: see numbers.py
 """
 import base64
@@ -282,7 +283,7 @@ class App:
     # ---- buying ----
     def tiers(self, req):
         return {"currency": self.s.tiers["currency"], "payments": self.pay.name,
-                "sales_open": self.s.sales_open, "presale": bool(self.s.tiers.get("presale")), "viewer": self.s.tiers.get("viewer"),
+                "sales_open": self.s.sales_open, "tips_emails": self.s.tips_open, "presale": bool(self.s.tiers.get("presale")), "viewer": self.s.tiers.get("viewer"),
                 "tiers": [{k: t[k] for k in ("id", "name", "price_cents", "list_price_cents", "invites", "seats",
                                               "pcs", "blurb", "features", "featured", "deal") if k in t}
                           for t in self.s.tiers["tiers"]],
@@ -1166,6 +1167,8 @@ class App:
         if body.get("website"):   # a hidden field people never see: only bots fill it in
             return {"ok": True}
         platform = str(body.get("platform") or "")
+        if platform == waitlist.TIPS:
+            return self.join_tips(req, body)
         lists = waitlist.open_lists(self.s)
         if platform not in lists:
             raise ApiError(400, "Select " + ", ".join(lists.values()))
@@ -1183,3 +1186,17 @@ class App:
                                                                               "ref": ref or None})   # no email
         # the same answer either way, so the form can't be used to check who signed up
         return {"ok": True, "platform": platform, "name": lists[platform]}
+
+    def join_tips(self, req, body):
+        """The optional box on the download page. Only saved here: the emails are sent from Loops."""
+        if not self.s.tips_open:
+            raise ApiError(403, "These emails aren't available right now. You can download the app without them.")
+        email = auth.careful_email(body.get("email"), "The link goes to this address.")
+        if body.get("consent") is not True:
+            raise ApiError(400, "We need your yes before we email you")
+        if not self.waitlist_limit.allow(waitlist.client_ip(req.headers)):
+            raise ApiError(429, "That's a lot of sign-ups. Try again in a few minutes.")
+        ref = self.numbers.ref_of(req, body.get("ref"))
+        self.store.join_waitlist({"platform": waitlist.TIPS, "email": email, "joined_at": int(time.time()),
+                                  "consent": waitlist.TIPS_CONSENT, **({"ref": ref} if ref else {})})
+        return {"ok": True}

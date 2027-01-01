@@ -466,3 +466,16 @@ def test_the_lasting_link_to_the_numbers_opens_anywhere_and_changes_nothing(shop
     other.reload()
     other.wait_for_selector("#ask:not(.hidden)")
     assert not other.is_visible("#page")
+
+
+def test_the_email_box_on_the_download_page_is_optional_and_hidden_until_switched_on(shop):
+    app, page, url = shop
+    page.goto(url + "/download")
+    page.wait_for_selector("#get", state="visible")
+    assert not page.is_visible("#tips")
+    app.s.tiers["tips_emails"] = True
+    page.reload()
+    page.fill("#tips-email", "ann@example.com")
+    page.click("#tips-go")
+    page.wait_for_selector("text=The link is on its way to ann@example.com.")
+    assert [r["platform"] for r in app.store.waitlist()] == ["tips"]

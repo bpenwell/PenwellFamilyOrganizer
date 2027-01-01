@@ -24,3 +24,4 @@
 .bluebox span.ring { text-decoration: underline; padding: 0 4px; }
 @media (max-width: 620px) { .boxes { grid-template-columns: 1fr; } .bluebox { min-height: 170px; } }
 @media print { .bar, #get, footer { display: none; } }
+#tips .files input { flex: 1 1 260px; width: auto; }

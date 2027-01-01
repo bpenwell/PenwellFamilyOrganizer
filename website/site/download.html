@@ -59,6 +59,18 @@
       <p>Naming everyone and copying photos from your phone need a key, <span data-price>$39</span> once. <a href="prices" data-track="cta_clicked" data-track-cta="download_prices">See prices</a></p>
     </div>
 
+    <!-- optional, and hidden until tiers.json says "tips_emails": true. The server keeps #tips-consent with the sign-up (waitlist.py TIPS_CONSENT): change both together -->
+    <form class="panel hidden" id="tips">
+      <h2>Want the link by email?</h2>
+      <p>You don't need this to download or use the app.</p>
+      <label for="tips-email">Your email</label>
+      <div class="files"><input id="tips-email" type="email" autocomplete="email" required maxlength="254"><button class="btn ghost" id="tips-go" type="submit">Email me the link</button></div>
+      <div class="hp" aria-hidden="true"><label for="tips-website">Leave this empty</label><input id="tips-website" type="text" tabindex="-1" autocomplete="off"></div>
+      <p class="fine" id="tips-consent">Email me the link and 3 more emails with tips, over about 10 days. Every email has a link to stop them.</p>
+      <p class="fine"><a href="privacy" target="_blank" rel="noopener">Privacy</a></p>
+      <p class="msg" id="tips-msg" role="status"></p>
+    </form>
+
     <div class="panel when-sale" id="steps" data-part="steps" tabindex="-1">
       <p class="started hidden" id="started" role="status"><b>Your download has started.</b> Follow these steps when it's done. Nothing downloading? <button class="linkish" type="button" id="dl-once-more">Download it again</button></p>
       <h2>How to open it the first time</h2>
@@ -131,6 +143,7 @@ async function check() {
       ready = true;
       macFiles();
       document.documentElement.classList.add("on-sale");
+      document.getElementById("tips").classList.toggle("hidden", data.tips_emails !== true);
     }
   } catch (e) { failed.classList.remove("hidden"); }
 }
@@ -170,6 +183,19 @@ document.addEventListener("click", (e) => {
   document.getElementById("steps").scrollIntoView();
 });
 document.getElementById("dl-once-more").addEventListener("click", () => { location.href = pressed.href; });
+document.getElementById("tips").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = (id) => document.getElementById("tips-" + id), go = q("go"), msg = q("msg"), email = q("email").value.trim();
+  go.disabled = true; msg.className = "msg"; msg.textContent = "Sending…";
+  try {
+    // pressing the button above the sentence in #tips-consent is the yes
+    const r = await fetch("/api/waitlist", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: "tips", email, consent: true, website: q("website").value, ref: window.kRef ? kRef() : "" }) });
+    const said = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(said.error || "That didn't work. Try again in a few minutes.");
+    msg.textContent = `The link is on its way to ${email}.`;
+  } catch (err) { msg.className = "msg bad"; msg.textContent = err instanceof TypeError ? "We couldn't reach the website. Try again in a few minutes." : err.message; go.disabled = false; }
+});
 const browser = /Edg\//.test(navigator.userAgent) ? "edge" : /Chrome\//.test(navigator.userAgent) ? "chrome" : "";
 document.querySelectorAll("[data-browser]").forEach((x) => x.classList.toggle("hidden", x.dataset.browser !== browser));
 document.querySelectorAll(".systems [data-os]").forEach((b) => b.addEventListener("click", () => show(b.dataset.os)));
