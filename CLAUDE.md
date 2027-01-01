@@ -365,6 +365,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * `website/` the Hand-Down Drive marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
   `familyphotos`, and prices live only in `website/backend/tiers.json`.
+  One page for each kind of visitor, each with one main button: `index.html` old family photos, `phone-photos.html` a full phone, `prices.html` everything about buying, `download.html`. Keep them short.
   `kinshelf_web/cloud_tags.py` + `open_models.py` are the AI tags service (Gemma 4 on Amazon Bedrock, nothing kept). `aiModel` in `infra/cdk.json` is the one setting for who is
   asked; limits, the off switch and the other ways are in infra/README.md, "AI tags". Another one means other words in the app and on the privacy page.
 

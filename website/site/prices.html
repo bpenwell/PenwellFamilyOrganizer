@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prices: Free to Look, One Payment for the Rest | Hand-Down Drive</title>
+<meta name="description" content="The app is free to look through your photos and name three people. One payment unlocks the rest, with no subscription and a full refund within 30 days.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Hand-Down Drive prices">
+<meta property="og:description" content="Free to look through your photos and name three people. One payment unlocks the rest.">
+<meta property="og:site_name" content="Hand-Down Drive">
+<meta property="og:image" content="/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Hand-Down Drive: an app to search your family's photos.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#fffaf0">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preload" href="assets/roboto-slab-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Hand-Down Drive</a>
+<nav><a class="keep" href="#faq" data-track="cta_clicked" data-track-cta="nav_questions">Questions</a><a href="account">Your keys</a></nav></div></header>
+<main id="main" class="shop">
+<section id="prices" data-part="top">
+  <div class="wrap">
+    <h1>Pay once. No subscription.</h1>
+    <p class="lead">It's free to look through your photos and name three people. A key lets you name everyone, copy photos from your phone and fix wrong dates. We email it to you.</p>
+    <div class="presale when-wait">
+      <strong>Not on sale yet.</strong> These are the prices we plan to start with. Leave your email and we'll write once, the day you can buy it. There's nothing to pay now.
+    </div>
+    <p class="hint try-first when-sale" id="free"><b>Try it free before you buy.</b> If the free version opens on your computer, a key will work there too. A few computers can't open it. <a href="download" data-track="cta_clicked" data-track-cta="try_first">Download it free</a></p>
+    <div class="unfinished hidden" id="unfinished" role="status"></div>
+
+    <div id="pricing" data-part="keys">
+      <p class="deal-note hidden" id="deal"></p>
+      <div class="tiers keys" id="tiers"><p class="fine">Loading prices…</p></div>
+      <noscript><p>Prices need JavaScript to load. Or write to <a href="mailto:ben@handdowndrive.com">ben@handdowndrive.com</a> and we'll send them.</p></noscript>
+    </div>
+
+    <div class="promise">
+      <h2>Full refund within 30 days, for any reason</h2>
+      <p>Ask within 30 days of paying for a key, or of a drive arriving. If you changed your mind about a drive, you pay to send it back. <a href="refunds">How refunds work</a></p>
+    </div>
+    <p class="note">Sold in the United States for now. Relatives you send a key to can be anywhere. Sales tax is added at checkout where it applies.</p>
+  </div>
+</section>
+
+<section id="drives" class="band" data-part="drives">
+  <div class="wrap">
+    <h2>Need a drive too?</h2>
+    <p id="drives-blurb">Plug it into your computer, copy your photos onto it and open Hand-Down Drive. The Windows app is already on the drive. For a Mac or Linux, you download the app free. Your key comes by email.</p>
+    <div class="tiers drives" id="drive-cards"><p class="fine">Loading drives…</p></div>
+    <p class="note" id="drives-fine"></p>
+    <p class="note">The same drive on its own costs less in a store. You can also use your own USB drive and buy only a key. <a href="refunds#shipping">Shipping and returns</a></p>
+    <details data-ask="drive"><summary>What is the drive?</summary><div class="drive-facts" id="drive-facts"><p>A new Seagate Portable 2 TB, model STGX2000400.</p></div></details>
+  </div>
+</section>
+
+<section id="faq" data-part="questions">
+  <div class="wrap faq">
+    <h2>Questions about buying</h2>
+    <details data-ask="family-keys"><summary>How do family keys work?</summary><p>Family is five keys: one for you and four to give away. Your email has a link to your keys page. Type a relative's email there and we send them their own key. A key doesn't include any photos, so give them a copy of the drive too.</p></details>
+    <details data-ask="family"><summary>Who needs a key?</summary><p>Usually one person: the one who adds the names and stories, or brings in phone photos. Everyone else opens their copy of the drive free, on a Windows, Mac or Linux computer, and sees the names and stories in it.</p></details>
+    <details class="when-sale" id="gift" data-ask="gift"><summary>Can I give a key as a gift?</summary><p>Yes. We email you a card to print, with room for a note, and nothing goes to the other person. They type the code from the card at handdowndrive.com/gift, and their key goes to them. The card has no end date, but the 30 days for a refund start the day you pay. They need a computer with Windows 10 or 11, macOS 15 or newer, or 64-bit Linux.</p><div class="go" id="gift-buttons"></div></details>
+    <details data-ask="warning"><summary>Why does Windows say it "protected your PC", or a Mac say it can't check the app?</summary><p>The app is new and isn't signed yet, so your computer can't tell who made it. Only download it from this site. The <a href="download">download page</a> shows how to open it. Windows PCs in S mode or with Smart App Control on, and Macs older than macOS 15, can't open it.<span class="when-sale"> So try it free on your computer before you buy a key or a drive.</span></p></details>
+    <details data-ask="mac"><summary>Can I use one drive on a Mac and on Windows?</summary><p>Yes, if the drive has the exFAT format. A Mac can't change anything on a drive in Windows' own format (NTFS).</p></details>
+    <details data-ask="offline"><summary>Does it work without the internet?</summary><p>Yes, for browsing, searching and naming faces. Turning speech into text, sharpening photos, finding pets and reading dates printed on photos each need one download first. AI tags and updates need the internet.</p></details>
+    <p class="notfor"><strong>Not for you</strong> if you only have a phone or tablet, want new photos to copy themselves off your phone, want them backed up online, or need a full photo editor.</p>
+  </div>
+</section>
+
+<section id="platforms" data-part="end">
+  <div class="wrap faq">
+    <h2>Only have a phone or tablet?</h2>
+    <p>Phone and tablet versions are planned. Select yours and we'll email you once, when it's ready.</p>
+    <div class="platforms">
+      <button class="btn ghost" type="button" data-waitlist="ios" data-where="platforms">iPhone and iPad</button>
+      <button class="btn ghost" type="button" data-waitlist="android" data-where="platforms">Android</button>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="phone-photos">Phone photos</a> · <a href="prices">Prices</a> · <a href="account">Your keys</a> · <a href="/#faq">Help</a> · <a href="blog">Blog and guides</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
+<dialog id="buy" aria-labelledby="buy-title">
+  <form class="panel" id="buy-form" method="dialog">
+    <button class="close" type="button" aria-label="Close" data-close>×</button>
+    <span class="kicker" id="buy-tier">Family</span>
+    <h3 class="dlg-title" id="buy-title">Where should we send your key?</h3>
+    <label for="buy-email">Your email</label>
+    <input id="buy-email" type="email" autocomplete="email" required>
+    <label class="tick"><input id="buy-gift" type="checkbox"> This is a gift for someone else</label>
+    <p class="fine" id="buy-note"></p>
+    <p class="fine hidden" id="buy-needs"><b>They need a computer</b> with Windows 10 or 11, macOS 15 or newer, or 64-bit Linux. The app doesn't run on a phone or tablet.</p>
+    <p class="fine" id="buy-licence">One payment. You're buying a licence to use Hand-Down Drive (see the <a href="terms" target="_blank" rel="noopener">terms</a>). <span id="buy-refund">Full refund within 30 days.</span></p>
+    <p class="fine" id="buy-try">Haven't opened the app on your computer yet? <a href="download" target="_blank" rel="noopener" data-track="cta_clicked" data-track-cta="try_first_order">Try it free first</a>. A few computers can't open it.</p>
+    <div class="go"><button class="btn" id="buy-go" type="submit">Continue to payment</button></div>
+    <p class="msg" id="buy-msg" role="status"></p>
+  </form>
+</dialog>
+<dialog id="wait" aria-labelledby="wait-title">
+  <form class="panel" id="wait-form" method="dialog">
+    <button class="close" type="button" aria-label="Close" data-close-wait>×</button>
+    <span class="kicker" id="wait-want">Coming soon</span>
+    <h3 class="dlg-title" id="wait-title" tabindex="-1">We'll email you when it's ready</h3>
+    <div id="wait-ask">
+      <fieldset id="wait-devices">
+        <legend>What would you use it on?</legend>
+        <label class="pre-sale"><input type="radio" name="device" value="windows" required> A Windows, Mac or Linux computer</label>
+        <label><input type="radio" name="device" value="ios" required> iPhone or iPad</label>
+        <label><input type="radio" name="device" value="android" required> Android</label>
+        <label class="pre-sale"><input type="radio" name="device" value="unsure" required> Not sure</label>
+      </fieldset>
+      <p class="hint" id="wait-hint" role="status"></p>
+      <label for="wait-email">Your email</label>
+      <input id="wait-email" type="email" autocomplete="email" required maxlength="254">
+      <div class="hp" aria-hidden="true"><label for="wait-website">Leave this empty</label>
+        <input id="wait-website" type="text" tabindex="-1" autocomplete="off"></div>
+      <!-- the server keeps this sentence with the sign-up (waitlist.py CONSENT): change both together -->
+      <p class="fine" id="wait-consent">Email me once when it's ready. Nothing else; I can ask to be removed any time.</p>
+      <p class="fine"><a href="privacy" target="_blank" rel="noopener">Privacy</a></p>
+      <div class="go"><button class="btn" id="wait-go" type="submit">Email me when it's ready</button></div>
+      <p class="msg" id="wait-msg" role="status"></p>
+    </div>
+    <div id="wait-done" class="hidden">
+      <p id="wait-done-text"></p>
+      <div class="go"><button class="btn" type="button" data-close-wait>Done</button>
+        <button class="linkish" type="button" id="wait-again">Wrong address? Use another</button></div>
+    </div>
+  </form>
+</dialog>
+<script src="analytics.js"></script>
+<script src="site.js"></script>
+<script src="waitlist.js"></script>
+</body>
+</html>

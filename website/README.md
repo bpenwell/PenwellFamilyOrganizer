@@ -13,7 +13,7 @@ to its own repositories later. It does not touch the desktop app.
 * `true` (now): the buy, drive and download buttons show. Change that one line, merge, and the deploy does the rest.
 
 `python website/dev_server.py --on-sale` shows the launched site on your computer without changing the file.
-Refunds, the keys page and keys made with `issue_key.py` work either way. In `site/index.html`, parts marked `when-wait` show before
+Refunds, the keys page and keys made with `issue_key.py` work either way. In `site/prices.html` and `site/download.html`, parts marked `when-wait` show before
 launch and `when-sale` after.
 
 The deployed site also stays shut while Stripe is in test mode, whatever the switch says, because a test card would get a real key
@@ -59,7 +59,7 @@ orders can't be refunded or shipped.
 All prices and seat counts are in [`backend/tiers.json`](backend/tiers.json). The page, the checkout
 and the invite limits read that file, so a price change is a one-line edit.
 A price for a while is the `deal` block there: which key, the price, the last day and the moment it ends. The server puts the
-usual price back by itself (`config.apply_deal`), and the banner on the home page goes with it.
+usual price back by itself (`config.apply_deal`), and the line above the keys on `/prices` goes with it.
 
 | id | name | price | keys |
 | --- | --- | --- | --- |
@@ -78,20 +78,20 @@ The reasoning is in the market research doc (Hand-Down Drive market feasibility)
 ## The blog
 
 One or two useful posts a week, at `/blog`. Each post is its text in `blog/<slug>.html`, a line in `blog/posts.json` and a picture drawn from
-`blog/pictures/<slug>.html`. `python website/tools/make_blog.py --pictures` writes the pages, the list, the feed (`/blog.xml`) and the newest
-post on the home page into `site/`; commit them too. The sitemap reads `posts.json`. Leave out `--pictures` when only words changed.
+`blog/pictures/<slug>.html`. `python website/tools/make_blog.py --pictures` writes the pages, the list, and the feed (`/blog.xml`)
+into `site/`; commit them too. The sitemap reads `posts.json`. Leave out `--pictures` when only words changed.
 
 Posts written ahead wait outside this repo, because it is public. `python website/tools/release_post.py <folder>` puts one in, dated today,
 and links to it from older posts.
 
 * Open every page a post links to, and say so in the post when sources disagree or a step wasn't tried.
-* Never change a slug after publishing. Set `updated` only after a real change. No prices in a post: link to `/#prices`.
+* Never change a slug after publishing. Set `updated` only after a real change. No prices in a post: link to `/#prices` (the home page sends that on to `/prices`).
 * This repo is public: a story about a real person needs their yes to the finished page first, and their photos never go here without it.
 
 ## Waitlists
 
 Until sales open, `windows` is the launch list, and it remembers which plans or drives each person selected (`wants`). iPhone
-and iPad, and Android have their own at the end of the home page, before and after launch. The Mac and Linux lists closed when those versions came
+and iPad, and Android have their own at the end of `/prices`, before and after launch. The Mac and Linux lists closed when those versions came
 out: nobody can join them, and the export still has them.
 `POST /api/waitlist {platform, email, consent: true, wants: ["family"]}` saves the email in its own DynamoDB table
 (`platform` / `email`, output `WaitlistTableName`). Joining sends no email. A hidden honeypot field and a
@@ -188,7 +188,7 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `waitlist_submitted` | the visitor sees "You're on the list" (the browser's side of `waitlist_joined`) | `platform`, `wants`, `where` |
 | `waitlist_failed` | joining answered with an error | `platform`, `where`, `error` |
 | `waitlist_joined` | server, someone new joined a list | `platform`, `wants`, `ref` |
-| `cta_clicked` | hero, nav and end buttons, and "Do you have a drive?" (`choose_drive`, `choose_key`), and "try it free first" by the prices (`try_first`) and in the order box (`try_first_order`) | `cta` |
+| `cta_clicked` | the buttons and links between pages (`hero_download`, `hero_key`, `price_prices`...; all in `numbers.BUTTONS`), and "try it free first" by the prices (`try_first`) and in the order box (`try_first_order`) | `cta` |
 | `prices_failed` | the prices could not load, twice | |
 | `download_clicked` | free Viewer links | `where` |
 | `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
@@ -230,8 +230,13 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
 * **A read-only code** (owner only, `POST /api/numbers/reader`, "Let a helper read these numbers" on the page) lets a person or a program call
   `GET /api/numbers?days=30` with `Authorization: Bearer <code>` for 90 days, and nothing else. Changing the session key ends it early.
 * **Visits** are our own totals, one database item per day: no cookies, addresses or ids. Someone who comes back is counted again.
-  `POST /api/hit` takes only `visit`, `pricing`, `buy`, `waitbox`, `download` and `video` (a demo video watched for 10 seconds), and skips robots and anyone with Do Not Track or
-  Global Privacy Control. PostHog carries on beside it.
+  `POST /api/hit` takes only `visit`, `pricing`, `buy`, `waitbox`, `download`, `sent` and `video` (a demo video watched for 10 seconds), and skips robots and anyone with Do Not Track or
+  Global Privacy Control. PostHog carries on beside it. Reloading a page, going back to it and coming back from paying aren't new visits.
+* **How each page did** (a box for each page, and "Each link, page by page") comes from the same address: `{page, steps}`, sent together when somebody leaves the page, each step once for
+  each time it was opened. `open`; `did` (moved the mouse, touched or typed: a program that checks links doesn't); `s25` to `s100` how far down; `t10` to `t180` seconds on the screen;
+  `at-<data-part>` a part came into view; `b-<data-track-cta>` a button; `q-<data-ask>` a question. Only names in `numbers.py` (`PAGES`, `PARTS`, `BUTTONS`, `QUESTIONS`) are counted, so a new one in
+  a page goes there too (a test checks). One database item for each day, page and kind of device, kept apart by link for the first 12 names. Totals only: nothing says which steps were the same
+  person, and the privacy page promises that. So no "people who did this also did that", and nothing that follows somebody from page to page or into the app.
 * **The owner's own visits** are left out of this page and of PostHog. Signing in on the page, or opening any page with `?internal=1`, marks that browser (`handdowndrive-mine` in
   local storage), and `analytics.js` then sends nothing from it; a sign-up or an order from there is kept with the ref name `mine` and not
   counted. "Your own visits" at the end of the page can also leave out the network you're on: only a keyed hash of its address is
@@ -242,8 +247,9 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
 * **Links you post** can end in `?ref=name` (small letters, digits and dashes, up to 20). The name is kept with a sign-up and an order,
   so the page can say which link sold something. The first 40 names a day are kept apart. Each step is counted under the link's name too
   (`ref:<name>:<event>`), and a visit also as `on-windows`, `on-phone`, `on-mac` or `on-other`, told from the browser's User-Agent.
-* **Ads** use the names `ad-full`, `ad-tapes`, `ad-story`, `ad-bill` and `ad-names`, with `-2`, `-3`… for a later round. `site/hero.js` then opens the home page
-  with that ad's words and picture (for `ad-tapes` and `ad-story` the main button is "Download it free", because their files are on a computer already). The ads' own pictures are in `site/assets/ads/`, where Meta fetches them from (no page links to them). There is no advertising pixel on the site: ads are judged from these counts.
+* **Ads** use the names `ad-full`, `ad-tapes`, `ad-story`, `ad-bill` and `ad-names`, with `-2`, `-3`… for a later round. The home page is written for `ad-story` (the
+  maker's own story, free download); `site/hero.js` puts the words and picture of `ad-tapes` at the top; `ad-full` and `ad-bill` are sent on to `/phone-photos` (`PAGE_ADDRESS_JS` in `infra/`, and `dev_server.py`).
+  Each page is for one kind of visitor and has one main button: keep it that way, and give a new audience a page of its own instead of another part on the home page. The ads' own pictures are in `site/assets/ads/`, where Meta fetches them from (no page links to them). There is no advertising pixel on the site: ads are judged from these counts.
 * **Money** counts live, paid orders only, without sales tax. Test cards and refunds never count; a refund takes off Stripe's fee.
   Part refunds made in Stripe aren't seen. Costs are in [`backend/costs.json`](backend/costs.json), which the margin test reads too.
 * **The log** (questions, phone imports that worked or failed, ad money, the AWS bill) is what you type in: the app reports nothing back.

@@ -272,10 +272,31 @@ def test_people_who_asked_and_robots_are_not_counted(app, extra):
 
 
 def test_one_visitor_cannot_run_the_count_up(app):
-    for _ in range(100):
+    for _ in range(150):
         call(app, "POST", "/api/hit", {"event": "visit"}, BROWSER)
     (counts,) = app.store.stats("2000").values()
-    assert counts["visit"] == 60
+    assert counts["visit"] == 120
+
+
+def test_each_page_counts_how_far_people_got(app):
+    def steps(page, names, ref="", agent=None, **more):
+        call(app, "POST", "/api/hit", {"page": page, "steps": names, "ref": ref, **more}, {**BROWSER, **({"user-agent": agent} if agent else {})})
+    steps("home", ["open", "s25", "s25", "b-hero-download", "made-up", 7, "q-warning"], "ad-story-2")
+    steps("home", ["open", "did"])
+    steps("blog-some-post", ["open"])
+    steps("../etc", ["open"], "<b>")
+    steps("home", ["open"], agent="Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X)")
+    steps("home", ["open"], agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", touch=True)   # an iPad
+    for nothing in ({"steps": []}, {"steps": "open"}, {"steps": [["open"]]}, {"steps": ["nope"]}):
+        call(app, "POST", "/api/hit", {"page": "home", **nothing}, BROWSER)
+    for left_out in ({"dnt": "1"}, {"sec-gpc": "1"}, {"user-agent": "HandDownDrive-check"}, {"user-agent": "facebookexternalhit/1.1"}):
+        call(app, "POST", "/api/hit", {"page": "home", "steps": ["open"]}, {**BROWSER, **left_out})
+    steps("home", ["open"], "mine")
+    rows = {(r["page"], r["device"], r["ref"]): r["steps"] for r in numbers.page_rows(app.store.stats("2000", "PAGES"), "2000")}
+    assert rows == {("home", "pc", None): {"open": 2, "s25": 1, "b-hero-download": 1, "q-warning": 1, "did": 1},
+                    ("home", "pc", "ad-story-2"): {"open": 1, "s25": 1, "b-hero-download": 1, "q-warning": 1},
+                    ("home", "phone", None): {"open": 2}, ("blog", "pc", None): {"open": 1}, ("other", "pc", None): {"open": 1}}
+    assert app.store.stats("2000") == {}   # apart from the visits
 
 
 def test_made_up_ref_names_stop_at_the_days_limit():

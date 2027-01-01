@@ -120,7 +120,7 @@ class StripePayments:
                                     # card statements read "HANDDOWN* DRIVE" (account short descriptor HANDDOWN)
                                     "statement_descriptor_suffix": "DRIVE"},
             "success_url": f"{site_url}/thanks?session={urllib.parse.quote(order_id)}",
-            "cancel_url": f"{site_url}/account" if upgrade else f"{site_url}/#{'drives' if drive else 'pricing'}",
+            "cancel_url": f"{site_url}/account" if upgrade else f"{site_url}/prices#{'drives' if drive else 'pricing'}",
             "submit_type": "pay",
             # the top of the payment page: our name and look, whatever the Stripe account itself is called
             "branding_settings": {"display_name": "Hand-Down Drive", "font_family": "roboto_slab", "border_style": "rectangular",

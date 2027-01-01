@@ -15,6 +15,7 @@ app at it with KINSHELF_AI_CLOUD_URL=http://localhost:8080 when running the app 
 import argparse
 import mimetypes
 import os
+import re
 import shutil
 import sys
 import urllib.parse
@@ -55,6 +56,12 @@ def make_handler(app):
             url = urllib.parse.urlsplit(self.path)
             path = urllib.parse.unquote(url.path)
             # addresses without .html, as on the live site (PAGE_ADDRESS_JS in infra/handdowndrive_infra/site_stack.py)
+            if path == "/" and re.match(r"ad-(full|bill)(-|$)", dict(urllib.parse.parse_qsl(url.query)).get("ref", "").lower()):
+                self.send_response(302)   # the phone ads have a page of their own
+                self.send_header("Location", "/phone-photos?" + url.query)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if path.endswith(".html") and path.lstrip("/") not in LOCAL_ONLY:
                 self.send_response(301)
                 self.send_header("Location", "/" + url.path.lstrip("/")[:-5].removesuffix("index") + (url.query and "?" + url.query))
@@ -127,6 +134,12 @@ def sample_data(path, now=None):
             on_pc = rnd.randint(0, n)
             for step, count in (("on-windows", on_pc), ("on-phone", n - on_pc), ("sent", (n - on_pc) // 3), ("video", rnd.randint(0, n // 2)), ("waitbox", rnd.randint(0, n // 2))):
                 st._stats[d][f"ref:{name}:{step}"] = count
+        for name in ("", "ref:ad-story-3:", "ref:ad-tapes:"):
+            for page in ("home", "download"):
+                n = visits // (2 if not name else 5)
+                for k, part in (("open", 1), ("did", .9), ("s25", .9), ("s50", .6), ("s75", .4), ("s100", .3), ("t10", .8), ("t30", .5), ("t60", .3), ("t180", .1),
+                                ("at-top", .95), ("at-how", .6), ("at-price", .4), ("at-questions", .3), ("b-hero-download", .2), ("q-warning", .1)):
+                    st._page_stats.setdefault(f"{d}#{page}.pc", {})[name + k] = int(n * part)
     for i in range(19):
         st._waitlist[f"windows sample{i}@example.com"] = {
             "platform": rnd.choice(["windows"] * 3 + ["ios", "android"]), "email": f"sample{i}@example.com",
