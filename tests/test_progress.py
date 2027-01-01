@@ -352,3 +352,60 @@ def test_enough_takes_a_step_off_the_list_for_good(page):
     page.click(".prog-left li[data-step=events] .prog-enough")
     page.wait_for_selector(".prog-left li:not(.done)[data-step=events]")
     assert progress.enough(lib) == {} and not page.errors
+
+
+def _hold_counts(page):
+    """Counts are answered by the app at once, but reach the page only when the test lets them through."""
+    held = []
+
+    def hold(route):
+        m = route.fetch().json()
+        held.append(lambda: route.fulfill(json={**m, "late": True}))
+    page.route("**/api/manage*", hold, times=1)
+    return held
+
+
+def _until(page, held):
+    for _ in range(200):
+        if held:
+            return held.pop()
+        page.wait_for_timeout(50)
+    raise AssertionError("the page never asked for the counts")
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_counts_asked_for_before_a_press_dont_take_it_back(page, on):
+    lib = srv_mod.STATE.require_lib()  # noqa: F811
+    lib.conn().execute("UPDATE events SET status='review', name='Farm' WHERE id=(SELECT MIN(id) FROM events)")
+    lib.conn().commit()
+    if not on:
+        progress.set_enough(lib, "events", True, 1)
+    page.goto(page.url0 + "#/manage")
+    page.wait_for_function("!!manageSummary.worked || 'events' in manageSummary || 'enough' in manageSummary")
+    page.evaluate("clearTimeout(followTimer)")
+    held = _hold_counts(page)
+    page.evaluate("location.hash = '#/manage?tool=progress'")
+    let_through = _until(page, held)
+    was, then = (":not(.done)", ".done") if on else (".done", ":not(.done)")
+    page.click(f".prog-left li{was}[data-step=events] .prog-enough")
+    page.wait_for_selector(f".prog-left li{then}[data-step=events]")
+    page.evaluate("document.activeElement.blur()")
+    page.mouse.move(0, 0)
+    let_through()
+    page.wait_for_function("manageSummary.late")  # its other counts are still used
+    assert page.evaluate("'events' in manageSummary.enough") is on
+    assert page.locator(f".prog-left li{then}[data-step=events]").count() == 1
+    assert progress.enough(lib) == ({"events": 1} if on else {}) and not page.errors
+
+
+def test_late_counts_dont_replace_newer_ones(page):
+    page.goto(page.url0 + "#/manage")
+    page.wait_for_function("'enough' in manageSummary")
+    page.evaluate("clearTimeout(followTimer)")
+    held = _hold_counts(page)
+    page.evaluate("() => { window.first = askCounts(api); }")
+    let_through = _until(page, held)
+    page.evaluate("askCounts(api)")
+    let_through()
+    page.evaluate("window.first")
+    assert not page.evaluate("manageSummary.late") and not page.errors
