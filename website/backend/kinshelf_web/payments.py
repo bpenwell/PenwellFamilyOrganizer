@@ -112,7 +112,7 @@ class StripePayments:
         p = {
             "mode": "payment",
             "line_items": lines,
-            "customer_email": email,
+            "customer_email": email or None,   # none: the payment page asks for it
             "client_reference_id": order_id,
             "metadata": meta,
             "payment_intent_data": {"metadata": meta,
@@ -131,13 +131,13 @@ class StripePayments:
             "allow_promotion_codes": self.s.stripe_promo_codes and not upgrade,   # a code is for a first key; this is already the difference
             "custom_text": {"submit": {"message": (
                 ((f"This moves your {upgrade['name']} key to {tier['name']}. Your key keeps working, and we email you right after paying. " if upgrade else
-                  "Your gift card arrives by email right after paying, for you to print. Nothing is sent to anyone else. " if gift else
-                  "Your product key arrives by email right after paying. ") + "You're buying a licence to use Hand-Down Drive, "
+                  "We email a gift card to the address you give here, for you to print. Nothing is sent to anyone else. The 30 days for a refund start today. " if gift else
+                  "We email your key to the address you give here, right after you pay. ") + "You're buying a licence to use Hand-Down Drive, "
                  "not ownership of the software. " if tier else "")
-                + "For now we sell to buyers in the United States only. "
+                + "For buyers in the United States only. "
                 + ("Your drive ships within about a week, and we email you when it does. " if drive else "")
-                + f"Sold by {SELLER}. By paying you agree to the terms "
-                f"({site_url}/terms) and the refund policy ({site_url}/refunds).")}},
+                + f"Sold by {SELLER}. By paying you agree to the "
+                f"[terms]({site_url}/terms) and the [refund policy]({site_url}/refunds).")}},
         }
         if drive:
             p["shipping_address_collection"] = {"allowed_countries": list(shop.get("ship_to") or ["US"])}

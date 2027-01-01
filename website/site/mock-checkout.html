@@ -18,6 +18,8 @@
     <span class="kicker">Pretend payment</span>
     <h2>Test checkout</h2>
     <p class="fine" id="mc-info">Order <code id="mc-session"></code></p>
+    <div id="mc-ask" class="hidden"><label for="mc-email">Your email</label>
+    <input id="mc-email" type="email" autocomplete="email"></div>
     <label for="mc-card">Card number</label>
     <input id="mc-card" type="text" value="4242 4242 4242 4242" readonly>
     <div style="margin-top:22px; display:flex; gap:14px; align-items:center">
@@ -29,10 +31,12 @@
 <script>
 const sid = new URLSearchParams(location.search).get("session") || "";
 document.getElementById("mc-session").textContent = sid;
+// Stripe's page asks for the email when the order doesn't have one yet
+fetch("/api/checkout/status?session=" + encodeURIComponent(sid)).then((r) => r.json()).then((o) => document.getElementById("mc-ask").classList.toggle("hidden", o.email !== ""));
 document.getElementById("mc-pay").addEventListener("click", async (e) => {
   e.target.disabled = true;
   const r = await fetch("/api/mock/complete", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session: sid }) });
+    body: JSON.stringify({ session: sid, email: document.getElementById("mc-email").value }) });
   const d = await r.json();
   if (r.ok) location.href = d.thanks;
   else { document.getElementById("mc-msg").textContent = d.error; e.target.disabled = false; }

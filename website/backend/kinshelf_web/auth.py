@@ -28,14 +28,19 @@ _SLIPS = {**dict.fromkeys(("gmial.com", "gmai.com", "gmal.com", "gamil.com", "gn
           **dict.fromkeys(("iclod.com", "icoud.com", "icloud.co", "icloud.cm"), "icloud.com")}
 
 
+def slip(email):
+    """The domain they most likely meant, or "" when nothing looks mistyped."""
+    domain = email.partition("@")[2]
+    fixed = domain[:-4] + ".com" if domain.endswith((".con", ".cmo", ".ocm")) else domain
+    fixed = _SLIPS.get(fixed, fixed)
+    return fixed if fixed != domain else ""
+
+
 def careful_email(email, why="Your key and order emails go to this address."):
     """normalize_email for an address we're about to rely on: an obvious slip is asked about first."""
     email = normalize_email(email)
-    name, _, domain = email.partition("@")
-    fixed = domain[:-4] + ".com" if domain.endswith((".con", ".cmo", ".ocm")) else domain
-    fixed = _SLIPS.get(fixed, fixed)
-    if fixed != domain:
-        raise ValueError(f"Did you mean {name}@{fixed}? {why}")
+    if slip(email):
+        raise ValueError(f"Did you mean {email.partition('@')[0]}@{slip(email)}? {why}")
     return email
 
 
