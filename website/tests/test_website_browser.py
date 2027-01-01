@@ -34,10 +34,10 @@ def shop():
 
 
 def pay_page(page, button):
+    """One press on a button, and the payment page asks for the email."""
     page.click(button)
-    page.fill("#buy-email", "ann@example.com")
-    page.click("#buy-go")
     page.wait_for_url("**/mock-checkout.html*")
+    page.fill("#mc-email", "ann@example.com")
 
 
 def test_the_link_name_survives_a_cancelled_payment(shop):
@@ -397,19 +397,11 @@ def test_a_gift_from_the_order_to_the_key(shop):
     app, page, url = shop
     page.goto(url + "/prices#gift")
     page.click('#gift-buttons [data-tier="family"]')
-    assert page.is_checked("#buy-gift") and "gift card" in page.inner_text("#buy-title") and page.is_visible("#buy-needs")
-    assert "the day you pay" in page.inner_text("#buy-refund")
-    page.fill("#buy-email", "ann@example.com")
-    page.click("#buy-go")
     page.wait_for_url("**/mock-checkout.html*")
     page.click("text=Cancel")
     page.wait_for_selector("#unfinished:not(.hidden)")   # the prices have to load first
     assert "as a gift" in page.inner_text("#unfinished")   # still a gift when they come back to it
-    page.click("#unfinished [data-order]")
-    assert page.is_checked("#buy-gift")
-    page.fill("#buy-email", "ann@example.com")
-    page.click("#buy-go")
-    page.wait_for_url("**/mock-checkout.html*")
+    pay_page(page, "#unfinished [data-order]")
     page.click("#mc-pay")
     page.wait_for_url("**/thanks*")
     page.wait_for_selector("text=Nothing was sent to anyone else")
@@ -435,10 +427,71 @@ def test_a_gift_from_the_order_to_the_key(shop):
 def test_an_ordinary_order_isnt_a_gift(shop):
     app, page, url = shop
     page.goto(url + "/prices#gift")
-    page.click('#gift-buttons [data-tier="personal"]')
-    page.click("#buy [data-close]")
+    page.wait_for_selector("#gift-drive-buttons [data-order]:visible")
     pay_page(page, '#tiers [data-tier="personal"]')
     assert "gift" not in next(iter(app.store.orders.values()))
+    page.goto(url + "/prices")
+    page.click("text=We email you a card to print")   # the question with the gift buttons opens
+    pay_page(page, '#gift-drive-buttons [data-tier="personal"]')
+    assert [(o["drive"], o.get("gift")) for o in app.store.orders.values()][-1] == ("drive-2tb", True)
+
+
+@pytest.mark.parametrize("where", ["/", "/phone-photos"])
+def test_one_press_on_the_landing_pages_leads_to_paying(shop, where):
+    app, page, url = shop
+    page.add_init_script("Object.defineProperty(Navigator.prototype, 'webdriver', {get: () => false})")
+    app.s.tiers["deal"] = {"tier": "family", "name": "Launch price", "price_cents": 3900, "last_day": "January 10", "ends": "2999-01-01T00:00:00Z"}
+    page.goto(f"{url}{where}?ref=fb")
+    page.wait_for_selector("[data-key-what]:has-text('5 people')")
+    assert "$39 through January 10, then $69." in page.inner_text("[data-key-what]")
+    pay_page(page, "a[data-buy]")
+    page.click("text=Cancel")
+    page.wait_for_selector("#unfinished:has-text('Family key')")
+    app.s.tiers["deal"] = None
+    page.goto(url + where)
+    page.wait_for_selector("[data-key-what]:has-text('for 1 person')")
+    pay_page(page, "a[data-buy]")
+    page.click("#mc-pay")
+    page.wait_for_selector("#th-wrong:visible")
+    assert [(o["tier"], o["ref"]) for o in app.store.orders.values() if "tier" in o] == [("family", "fb"), ("personal", "fb")]
+
+
+def test_a_buy_button_is_pressed_once_and_says_what_went_wrong(shop):
+    app, page, url = shop
+    real, asked = app.pay.checkout, []
+
+    def refuse(*a, **k):
+        from kinshelf_web.payments import PaymentError
+        asked.append(1)
+        raise PaymentError("no")
+    app.pay.checkout = refuse
+    page.goto(url + "/prices")
+    button = '#tiers [data-tier="family"]'
+    page.wait_for_selector(button)
+    label = page.inner_text(button)
+    page.evaluate("b => { b = document.querySelector(b); b.click(); b.click(); document.querySelector('#drive-cards [data-order]').click(); }", button)
+    page.wait_for_selector("#tiers .buy-msg.bad:has-text('Nothing was charged')")
+    assert len(asked) == 1 and page.inner_text(button) == label   # ready for another try
+    app.pay.checkout = real
+    pay_page(page, button)
+    assert len(app.store.orders) == 1
+
+
+def test_a_buy_link_works_before_the_prices_are_here(shop):
+    app, page, url = shop
+    page.route("**/api/tiers", lambda r: r.abort())
+    page.goto(url)
+    page.click("a[data-buy]")
+    page.wait_for_url("**/prices*")
+
+
+def test_a_mistyped_address_is_asked_about_after_paying(shop):
+    app, page, url = shop
+    page.goto(url + "/prices")
+    pay_page(page, '#tiers [data-tier="personal"]')
+    page.fill("#mc-email", "ann@gmial.com")
+    page.click("#mc-pay")
+    page.wait_for_selector("text=Did you mean gmail.com?")
 
 
 def test_the_lasting_link_to_the_numbers_opens_anywhere_and_changes_nothing(shop):

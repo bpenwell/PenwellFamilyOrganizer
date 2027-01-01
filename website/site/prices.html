@@ -39,6 +39,7 @@
 
     <div id="pricing" data-part="keys">
       <div class="tiers keys" id="tiers"><p class="fine">Loading prices…</p></div>
+      <p class="gift-line when-sale"><b>Is it a gift?</b> <a href="#gift">We email you a card to print</a>.</p>
       <noscript><p>Prices need JavaScript to load. Or write to <a href="mailto:ben@handdowndrive.com">ben@handdowndrive.com</a> and we'll send them.</p></noscript>
     </div>
 
@@ -66,7 +67,7 @@
     <h2>Questions about buying</h2>
     <details data-ask="family-keys"><summary>How do family keys work?</summary><p>Family is five keys: one for you and four to give away. Your email has a link to your keys page. Type a relative's email there and we send them their own key. A key doesn't include any photos, so give them a copy of the drive too.</p></details>
     <details data-ask="family"><summary>Who needs a key?</summary><p>Usually one person: the one who adds the names and stories, or brings in phone photos. Everyone else opens their copy of the drive free, on a Windows, Mac or Linux computer, and sees the names and stories in it.</p></details>
-    <details class="when-sale" id="gift" data-ask="gift"><summary>Can I give the full app as a gift?</summary><p>Yes. We email you a card to print, with room for a note, and nothing goes to the other person. They type the code from the card at handdowndrive.com/gift, and their key goes to them. The card has no end date, but the 30 days for a refund start the day you pay. They need a computer with Windows 10 or 11, macOS 15 or newer, or 64-bit Linux.</p><div class="go" id="gift-buttons"></div></details>
+    <details class="when-sale" id="gift" data-ask="gift"><summary>Can I give the full app as a gift?</summary><p>Yes. We email you a card to print, with room for a note, and nothing goes to the other person. They type the code from the card at handdowndrive.com/gift, and their key goes to them. The card has no end date, but the 30 days for a refund start the day you pay. They need a computer with Windows 10 or 11, macOS 15 or newer, or 64-bit Linux.</p><div class="go" id="gift-buttons"></div><div id="gift-drive" class="hidden"><p>The drive can be a gift too. Put your address or theirs on the payment page. Its 30 days start the day it arrives.</p><div class="go" id="gift-drive-buttons"></div></div></details>
     <details data-ask="warning"><summary>Why does Windows say it "protected your PC", or a Mac say it can't check the app?</summary><p>The app is new and isn't signed yet, so your computer can't tell who made it. Only download it from this site. The <a href="download">download page</a> shows how to open it. Windows PCs in S mode or with Smart App Control on, and Macs older than macOS 15, can't open it.<span class="when-sale"> So try it free on your computer before you buy a key or a drive.</span></p></details>
     <details data-ask="mac"><summary>Can I use one drive on a Mac and on Windows?</summary><p>Yes, if the drive has the exFAT format. A Mac can't change anything on a drive in Windows' own format (NTFS).</p></details>
     <details data-ask="offline"><summary>Does it work without the internet?</summary><p>Yes, for browsing, searching and naming faces. Turning speech into text, sharpening photos, finding pets and reading dates printed on photos each need one download first. AI tags and updates need the internet.</p></details>
@@ -87,22 +88,6 @@
 </main>
 
 <footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="phone-photos">Phone photos</a> · <a href="prices">Prices</a> · <a href="account">Your keys</a> · <a href="/#faq">Help</a> · <a href="blog">Blog and guides</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
-<dialog id="buy" aria-labelledby="buy-title">
-  <form class="panel" id="buy-form" method="dialog">
-    <button class="close" type="button" aria-label="Close" data-close>×</button>
-    <span class="kicker" id="buy-tier">Family</span>
-    <h3 class="dlg-title" id="buy-title">Where should we send your key?</h3>
-    <label for="buy-email">Your email</label>
-    <input id="buy-email" type="email" autocomplete="email" required>
-    <label class="tick"><input id="buy-gift" type="checkbox"> This is a gift for someone else</label>
-    <p class="fine" id="buy-note"></p>
-    <p class="fine hidden" id="buy-needs"><b>They need a computer</b> with Windows 10 or 11, macOS 15 or newer, or 64-bit Linux. The app doesn't run on a phone or tablet.</p>
-    <p class="fine" id="buy-licence">One payment. You're buying a licence to use Hand-Down Drive (see the <a href="terms" target="_blank" rel="noopener">terms</a>). <span id="buy-refund">Full refund within 30 days.</span></p>
-    <p class="fine" id="buy-try">Haven't opened the app on your computer yet? <a href="download" target="_blank" rel="noopener" data-track="cta_clicked" data-track-cta="try_first_order">Try it free first</a>. A few computers can't open it.</p>
-    <div class="go"><button class="btn" id="buy-go" type="submit">Continue to payment</button></div>
-    <p class="msg" id="buy-msg" role="status"></p>
-  </form>
-</dialog>
 <dialog id="wait" aria-labelledby="wait-title">
   <form class="panel" id="wait-form" method="dialog">
     <button class="close" type="button" aria-label="Close" data-close-wait>×</button>
@@ -135,7 +120,8 @@
   </form>
 </dialog>
 <script src="analytics.js"></script>
-<script src="site.js"></script>
+<script src="buy.js"></script>
+<script src="site.js?v=2"></script>
 <script src="waitlist.js"></script>
 </body>
 </html>

@@ -36,12 +36,13 @@ else if (location.hash === "#guides") location.replace("/blog" + location.search
 <section class="hero" data-part="top">
   <div class="wrap">
     <div>
-      <span class="kicker">From Ben, who made the app</span>
+      <span class="kicker">From Ben. My dad and I built this.</span>
       <h1>Enjoy your family's photos again, <em>without putting them in the cloud.</em></h1>
       <p class="lead">Search by person, year or place, on your own computer. Your photos aren't uploaded unless you choose an extra that needs it.</p>
       <p id="hero-story"><span id="hero-whose">We had</span> about 40,000 photos of us growing up, and I never went through them. Now you put a name on a face, and the app looks for that person in the rest. It gets some wrong, so you check them.</p>
+      <p class="phone-only send-why"><b>On your phone?</b> The app runs on a computer. Text or email yourself the link, and open it there.</p>
       <div class="cta">
-        <button class="btn phone-only" type="button" data-topc="hero">Send the link to my computer</button>
+        <button class="btn phone-only" type="button" data-topc="hero">Send myself the link</button>
         <a class="btn big" data-second href="download" data-track="cta_clicked" data-track-cta="hero_download">Download it free</a>
       </div>
       <p class="under-cta"><b>Free to try</b>, no account needed. <span id="hero-needs">The full app is</span> <b><span data-price>$39</span>, with no monthly bill</b>.</p>
@@ -96,9 +97,9 @@ else if (location.hash === "#guides") location.replace("/blog" + location.search
       </ul>
     </div>
     <div class="maker">
-      <h2>Made by one person, in Seattle</h2>
+      <h2>Built by my dad and me</h2>
       <img class="face" src="assets/ben.jpg" width="320" height="320" loading="lazy" alt="Ben, who makes the app, smiling.">
-      <p>I'm Ben, and I make this on my own. It's new, so there are no reviews yet. That's why you can try it on your own photos before you pay. If you get stuck, write to me at <a href="mailto:ben@handdowndrive.com">ben@handdowndrive.com</a>.</p>
+      <p>I'm Ben, in Seattle. My dad and I built this together, and he helped decide how it works. It's new, so there are no reviews yet. That's why you can try it on your own photos before you pay. If you get stuck, write to me at <a href="mailto:ben@handdowndrive.com">ben@handdowndrive.com</a>.</p>
       <p class="by">Ben Penwell</p>
     </div>
   </div>
@@ -119,7 +120,8 @@ else if (location.hash === "#guides") location.replace("/blog" + location.search
         <a class="btn" href="download" data-track="cta_clicked" data-track-cta="price_download">Download it free</a>
       </div>
       <div class="side paid">
-        <h3>The full app, <span data-price>$39</span></h3>
+        <h3>The full app</h3>
+        <p class="cost"><span data-price>$39</span></p>
         <ul>
           <li>Everything in the free version</li>
           <li>Name everyone, and add stories</li>
@@ -127,8 +129,15 @@ else if (location.hash === "#guides") location.replace("/blog" + location.search
           <li>Fix wrong dates, and clear out duplicates</li>
           <li>Copy photos from your phone</li>
         </ul>
-        <p class="aka">Full refund within 30 days, for any reason.</p>
-        <p class="aka"><a href="prices" data-track="cta_clicked" data-track-cta="price_prices">See the keys, and a drive with the app on it</a>. Is it a gift? <a href="prices#gift" data-track="cta_clicked" data-track-cta="price_gift">We email you a card to print</a>.</p>
+        <a class="btn big" href="prices#pricing" data-buy data-track="cta_clicked" data-track-cta="price_key">Get the full app, <span data-price>$39</span></a>
+        <p class="key-what" data-key-what>We email you a key that unlocks it, right after you pay.</p>
+        <ul class="trust">
+          <li>Full refund within 30 days, for any reason</li>
+          <li>No monthly bill</li>
+          <li>Next: Stripe's secure payment page</li>
+        </ul>
+        <p class="aka phone-only">The app runs on a computer, not on a phone.</p>
+        <p class="aka"><a href="prices" data-track="cta_clicked" data-track-cta="price_prices">Compare the keys, or get a drive with the app on it</a>. <a href="prices#gift" data-track="cta_clicked" data-track-cta="price_gift">Give it as a gift</a>.</p>
       </div>
     </div>
   </div>
@@ -143,7 +152,7 @@ else if (location.hash === "#guides") location.replace("/blog" + location.search
     <details data-ask="phone"><summary>Does it work on a phone or tablet?</summary><p>No, it runs on a Windows, Mac or Linux computer. With a key, it can <a href="phone-photos">copy photos from your phone</a> to your drive.</p></details>
     <details data-ask="family"><summary>Does everyone in the family need a key?</summary><p>No. Usually one person adds the names and stories. Everyone else opens their copy of the drive free and sees them.</p></details>
     <div class="cta last">
-      <button class="btn phone-only" type="button" data-topc="end">Send the link to my computer</button>
+      <button class="btn phone-only" type="button" data-topc="end">Send myself the link</button>
       <a class="btn big" data-second href="download" data-track="cta_clicked" data-track-cta="end_download">Download it free</a>
     </div>
     <p class="elsewhere"><b>Is it your phone that's full?</b> <a href="phone-photos" data-track="cta_clicked" data-track-cta="to_phone">Copy its photos to your own drive</a></p>
@@ -152,6 +161,7 @@ else if (location.hash === "#guides") location.replace("/blog" + location.search
 </main>
 
 <footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="phone-photos">Phone photos</a> · <a href="prices">Prices</a> · <a href="account">Your keys</a> · <a href="/#faq">Help</a> · <a href="blog">Blog and guides</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
+<script src="buy.js"></script>
 <script src="demo.js"></script>
 </body>
 </html>
