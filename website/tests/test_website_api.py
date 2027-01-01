@@ -847,7 +847,8 @@ def test_failed_link_and_family_emails_can_be_sent_again_at_once(app):
 
 def test_junk_input_gets_an_answer(app):
     for bad in (5, ["x"], {"a": 1}, None):
-        assert call(app, "POST", "/api/checkout", {"tier": "personal", "email": bad})[0] == 400
+        # no email at all is fine: the payment page asks for it
+        assert call(app, "POST", "/api/checkout", {"tier": "personal", "email": bad})[0] == (200 if bad is None else 400)
         assert call(app, "POST", "/api/link", {"email": bad})[0] == 200
 
 

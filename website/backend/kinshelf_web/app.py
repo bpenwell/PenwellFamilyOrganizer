@@ -158,6 +158,7 @@ class App:
         self.waitlist_limit = waitlist.RateLimit()
         self.unlock_limit = waitlist.RateLimit()
         self.gift_limit = waitlist.RateLimit(limit=30)
+        self.order_limit = waitlist.RateLimit(limit=30)
         self.numbers = numbers.Numbers(self)
         self.upgrades = Upgrades(self)
         self.routes.update(self.numbers.routes())
@@ -307,13 +308,17 @@ class App:
         body = req.json()
         if not body.get("tier") and not body.get("drive"):
             raise ApiError(400, "Select a plan or a drive")
+        if not self.order_limit.allow(waitlist.client_ip(req.headers)):   # each press makes a payment page at Stripe
+            raise ApiError(429, "That's a lot of tries. Nothing was charged. Wait 10 minutes, then try again.")
         tier = self._tier(body["tier"]) if body.get("tier") else None
         drive = self._drive(body["drive"]) if body.get("drive") else None
         if drive and drive.get("sold_out"):   # only here: older orders of this drive still ship and refund
             raise ApiError(409, f"The {drive['name']} is sold out right now. Nothing was charged.")
         if drive and not tier and self.s.tiers["drives"].get("needs_key"):
             raise ApiError(400, "Every drive comes with a key. Select Personal or Family.")
-        return self.start_checkout(tier, drive, auth.careful_email(body.get("email")), self.numbers.ref_of(req, body.get("ref")),
+        # one press leads to the payment page, which asks for the email; the order has none ("") until it's paid
+        email = auth.careful_email(body["email"]) if body.get("email") not in (None, "") else ""
+        return self.start_checkout(tier, drive, email, self.numbers.ref_of(req, body.get("ref")),
                                    gift=body.get("gift") is True and tier is not None)
 
     def upgrade(self, req):
@@ -347,7 +352,8 @@ class App:
         if not o:
             raise ApiError(404, "No such order")
         name, _, domain = o["email"].partition("@")
-        return {"status": o["status"], "tier": o["tier"], "drive": o.get("drive"), "email": f"{name[:2]}…@{domain}",
+        return {"status": o["status"], "tier": o["tier"], "drive": o.get("drive"), "email": f"{name[:2]}…@{domain}" if domain else "",
+                "meant": auth.slip(o["email"]),   # paid with what looks like a slip: the thank-you page asks about it
                 "amount": o.get("amount"), "currency": self.s.tiers["currency"],
                 "presale": bool(self.s.tiers.get("presale")), "emailed": not o.get("emails_left"),
                 "gift": bool(o.get("gift")),
@@ -372,7 +378,7 @@ class App:
         if kind == "charge.refunded":
             if obj.get("refunded") or obj.get("amount_refunded", 0) >= obj.get("amount", 1):
                 return self._stripe_take_back(obj.get("payment_intent"), "refunded",
-                                              (obj.get("metadata") or {}).get("order"))
+                                              (obj.get("metadata") or {}).get("order"), (obj.get("billing_details") or {}).get("email"))
             return {"received": True, "ignored": "partial refund"}
         if kind == "charge.dispute.created":
             return self._stripe_hold(obj.get("payment_intent"))
@@ -403,12 +409,17 @@ class App:
             order = self.store.get_order(oid)
         if order["status"] == "pending":
             if paid_email and paid_email.strip().lower() != order["email"] and not order.get("upgrade"):   # an upgrade is for the key it was started from
-                order["email"] = auth.normalize_email(paid_email)   # the email typed on Stripe's page wins
+                try:
+                    order["email"] = auth.normalize_email(paid_email)   # the email typed on Stripe's page wins
+                except ValueError:   # a 400 would go by without an alarm
+                    raise RuntimeError(f"order {oid} is paid, but its email can't be used") from None
             order.update(stripe_session=cs.get("id"), payment_intent=cs.get("payment_intent"),
                          amount_paid=cs.get("amount_total"), currency=cs.get("currency"),
                          tax=(cs.get("total_details") or {}).get("amount_tax") or 0)
             ship = ((cs.get("collected_information") or {}).get("shipping_details")
                     or cs.get("shipping_details") or {})
+            if not order["email"]:   # never a key for nobody: a 500 raises the alarm, and Stripe asks again
+                raise RuntimeError(f"order {oid} is paid, but Stripe sent no email for it")
             if order.get("drive") and ship:
                 order["ship_to"] = {"name": ship.get("name") or "", "address": ship.get("address") or {},
                                     "phone": (cs.get("customer_details") or {}).get("phone") or ""}
@@ -422,11 +433,13 @@ class App:
         link = self.store.get_order("pi_" + str(payment_intent)) if payment_intent else None
         return self.store.get_order(link["order"]) if link else None
 
-    def _stripe_take_back(self, payment_intent, why, order_id=None):
+    def _stripe_take_back(self, payment_intent, why, order_id=None, email=None):
         # order_id (from the payment's own notes) finds an order whose refund arrives before its "paid" does
         order = self._order_for_payment(payment_intent) or (self.store.get_order(str(order_id)) if order_id else None)
         if not order:
             return {"received": True, "ignored": "unknown payment"}
+        if not order["email"] and email:   # refunded before its "paid" came, which brings the email
+            order["email"] = auth.normalize_email(email)
         if order.get("status") in ("fulfilled", "pending"):   # pending: refunded before its key could be made
             self.take_back_order(order, why)
         else:   # Stripe tries again: only the emails still missing
@@ -471,7 +484,7 @@ class App:
             left.append("refund_due")
             if order.get("gift"):   # not the buyer who gets the refund, but whoever opened the gift
                 left.append("gift_upgrade_owed")
-        if why == "refunded":
+        if why == "refunded" and order["email"]:
             left.append("refunded")
         order.update(status=why, emails_left=left)
         self.store.put_order(order)
@@ -495,9 +508,14 @@ class App:
     def mock_complete(self, req):
         if self.pay.name != "mock":
             raise ApiError(404, "Not found")
-        sid = req.json().get("session", "")
-        if not self.store.get_order(sid):
+        body = req.json()
+        sid = body.get("session", "")
+        order = self.store.get_order(sid)
+        if not order:
             raise ApiError(404, "No such order")
+        if order["status"] == "pending" and not order["email"]:   # as on Stripe's page, which asks for it
+            order["email"] = auth.normalize_email(body.get("email"))
+            self.store.put_order(order)
         self.fulfill(sid)
         return {"ok": True, "thanks": "/thanks?session=" + urllib.parse.quote(sid)}
 
