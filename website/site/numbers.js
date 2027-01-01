@@ -11,7 +11,7 @@ try { token = localStorage.getItem(KEY); view = localStorage.getItem(VIEW); } ca
 
 // Everything is built from text nodes, so a name in the data can never become part of the page's code.
 function el(tag, attrs, ...kids) {
-  const svg = ["svg", "g", "rect", "line", "path", "text"].includes(tag);
+  const svg = ["svg", "g", "rect", "line", "path", "text", "tspan"].includes(tag);
   const n = svg ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
@@ -93,31 +93,34 @@ function columns(series, key, one) {
   return svg;
 }
 
-// Sideways bars: rows of {name, value, label, tip}; rules are dashed lines at a value, with their name on top.
+// Sideways bars: rows of {name, value, label, share, tip}; rules are dashed lines at a value, with their name on top.
 function bars(rows, { max, rules = [], what }) {
-  const W = Math.max(240, Math.min(1040, innerWidth - 70)), narrow = W < 600, L = narrow ? 0 : 210, R = 64, H = narrow ? 48 : 34, T = rules.length ? 24 : 4;
+  const W = Math.max(240, Math.min(1040, innerWidth - 70)), narrow = W < 600, L = narrow ? 0 : 228, R = rows.some((r) => r.share) ? 100 : 64, H = narrow ? 48 : 34, T = rules.length ? 24 : 4;
   const x = (v) => L + (W - L - R) * Math.max(0, v) / (max || 1), height = T + rows.length * H + 4;
   const svg = el("svg", { viewBox: `0 0 ${W} ${height}`, role: "group", "aria-label": what });
-  rules.forEach((r, i) => svg.append(el("line", { x1: x(r.value), x2: x(r.value), y1: T - 4, y2: height, class: "rule" }),
+  const spot = (r, i) => { const top = T + i * H; return { top, by: top + (narrow ? 22 : 8), w: Math.max(0, x(r.value) - L) }; };
+  rows.forEach((r, i) => { const { top, by, w } = spot(r, i);
+    svg.append(hot(r.tip || r.label, r.name, { x: 0, y: top, width: W, height: H }, w ? el("path", { d: endRound(L, by, w, 18), class: "mark" }) : null)); });
+  const along = narrow ? rows.map((r, i) => [T + i * H + 19, T + i * H + 43]) : [[T - 4, height]];   // on a phone only beside the bars, never through the names above them
+  rules.forEach((r, i) => svg.append(...along.map(([y1, y2]) => el("line", { x1: x(r.value), x2: x(r.value), y1, y2, class: "rule" })),
     el("text", { x: x(r.value) + (i ? 2 : -2), y: 12, "text-anchor": i ? "start" : "end" }, narrow ? pct(r.value).replace(".0", "") : r.name)));
-  rows.forEach((r, i) => {
-    const top = T + i * H, by = top + (narrow ? 22 : 8), w = x(r.value) - L;
-    svg.append(hot(r.tip || r.label, r.name, { x: 0, y: top, width: W, height: H }, w > 0 ? el("path", { d: endRound(L, by, w, 18), class: "mark" }) : null),
-      el("text", { x: narrow ? 0 : L - 12, y: narrow ? top + 15 : by + 13, "text-anchor": narrow ? "start" : "end" }, r.name),
-      el("text", { x: L + Math.max(0, w) + 8, y: by + 13, class: "strong" }, r.label));
-  });
+  rows.forEach((r, i) => { const { top, by, w } = spot(r, i);   // the words last, so no line runs through them
+    svg.append(el("text", { x: narrow ? 0 : L - 12, y: narrow ? top + 15 : by + 13, "text-anchor": narrow ? "start" : "end" }, r.name),
+      el("text", { x: L + w + 8, y: by + 13, class: "strong" }, r.label, r.share ? el("tspan", { class: "share", dx: 7 }, r.share) : null)); });
   if (!narrow) svg.append(el("line", { x1: L, x2: L, y1: T, y2: height, class: "axis" }));
   return svg;
 }
 
 function table(heads, rows) {   // heads starting with # are numbers, set right
   return el("div", { class: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, heads.map((h) => el("th", { class: h[0] === "#" ? "n" : null, scope: "col" }, h.replace("#", ""))))),
-    el("tbody", {}, rows.map((r) => el("tr", {}, r.map((c, i) => el("td", { class: heads[i][0] === "#" ? "n" : null }, c)))))));
+    el("tbody", {}, rows.map((r) => el("tr", {}, r.map((c, i) => el("td", { class: heads[i][0] === "#" ? (c === "0" || c === "$0" ? "n zero" : "n") : null }, c)))))));
 }
 const asTable = (t) => el("details", {}, el("summary", {}, "Show as a table"), t);
-const box = (title, sub, ...kids) => el("section", { class: "box" }, el("h2", {}, title), sub ? el("p", { class: "sub" }, sub) : null, kids);
-const tile = (label, value, ...more) => el("div", { class: "box" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), more);
-const hint = (t) => el("div", { class: "hint" }, t);
+const box = (title, sub, ...kids) => el("section", { class: "box" }, el("h3", {}, title), sub ? el("p", { class: "sub" }, sub) : null, kids);
+const tile = (label, value, ...more) => el("div", { class: "tile" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), more);
+const hint = (t) => el("div", { class: "aside" }, t);   // not "hint": that is the yellow note on the shop's pages (styles.css)
+const of = (n, all) => [num(n), el("small", {}, ` of ${num(all)}`)];
+const part = (id, name, d) => el("div", { class: "part", id }, el("h2", {}, name), el("span", { class: "aside" }, `Last ${d.days} days`));
 const state = (ok, t) => el("div", { class: "state " + (ok ? "good" : "bad") }, (ok ? "✓ " : "! ") + t);
 
 // ---- the page ----
@@ -125,15 +128,15 @@ function rate(n, of, few) { return of < few ? "too few visits to judge" : pct(n 
 
 function drawNow(d) {
   const g = d.goal, late = d.to_ship.oldest > d.to_ship.promise, soon = d.to_ship.oldest >= 3;
-  const goal = el("section", { class: "box wide" }, el("div", { class: "label" }, `Goal: a first order by ${day(g.by)}`),
-    el("div", { class: "hero-n" }, g.first_order ? "Done" : g.days_left > 0 ? `${plural(g.days_left, "day")} left` : g.days_left === 0 ? "Today" : `${plural(-g.days_left, "day")} past`),
-    g.first_order ? state(true, `First order on ${day(g.first_order)}`) : hint("No real order yet."),
-    hint(d.sales_open ? "The site is on sale, taking real money." : `The site only takes waitlist sign-ups. Payments are ${d.payments === "live" ? "set up for real money" : "in test mode"}.`));
+  const goal = el("section", { class: "box goal" + (g.first_order ? " done" : "") }, el("div", {}, el("div", { class: "label" }, `Goal: a first order by ${day(g.by)}`),
+      el("div", { class: "hero-n" }, g.first_order ? "Done" : g.days_left > 0 ? `${plural(g.days_left, "day")} left` : g.days_left === 0 ? "Today" : `${plural(-g.days_left, "day")} past`)),
+    el("div", {}, g.first_order ? state(true, `First order on ${day(g.first_order)}`) : hint("No real order yet."),
+      hint(d.sales_open ? "The site is on sale, taking real money." : `The site only takes waitlist sign-ups. Payments are ${d.payments === "live" ? "set up for real money" : "in test mode"}.`)));
   $("#now").replaceChildren(goal, el("div", { class: "row" },
     tile("On the waitlist", d.waitlist.readable ? num(d.waitlist.total) : "Can't read it", hint(d.waitlist.lists.filter((l) => l.count).map((l) => `${l.name} ${num(l.count)}`).join(" · ") || "Nobody yet")),
     tile("Drives to ship", num(d.to_ship.count), d.to_ship.count ? state(!late && !soon, `Oldest: ${plural(d.to_ship.oldest, "business day")}. ${late ? "Late: email the buyer" : soon ? "Send it now" : "On time"}`) : null, hint(`Promised within about a week (${d.to_ship.promise} business days)`)),
     tile("Family keys in use", num(d.family_keys), hint("Sent by Family buyers")),
-    tile("AWS this month", d.aws.cents === null ? "Not entered" : usd(d.aws.cents), d.aws.cents === null ? hint(`Limit ${usd(d.aws.limit)}. Type it in below`) : state(d.aws.cents <= d.aws.limit, `${d.aws.cents <= d.aws.limit ? "Under" : "Over"} the ${usd(d.aws.limit)} limit`))));
+    tile("AWS this month", d.aws.cents === null ? "Not entered" : usd(d.aws.cents), d.aws.cents === null ? hint(`Limit ${usd(d.aws.limit)}. Type it in under Your log`) : state(d.aws.cents <= d.aws.limit, `${d.aws.cents <= d.aws.limit ? "Under" : "Over"} the ${usd(d.aws.limit)} limit`))));
 }
 
 const NOTE = { question: "Someone had a question", import_ok: "Phone import worked", import_failed: "Phone import failed",
@@ -144,34 +147,38 @@ function drawSlice(d) {
   const opened = t.buy + t.waitbox;
   const steps = [["Visits", t.visit], ["Saw the prices", t.pricing], ["Pressed download", t.download], ["Opened the order or waitlist box", opened], ["Joined the waitlist", t.waitlist], ["Went to pay", t.checkouts], ["Paid", s.orders]];
   const share = (n) => t.visit >= d.few ? pct(n / t.visit) : "too few to judge";
-  out.push(el("div", { class: "row" },
+  out.push(el("div", { class: "row fifths" },
     tile("Visits", num(t.visit), hint("Someone who comes back counts again")),
-    tile("Downloads of the free app", num(t.download), hint("Presses of the button. We can't see whether the app was opened")),
-    tile("Visits that joined the waitlist", `${num(t.waitlist)} of ${num(t.visit)}`, hint(rate(t.waitlist, t.visit, d.few))),
-    tile("Visits that ordered", `${num(s.orders)} of ${num(t.visit)}`, hint(rate(s.orders, t.visit, d.few))),
+    tile("Free app downloads", num(t.download), hint("Presses of the button. We can't see whether the app was opened")),
+    tile("Joined the waitlist", of(t.waitlist, t.visit), hint(rate(t.waitlist, t.visit, d.few))),
+    tile("Ordered", of(s.orders, t.visit), hint(rate(s.orders, t.visit, d.few))),
     tile("Money in", usd(s.revenue), hint(`${plural(s.orders, "order")}${s.upgrades ? ` and ${plural(s.upgrades, "move")} to Family` : ""}, without sales tax`))));
-  out.push(el("section", { class: "box wide" }, el("h2", {}, "From visit to order"),
+  out.push(el("section", { class: "box" }, el("h3", {}, "From visit to order"),
     el("p", { class: "sub" }, `People whose browser asks not to be tracked aren't counted as visits, so the shares can look a little high. Your own visits are left out, see the end of this page. Shares show from ${d.few} visits.`),
-    bars(steps.map(([name, value]) => ({ name, value, label: num(value), tip: name === "Visits" ? num(value) : `${num(value)} · ${share(value)}` })), { max: Math.max(...steps.map((x) => x[1])), what: "Steps from visit to order" }),
+    bars(steps.map(([name, value]) => ({ name, value, label: num(value), share: name !== "Visits" && t.visit >= d.few ? share(value) : null, tip: name === "Visits" ? num(value) : `${num(value)} · ${share(value)}` })), { max: Math.max(...steps.map((x) => x[1])), what: "Steps from visit to order" }),
     asTable(table(["Step", "#Count", "#Of visits"], steps.map(([n, v], i) => [n, num(v), i ? share(v) : ""])))));
-  out.push(el("div", { class: "row two" }, box("Visits per day", null, columns(d.series, "visit", "visit")), box("Waitlist sign-ups per day", null, columns(d.series, "waitlist", "sign-up"))),
-    el("section", { class: "box wide" }, asTable(table(["Day", "#Visits", "#Sign-ups", "#Downloads", "#Went to pay", "#Orders"], d.series.slice().reverse().map((x) => [day(x.day), num(x.visit), num(x.waitlist), num(x.download), num(x.checkouts), num(x.orders)])))));
-  out[out.length - 1].querySelector("summary").textContent = "Show every day as a table";
-  out.push(el("section", { class: "box wide" }, el("h2", {}, "Where people came from"),
+  const daily = asTable(table(["Day", "#Visits", "#Sign-ups", "#Downloads", "#Went to pay", "#Orders"], d.series.slice().reverse().map((x) => [day(x.day), num(x.visit), num(x.waitlist), num(x.download), num(x.checkouts), num(x.orders)])));
+  daily.querySelector("summary").textContent = "Show every day as a table";
+  out.push(el("section", { class: "box" }, el("div", { class: "pair" }, el("div", {}, el("h3", {}, "Visits per day"), columns(d.series, "visit", "visit")),
+    el("div", {}, el("h3", {}, "Waitlist sign-ups per day"), columns(d.series, "waitlist", "sign-up"))), daily));
+  out.push(el("section", { class: "box links" }, el("h3", {}, "Where people came from"),
     el("p", { class: "sub" }, "The ?ref= name in each link you post, and how far people from it got. The app needs a computer, so compare links on that column. A phone visitor may still have one at home."),
     d.refs.length ? table(["Link", "#Visits", "#On a computer", "#On a phone", "#Sent to a computer", "#Watched a video", "#Saw the prices", "#Opened the box", "#Pressed download", "#Joined", "#Joined for opening day", "#Orders", "#Money in"],
       d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.computer), num(r.phone), num(r.sent), num(r.video), num(r.pricing), num(r.opened), num(r.download), num(r.waitlist), num(r.waitlist_windows), num(r.orders), usd(r.revenue)])) : hint("Nobody yet."),
     hint("\"The box\" is the waitlist or order box. Devices, videos and boxes are counted by link from December 24, 2026, and \"Send the link to my computer\" from December 25. When they open it there, that is one more visit from the same link.")));
-  out.push(...drawPages(d.pages || []));
-  out.push(el("div", { class: "row two" },
+  out.push(el("div", { class: "row thirds" },
     box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Mac or iPad", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)], ["Used \"Send the link to my computer\" on a phone", num(t.sent)]])),
-    box("What the waitlist wants", "Everyone waiting, whenever they joined. One person can select several.", d.waitlist.wants.length ? table(["Selected", "#People"], d.waitlist.wants.map((w) => [w.name, num(w.count)])) : hint("Nobody has selected anything yet."))));
+    box("What the waitlist wants", "Everyone waiting, whenever they joined. One person can select several.", d.waitlist.wants.length ? table(["Selected", "#People"], d.waitlist.wants.map((w) => [w.name, num(w.count)])) : hint("Nobody has selected anything yet.")),
+    box("The app out there", "Rough counts. None says who.", table(["What", "#Count"], [["Download pressed on the site", num(t.download)], ["Weekly check-ins from computers with a key", num(t.app)], ["Downloads from GitHub, all time", el("span", { id: "gh" }, "…")]]),
+      hint("GitHub's count also includes updates and our own tests."))));
 
   // money: the 20% floor each drive has to keep, and the 30% rule once ads are paid for
   const after = s.left - d.ads, margin = s.revenue ? after / s.revenue : null, ok = margin !== null && margin >= d.rules.after_ads;
-  out.push(el("section", { class: "box wide" }, el("h2", {}, "What's left after costs"),
+  out.push(part("pages", "How each page did", d), ...drawPages(d.pages || []));
+  out.push(part("money", "Money", d));
+  out.push(el("section", { class: "box" }, el("h3", {}, "What's left after costs"),
     el("p", { class: "sub" }, "After the drive, postage, packing, Stripe's fee, a reserve for returns, and ads you logged. Before your taxes and your time."),
-    el("div", { class: "row" },
+    el("div", { class: "row flat" },
       tile("Left before ads", usd(s.left), hint(`${plural(s.refunded, "refund")}, ${plural(s.disputed, "lost dispute")} taken off`)),
       tile("Spent on ads", usd(d.ads), hint("From your log below")),
       tile("Left after ads", usd(after), margin === null ? hint("No orders yet") : hint(`${pct(margin)} of the money in`)),
@@ -179,25 +186,26 @@ function drawSlice(d) {
     s.cost_unknown ? state(false, `${plural(s.cost_unknown, "order")} left out: that drive has no cost in costs.json`) : null,
     s.test_orders ? hint(`${plural(s.test_orders, "test order")} not counted.`) : null));
   const kinds = d.kinds.filter((k) => k.left !== null);
-  out.push(el("section", { class: "box wide" }, el("h2", {}, "What one sale of each kind leaves"),
+  out.push(el("section", { class: "box" }, el("h3", {}, "What one sale of each kind leaves"),
     el("p", { class: "sub" }, "Share of today's price left after costs, before ads. A drive has to stay right of 20%; only what's right of 30% has room for ads."),
     bars(kinds.map((k) => ({ name: k.name, value: k.left / k.price, label: pct(k.left / k.price), tip: `${usd(k.left)} of ${usd(k.price)}` })), { max: 1, what: "Share left per kind of sale",
       rules: [{ value: d.rules.drive, name: `Drives ${d.rules.drive * 100}%` }, { value: d.rules.after_ads, name: `Ads ${Math.round(d.rules.after_ads * 100)}%` }] }),
     asTable(table(["Sale", "#Price", "#Left", "#Most for ads", "#Sold", "#Left from those"], kinds.map((k) => { const room = Math.floor(k.left - k.price * d.rules.after_ads);
       return [k.name, usd(k.price), usd(k.left), room > 0 ? usd(room) : "none", num(k.sold), usd(k.sold_left)]; })))));
 
+  const fact = (name, n) => el("div", { class: "fact" }, el("b", { class: n ? null : "zero" }, num(n)), el("span", {}, name));
+  out.push(box("Orders", "Real ones only, in these days. Part refunds made in Stripe don't show here.", el("div", { class: "facts-row" }, fact("With a key", s.with_key), fact("With a drive", s.with_drive),
+    fact("Moved from Personal to Family (same customer)", s.upgrades), fact("Moves to Family paid back", s.upgrades_back), fact("Refunded in full", s.refunded), fact("Disputes lost", s.disputed))));
+
+  out.push(part("log", "Your log", d));
   out.push(el("div", { class: "row two" },
     box("What people tell you", !token ? null : "Press a button when it happens. The app reports nothing back, so this is the only way to know if phone imports work. Don't type names anywhere here.",
-      el("div", { class: "log" }, Object.keys(d.log).map((k) => el("button", { type: "button", disabled: !token, onclick: () => add(k) }, (token ? "+ " : "") + NOTE[k], el("b", {}, num(d.log[k]))))),
-      hint(importLine(d.log)), token ? [money("ads", "Spent on ads, $"), money("aws", "AWS bill so far this month, $")] : null),
-    box("Latest in the log", null, d.notes.length ? el("ul", { class: "notes" }, d.notes.slice(0, 8).map((n) => el("li", {}, `${day(n.day)} · ${NOTE[n.kind]}${n.cents === null ? "" : " " + usd(n.cents)}`,
+      el("div", { class: "log" }, Object.keys(d.log).map((k) => el("button", { type: "button", disabled: !token, onclick: () => add(k) }, el("span", {}, (token ? "+ " : "") + NOTE[k]), el("b", {}, num(d.log[k]))))),
+      hint(importLine(d.log)), token ? el("div", { class: "spent" }, money("ads", "Spent on ads, $"), money("aws", "AWS bill this month, $")) : null),
+    box("Latest in the log", null, d.notes.length ? el("ul", { class: "notes" }, d.notes.slice(0, 8).map((n) => el("li", {}, el("span", { class: "line" }, el("span", { class: "when" }, day(n.day)), `${NOTE[n.kind]}${n.cents === null ? "" : " " + usd(n.cents)}`),
       !token ? null : el("button", { type: "button", "aria-label": `Undo ${NOTE[n.kind]}`, onclick: () => act(() => api("numbers/undo", { id: n.id })) }, "Undo")))) : hint("Nothing logged yet."))));
-  out.push(el("div", { class: "row two" },
-    box("The app out there", "Two rough counts. Neither says who.", table(["What", "#Count"], [["Download pressed on the site", num(t.download)], ["Weekly check-ins from computers with a key", num(t.app)], ["Downloads from GitHub, all time", el("span", { id: "gh" }, "…")]]),
-      hint("GitHub's count also includes updates and our own tests.")),
-    box("Orders", "Real ones only, in these days.", table(["What", "#Count"], [["With a key", num(s.with_key)], ["With a drive", num(s.with_drive)], ["Moved from Personal to Family (same customer)", num(s.upgrades)], ["Moves to Family paid back", num(s.upgrades_back)], ["Refunded in full", num(s.refunded)], ["Disputes lost", num(s.disputed)]]), hint("Part refunds made in Stripe don't show here."))));
-  out.push(yours(d));
   $("#slice").replaceChildren(...out);
+  $("#yours").replaceChildren(yours(d));
   github(d.download_url);
 }
 
@@ -212,14 +220,14 @@ function drawPages(rows) {
   if (!pcs.length) return [box("How each page did", "Counted from January 1, 2027.", hint("Nothing yet."))];
   for (const r of pcs.filter((x) => x.ref === null && ORDER[x.page])) {
     const n = (k) => r.steps[k] || 0, of = (k) => n("open") ? `${num(n(k))} · ${Math.round(100 * n(k) / n("open"))}%` : num(n(k));
-    const line = (name, k) => ({ name, value: n(k), label: of(k) }), named = (start) => Object.keys(r.steps).filter((k) => k.startsWith(start)).sort((a, b) => n(b) - n(a));
+    const line = (name, k) => ({ name, value: n(k), label: num(n(k)), share: k !== "open" && n("open") ? `${Math.round(100 * n(k) / n("open"))}%` : null, tip: of(k) }), named = (start) => Object.keys(r.steps).filter((k) => k.startsWith(start)).sort((a, b) => n(b) - n(a));
     const far = [line("Opened it", "open"), line("Moved or scrolled", "did"), ...ORDER[r.page].map((p) => line("Saw: " + PART[p], "at-" + p)), line("Stayed 10 seconds", "t10"), line("Stayed 30 seconds", "t30"), line("Stayed 1 minute", "t60"), line("Stayed 3 minutes", "t180")];
-    out.push(el("section", { class: "box wide" }, el("h2", {}, PAGE[r.page] + ", on computers"), bars(far, { max: n("open"), what: "How far people got on this page" }),
-      el("div", { class: "row two" }, el("div", {}, named("b-").length ? table(["Button pressed", "#Times opened"], named("b-").map((k) => [words(k.slice(2)), of(k)])) : hint("No button pressed yet.")),
+    out.push(el("section", { class: "box" }, el("h3", {}, PAGE[r.page] + ", on computers"), bars(far, { max: n("open"), what: "How far people got on this page" }),
+      el("div", { class: "pair" }, el("div", {}, named("b-").length ? table(["Button pressed", "#Times opened"], named("b-").map((k) => [words(k.slice(2)), of(k)])) : hint("No button pressed yet.")),
         el("div", {}, named("q-").length ? table(["Question opened", "#Times opened"], named("q-").map((k) => [words(k.slice(2)), of(k)])) : hint("No question opened yet.")))));
   }
   const all = rows.filter((r) => r.ref !== null), v = (r, k) => num(r.steps[k] || 0);
-  out.push(el("section", { class: "box wide" }, el("h2", {}, "Each link, page by page"),
+  out.push(el("section", { class: "box links" }, el("h3", {}, "Each link, page by page"),
     el("p", { class: "sub" }, "Counted from January 1, 2027. \"Moved or scrolled\" shows that somebody was there: programs that check links open a page and do nothing. \"Pressed download\" on any page but Download means they went on to that page."),
     table(["Link", "Page", "On", "#Opened", "#Moved or scrolled", "#Half way down", "#To the end", "#30 seconds", "#Pressed download"],
       all.map((r) => [r.ref, PAGE[r.page], r.device === "pc" ? "Computer" : "Phone", v(r, "open"), v(r, "did"), v(r, "s50"), v(r, "s100"), v(r, "t30"),
@@ -250,7 +258,7 @@ function money(kind, label) {
   const input = el("input", { type: "text", inputmode: "decimal", placeholder: "0.00" });
   return el("form", { class: "money", onsubmit: (e) => { e.preventDefault(); const v = input.value.trim().replace("$", "");
     if (!/^\d+(\.\d{1,2})?$/.test(v)) return say("#msg", "Type an amount in dollars, like 12.50", true);
-    add(kind, Math.round(Number(v) * 100)); } }, el("label", {}, label, input), el("button", { class: "plain" }, "Add"));
+    add(kind, Math.round(Number(v) * 100)); } }, el("label", {}, label, input), el("button", { class: "quiet" }, "Add"));
 }
 const add = (kind, cents) => act(() => api("numbers/note", cents === undefined ? { kind } : { kind, cents }));
 async function act(fn) {
@@ -296,6 +304,7 @@ function draw() {
 
 document.querySelectorAll("[data-days]").forEach((b) => b.addEventListener("click", () => { days = Number(b.dataset.days); load(); }));
 $("#out").addEventListener("click", () => signOut());
+document.querySelectorAll(".top nav a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); $(a.getAttribute("href")).scrollIntoView(); }));   // the address keeps the lasting link
 $("#in").addEventListener("click", () => { $("#ask").classList.remove("hidden"); $("#ask-email").focus(); });
 async function copyLink(done) {
   const box = $("#lasting-link");

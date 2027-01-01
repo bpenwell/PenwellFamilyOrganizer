@@ -1,65 +1,120 @@
-/* The owner's numbers page: the site's paper and wood, light or dark with the computer. One colour carries data. */
+/* The owner's numbers page: the site's paper and wood, light or dark with the computer. One colour carries data.
+   styles.css is loaded first, so a class name used there (hint, note, facts, group...) brings its looks along: don't reuse one here. */
 body.numbers {
-  --card: #fffaf0; --page: #f3e6cf; --text: #2a1a10; --soft: #5b4332; --line: #e4d6bb; --axis: #b9a583;
-  --data: #b0451c; --track: #f0d9c8; --good: #4f5d2f; --bad: #a32010;
+  --card: #fffaf0; --page: #f3e6cf; --text: #2a1a10; --soft: #5b4332; --line: #e9dcc3; --axis: #b9a583; --fill: #f8eedb;
+  --data: #b0451c; --good: #4f5d2f; --bad: #a32010;
   --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
   font: 16px/1.5 var(--sans); color: var(--text); background: var(--page); color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  body.numbers { --card: #2b1c13; --page: #1b110b; --text: #f6ead5; --soft: #c9b59a; --line: #47301f; --axis: #7d6650;
-    --data: #e07a2c; --track: #4d3120; --good: #a9bd77; --bad: #ff9a80; --frame: #2b1c13; --ink: #f6ead5; --ink-soft: #c9b59a; color-scheme: dark; }
+  body.numbers { --card: #2b1c13; --page: #1b110b; --text: #f6ead5; --soft: #c9b59a; --line: #442e1f; --axis: #7d6650; --fill: #372519;
+    --data: #e07a2c; --good: #a9bd77; --bad: #ff9a80; --frame: #2b1c13; --milk: #2b1c13; --walnut: #f6ead5; --ink: #f6ead5; --ink-soft: #c9b59a; color-scheme: dark; }
   .numbers .msg.bad { color: var(--bad); }
   .numbers .panel { border-color: #7d6650; }
 }
-.numbers main { padding: 34px 0 70px; }
+.numbers :focus-visible { outline-color: var(--data); }
+.numbers main { padding: 30px 0 70px; }
 .numbers section { padding: 0; }
 .numbers section.panel { padding: 30px; margin: 20px auto; }
-.numbers h1 { font-size: 40px; margin-bottom: 18px; }
-.numbers h2 { font: 700 19px/1.3 var(--sans); letter-spacing: 0; margin: 0 0 4px; }
-.numbers p.sub { margin: 0 0 14px; color: var(--soft); font-size: 14px; }
-.numbers .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 16px; }
-.numbers .row.two { grid-template-columns: 1fr 1fr; }
-.numbers .box { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 18px 20px; min-width: 0; }
-.numbers .box.wide { margin-bottom: 16px; }
+.numbers #ask-email { background: var(--card); }
+.numbers .msg:empty { display: none; }
+
+/* the title, the links to each part, and the line that starts a part */
+.numbers .top, .numbers .part { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
+.numbers .top { margin-bottom: 14px; }
+.numbers h1 { font-size: 38px; margin: 0; }
+.numbers .top nav { display: flex; margin: 0 -10px; }
+.numbers .top nav a { display: flex; align-items: center; min-height: 44px; padding: 0 10px; font-weight: 600; font-size: 15px; color: var(--data); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.numbers .part { margin: 38px 0 14px; min-height: 44px; scroll-margin-top: 4px; }
+.numbers #slice .part { margin: 22px 0 -2px; }
+.numbers svg text { pointer-events: none; }
+.numbers h2 { font-size: 25px; margin: 0; }
+.numbers h3 { font: 600 17px/1.35 var(--sans); letter-spacing: 0; margin: 0 0 4px; }
+.numbers p.sub { margin: 0 0 14px; color: var(--soft); font-size: 14px; max-width: 75ch; }
+.numbers .aside { font-size: 14px; line-height: 1.45; color: var(--soft); }
+
+/* cards */
+.numbers #now, .numbers #slice { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.numbers .row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.numbers .row.fifths { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.numbers .row.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.numbers .row.thirds { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.numbers .row + .row, .numbers .row + #yours { margin-top: 16px; }
+.numbers .box, .numbers .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; min-width: 0; }
+.numbers .tile { padding: 16px 18px; }
+.numbers .flat .tile { background: var(--fill); border: 0; border-radius: 8px; }
+.numbers .box > .aside { margin-top: 12px; }
+.numbers .box > .state { margin-top: 12px; }
+.numbers #yours { display: grid; }
 .numbers .label, .numbers form.money label { font: 14px/1.4 var(--sans); letter-spacing: 0; text-transform: none; color: var(--soft); margin: 0; }
-.numbers .value { font: 600 30px/1.25 var(--sans); }
-.numbers .hero-n { font: 600 52px/1.15 var(--sans); }
-.numbers .hint { font-size: 14px; color: var(--soft); }
-.numbers .state { font-size: 14px; font-weight: 600; }
+.numbers .value { font: 600 30px/1.3 var(--sans); letter-spacing: -.01em; margin: 2px 0 4px; }
+.numbers .value small { font-size: 16px; font-weight: 400; letter-spacing: 0; color: var(--soft); }
+.numbers .hero-n { font: 600 48px/1.15 var(--sans); letter-spacing: -.02em; }
+.numbers .goal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 40px; }
+.numbers .goal.done .hero-n { font-size: 30px; line-height: 1.3; }
+.numbers .state { font-size: 14px; line-height: 1.45; font-weight: 600; }
 .numbers .state.good { color: var(--good); } .numbers .state.bad { color: var(--bad); }
-.numbers .range { display: flex; flex-wrap: wrap; gap: 8px; margin: 26px 0 6px; }
-.numbers .range button, .numbers .log button, .numbers .plain { font: 600 15px var(--sans); color: var(--text); background: var(--card); border: 1px solid var(--axis);
-  border-radius: 6px; padding: 10px 14px; min-height: 44px; cursor: pointer; }
-.numbers .range button[aria-pressed=true] { background: var(--text); color: var(--card); }
-.numbers .log { display: flex; flex-wrap: wrap; gap: 8px; }
-.numbers .log button b { font-weight: 700; margin-left: 6px; }
-.numbers form.money { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 14px; }
-.numbers form.money input { display: block; width: 110px; font: 16px var(--sans); padding: 9px 10px; border: 1px solid var(--axis); border-radius: 6px; background: var(--card); color: var(--text); }
-.numbers form.money select { display: block; font: 16px var(--sans); padding: 9px 10px; min-height: 44px; border: 1px solid var(--axis); border-radius: 6px; background: var(--card); color: var(--text); }
-.numbers form.money input[type=email] { width: min(300px, 100%); }
-.numbers #give-msg, .numbers #buy-msg, .numbers #buy-how { margin: 10px 0 0; }
-.numbers #give-msg:empty, .numbers #buy-msg:empty { display: none; }
+.numbers .facts-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 20px; }
+.numbers .fact b { display: block; font: 600 22px/1.3 var(--sans); font-variant-numeric: tabular-nums; }
+.numbers .fact span { display: block; font-size: 14px; line-height: 1.4; color: var(--soft); }
+.numbers .zero { color: var(--soft); font-weight: 400; }
+
+/* seen through the lasting link: nothing to change */
 .numbers.viewing .owner { display: none; }
-.numbers .log button:disabled { cursor: default; }
-.numbers #lasting-link { width: 100%; margin-top: 10px; font: 16px var(--sans); padding: 9px 10px; border: 1px solid var(--axis); border-radius: 6px; background: var(--card); color: var(--text); }
-.numbers #lasting-msg { margin: 10px 0 0; } .numbers #lasting-msg:empty { display: none; }
+.numbers.viewing .log button { cursor: default; color: var(--text); } .numbers.viewing .log button:hover { background: none; }
+
+/* buttons and boxes to type in */
+.numbers .buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.numbers .quiet, .numbers .log button { font: 600 15px/1.3 var(--sans); color: var(--text); background: var(--card); border: 1px solid var(--axis); border-radius: 8px; padding: 10px 16px; min-height: 44px; cursor: pointer; }
+.numbers .quiet:hover, .numbers .log button:hover { background: var(--fill); }
+.numbers .quiet[disabled] { opacity: .55; cursor: progress; }
+.numbers .range { display: flex; border: 1px solid var(--axis); border-radius: 9px; background: var(--card); padding: 2px; }
+.numbers .range button { font: 600 15px var(--sans); color: var(--soft); background: none; border: 0; border-radius: 6px; padding: 0 16px; min-height: 44px; cursor: pointer; }
+.numbers .range button:hover { color: var(--text); }
+.numbers .range button[aria-pressed=true] { background: var(--text); color: var(--card); }
+.numbers .log { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.numbers .log button { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; font-size: 14px; padding: 8px 14px; }
+.numbers .log button b { font-variant-numeric: tabular-nums; }
+.numbers form.money { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 14px; }
+.numbers .spent { display: flex; flex-wrap: wrap; gap: 0 28px; }
+.numbers form.money input, .numbers form.money select, .numbers #reader-code, .numbers #lasting-link { display: block; width: 110px; min-height: 44px; margin-top: 4px; font: 16px var(--sans); padding: 9px 12px; border: 1px solid var(--axis); border-radius: 8px; background: var(--card); color: var(--text); }
+.numbers form.money label:has([type=email]) { flex: 1 1 220px; }
+.numbers form.money input[type=email], .numbers #reader-code, .numbers #lasting-link { width: 100%; }
+.numbers #reader-code, .numbers #lasting-link { margin-top: 12px; }
+.numbers form.money select { width: auto; } .numbers .spent form.money input { width: 150px; }
+.numbers #give-msg, .numbers #buy-msg, .numbers #reader-msg, .numbers #lasting-msg, .numbers #buy-how { margin: 12px 0 0; }
+
+/* tables and lists */
 .numbers .scroll { overflow-x: auto; }
-.numbers table { width: 100%; border-collapse: collapse; font-size: 15px; }
-.numbers th { text-align: left; font-weight: 600; color: var(--soft); font-size: 14px; }
-.numbers th, .numbers td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); }
-.numbers .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.numbers table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 15px; }
+.numbers th { text-align: left; vertical-align: bottom; font-weight: 600; color: var(--soft); font-size: 13px; line-height: 1.3; }
+.numbers th, .numbers td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); }
+.numbers tbody tr:last-child td { border-bottom: 0; }
+.numbers .n { text-align: right; font-variant-numeric: tabular-nums; }
+.numbers td.n { white-space: nowrap; }
 .numbers tr > .n:last-child { padding-right: 0; }
-.numbers details { margin: 8px 0 0; padding: 0; border: 0; box-shadow: none; background: none; font-size: 14px; }
+/* the wide one: the link's name stays in sight while the rest moves, and a shadow says there is more */
+.numbers .links .scroll { background: linear-gradient(to left, var(--card) 30%, transparent) right / 40px 100% no-repeat local, linear-gradient(to left, rgba(0,0,0,.13), transparent) right / 14px 100% no-repeat scroll; }
+.numbers .links th:first-child, .numbers .links td:first-child { position: sticky; left: 0; background: var(--card); white-space: nowrap; }
+.numbers .links th { min-width: 68px; } .numbers .links td { white-space: nowrap; }
+.numbers svg + .pair { margin-top: 14px; }
+.numbers details { margin: 10px 0 -8px; padding: 0; border: 0; box-shadow: none; background: none; font-size: 14px; }
 .numbers summary { display: list-item; list-style: disclosure-closed inside; cursor: pointer; padding: 12px 0; font: 14px var(--sans); color: var(--soft); }
-.numbers details[open] summary { list-style-type: disclosure-open; }
+.numbers details[open] summary { list-style-type: disclosure-open; color: var(--soft); border: 0; margin: 0; }
 .numbers summary::after { content: none; }
-.numbers ul.notes { list-style: none; padding: 0; margin: 14px 0 0; }
+.numbers ul.notes { list-style: none; padding: 0; margin: 0; }
 .numbers ul.notes li { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); font-size: 15px; }
-.numbers ul.notes button { white-space: nowrap; font: 600 14px var(--sans); background: none; border: 0; color: var(--data); padding: 10px; min-height: 44px; cursor: pointer; }
+.numbers ul.notes li:last-child { border-bottom: 0; }
+.numbers ul.notes .line { display: flex; gap: 8px; }
+.numbers ul.notes .when { flex: none; width: 52px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.numbers ul.notes button { white-space: nowrap; font: 600 14px var(--sans); background: none; border: 0; color: var(--data); padding: 10px 0 10px 10px; min-height: 44px; cursor: pointer; }
+.numbers ul.notes button:hover { text-decoration: underline; }
+
+/* charts */
+.numbers .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px; }
 .numbers svg { display: block; width: 100%; height: auto; overflow: visible; }
-.numbers svg text { font: 12px var(--sans); fill: var(--soft); }
-.numbers svg .hot text, .numbers svg text { paint-order: stroke; stroke: var(--card); stroke-width: 4px; stroke-linejoin: round; }
-.numbers svg .strong { fill: var(--text); font-weight: 600; }
+.numbers svg text { font: 13px var(--sans); fill: var(--soft); paint-order: stroke; stroke: var(--card); stroke-width: 4px; stroke-linejoin: round; }
+.numbers svg .strong { fill: var(--text); font-weight: 600; } .numbers svg .share { fill: var(--soft); font-weight: 400; }
 .numbers svg .mark { fill: var(--data); } .numbers svg .hot:hover .mark, .numbers svg .hot:focus .mark { opacity: .75; }
 .numbers svg .hot { outline: none; } .numbers svg .hot:focus-visible .hit { stroke: var(--text); stroke-width: 1.5; }
 .numbers svg .hit { fill: transparent; }
@@ -67,6 +122,15 @@ body.numbers {
 .tip { position: fixed; z-index: 60; pointer-events: none; background: var(--text); color: var(--card); padding: 8px 11px; border-radius: 6px; font-size: 14px; max-width: 260px; }
 .tip b { display: block; }
 .numbers .stale { opacity: .55; }
-@media (max-width: 860px) { .numbers .row { grid-template-columns: 1fr 1fr; } .numbers .row.two { grid-template-columns: 1fr; } }
-@media (max-width: 480px) { .numbers .box { padding: 14px; } .numbers .hero-n { font-size: 40px; } .numbers .value { font-size: 25px; } .numbers .row { gap: 10px; }
-  .numbers table { font-size: 14px; } .numbers th, .numbers td { padding-right: 8px; } .numbers .range button { padding: 10px 9px; font-size: 14px; } }
+
+@media (max-width: 960px) { .numbers .row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .numbers .row.fifths { grid-template-columns: repeat(2, minmax(0, 1fr)); } .numbers .fifths .tile:first-child { grid-column: 1 / -1; } .numbers .row.two, .numbers .row.thirds { grid-template-columns: minmax(0, 1fr); } .numbers .facts-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .numbers .pair { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) {
+  .numbers main { padding-top: 22px; }
+  .numbers h1 { font-size: 31px; } .numbers .hero-n { font-size: 40px; } .numbers .value { font-size: 25px; } .numbers .value small { font-size: 14px; }
+  .numbers .box { padding: 16px 15px; } .numbers .tile { padding: 13px 14px; } .numbers .row, .numbers #now, .numbers #slice { gap: 10px; } .numbers .row + .row, .numbers .row + #yours { margin-top: 10px; }
+  .numbers .range { width: 100%; } .numbers .range button { flex: 1; padding: 0 6px; }
+  .numbers .log { grid-template-columns: minmax(0, 1fr); } .numbers .facts-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .numbers table { font-size: 14px; } .numbers th, .numbers td { padding-right: 10px; }
+}
+@media (max-width: 700px) { .numbers.viewing .bar { position: static; } .numbers.viewing .part { scroll-margin-top: -60px; } }   /* two buttons there make it too tall to stay in sight */
