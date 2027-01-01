@@ -380,12 +380,16 @@ def test_the_deal_says_what_it_costs_after_and_goes_away(shop):
                            "ends": datetime.fromtimestamp(time.time() + 3600).astimezone().isoformat()}
     page.goto(url + "/prices")
     page.wait_for_selector("#deal:not(.hidden)")
-    assert "Both keys are $39 through January 10." in page.inner_text("#deal") and "then $69" in page.inner_text("#tiers")
+    banner = page.inner_text("#deal")
+    assert "Get a Family key for the price of a Personal key" in banner and "5 keys for $39" in banner
+    assert "Through January 10, then $69." in banner and "then $69" in page.inner_text("#tiers")
     assert page.query_selector("#tiers .was") is None   # never a crossed-out price
     app.s.tiers["deal"] = None
     page.goto(url + "/prices")
     page.wait_for_selector("#tiers [data-order]")
     assert not page.is_visible("#deal") and "$69" in page.inner_text("#tiers")
+    for cards in ("#tiers", "#drive-cards", "#gift-buttons"):   # the Family key first, with or without the deal
+        assert page.eval_on_selector_all(f"{cards} [data-order]", "b => b.map(x => x.dataset.tier)") == ["family", "personal"]
 
 
 def test_a_gift_from_the_order_to_the_key(shop):
