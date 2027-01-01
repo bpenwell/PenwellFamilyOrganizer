@@ -399,7 +399,7 @@ def cmd_numbers(a):
     site = stack_outputs(s).get("SiteUrlOut", "")
     if not key or not site:
         die("The site isn't set up yet: run `python3 infra/deploy.py check` to see what's left.")
-    print("Open this within an hour, on the device you want to see the numbers on. It stays signed in there for 30 days.\n"
+    print("Open this within an hour, on the device you want to see the numbers on. It stays signed in there for 30 days,\nand \"Your link to this page\" there doesn't run out.\n"
           f"Don't share it: anyone who opens it sees your sales.\n\n  {make_link(key, site)}")
 
 

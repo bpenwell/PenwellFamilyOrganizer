@@ -84,6 +84,33 @@ def test_a_helpers_code_reads_the_numbers_and_nothing_else(app):
     assert app.store.notes() == []
 
 
+def test_the_lasting_link_shows_the_numbers_until_it_is_replaced(app, monkeypatch):
+    def see(v):
+        return call(app, "GET", "/api/numbers", headers={"Authorization": "Bearer " + v})
+    h = signed_in(app)
+    first = page(app)["view"]
+    st, out = see(first)
+    assert st == 200 and out["totals"] == page(app)["totals"] and "view" not in out
+    for method, path in app.numbers.routes():
+        if path not in ("/api/hit", "/api/numbers/link", "/api/numbers/session", "/api/numbers"):
+            assert call(app, method, path, {"kind": "question", "tier": "family", "pcs": 1, "email": "a@example.com"},
+                        {"Authorization": "Bearer " + first})[0] == 401, path
+    assert call(app, "POST", "/api/numbers/session", {"link": first})[0] == 401
+    assert call(app, "GET", "/api/account", headers={"Authorization": "Bearer " + first})[0] == 401
+    # a helper's code runs out, so it never learns the link that doesn't
+    helper = call(app, "POST", "/api/numbers/reader", headers=h)[1]["token"]
+    assert "view" not in see(helper)[1]
+    # replaced twice within a second: only the newest works, and taking back a log line can't bring an old one to life
+    second = call(app, "POST", "/api/numbers/view", headers=h)[1]["view"]
+    third = call(app, "POST", "/api/numbers/view", headers=h)[1]["view"]
+    call(app, "POST", "/api/numbers/undo", {"id": numbers.VIEW}, h)
+    assert [see(v)[0] for v in (first, second, third)] == [401, 401, 200]
+    assert page(app)["view"].split(".")[0] and page(app)["notes"] == []
+    now = time.time()
+    monkeypatch.setattr(auth.time, "time", lambda: now + 20 * 365 * 86400)
+    assert see(third)[0] == 200
+
+
 def test_the_owners_tokens_open_no_buyers_page(app):
     app.store.put_user(app._new_user("owner", "owner"))
     assert call(app, "GET", "/api/account", headers=signed_in(app))[0] == 401
@@ -177,7 +204,10 @@ def test_the_link_is_emailed_to_the_owner_only_and_not_too_often(app):
     tried = ("x@example.com", "help@example.com", "ship@example.com", "", 7, OWNER.upper(), OWNER)
     assert [call(app, "POST", "/api/numbers/link", {"email": e}) for e in tried] == [(200, {"ok": True})] * len(tried)
     assert [m["to"] for m in app.mail.sent] == [OWNER]
-    assert "/numbers#link=" in app.mail.sent[0]["text"]
+    text = app.mail.sent[0]["text"]
+    assert "/numbers#link=" in text
+    view = re.search(r"/numbers#view=(\S+)", text)[1]
+    assert call(app, "GET", "/api/numbers", headers={"Authorization": "Bearer " + view})[0] == 200
 
 
 def test_without_an_owners_address_nobody_is_emailed(app):
@@ -216,16 +246,16 @@ def test_each_ad_shows_how_far_its_visitors_got(app):
     def came(agent, ref, *steps):
         for event in ("visit", *steps):
             call(app, "POST", "/api/hit", {"event": event, "ref": ref}, {**BROWSER, "User-Agent": agent})
-    came(BROWSER["User-Agent"], "ad-tapes", "video", "waitbox", "download")
+    came(BROWSER["User-Agent"], "ad-tapes", "video", "pricing", "waitbox", "download")
     came(PHONE, "ad-tapes", "sent")
-    came(PHONE, "", "waitbox")
+    came(PHONE, "", "pricing", "waitbox")
     for platform in ("windows", "ios"):
         call(app, "POST", "/api/waitlist", {"platform": platform, "email": f"{platform}@example.com", "consent": True, "ref": "ad-tapes"}, BROWSER)
     d = page(app)
     rows = {r.pop("ref"): r for r in d["refs"]}
-    assert rows["ad-tapes"] == {"visits": 2, "computer": 1, "phone": 1, "sent": 1, "video": 1, "opened": 1, "download": 1, "waitlist": 2, "waitlist_windows": 1,
+    assert rows["ad-tapes"] == {"visits": 2, "computer": 1, "phone": 1, "sent": 1, "video": 1, "pricing": 1, "opened": 1, "download": 1, "waitlist": 2, "waitlist_windows": 1,
                                 "orders": 0, "revenue": 0}
-    assert (rows[""]["visits"], rows[""]["phone"], rows[""]["opened"], rows[""]["waitlist"]) == (1, 1, 1, 0)
+    assert (rows[""]["visits"], rows[""]["phone"], rows[""]["pricing"], rows[""]["opened"], rows[""]["waitlist"]) == (1, 1, 1, 1, 0)
     assert d["totals"]["on-phone"] == 2 and d["totals"]["video"] == 1
 
 
@@ -242,10 +272,31 @@ def test_people_who_asked_and_robots_are_not_counted(app, extra):
 
 
 def test_one_visitor_cannot_run_the_count_up(app):
-    for _ in range(100):
+    for _ in range(150):
         call(app, "POST", "/api/hit", {"event": "visit"}, BROWSER)
     (counts,) = app.store.stats("2000").values()
-    assert counts["visit"] == 60
+    assert counts["visit"] == 120
+
+
+def test_each_page_counts_how_far_people_got(app):
+    def steps(page, names, ref="", agent=None, **more):
+        call(app, "POST", "/api/hit", {"page": page, "steps": names, "ref": ref, **more}, {**BROWSER, **({"user-agent": agent} if agent else {})})
+    steps("home", ["open", "s25", "s25", "b-hero-download", "made-up", 7, "q-warning"], "ad-story-2")
+    steps("home", ["open", "did"])
+    steps("blog-some-post", ["open"])
+    steps("../etc", ["open"], "<b>")
+    steps("home", ["open"], agent="Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X)")
+    steps("home", ["open"], agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", touch=True)   # an iPad
+    for nothing in ({"steps": []}, {"steps": "open"}, {"steps": [["open"]]}, {"steps": ["nope"]}):
+        call(app, "POST", "/api/hit", {"page": "home", **nothing}, BROWSER)
+    for left_out in ({"dnt": "1"}, {"sec-gpc": "1"}, {"user-agent": "HandDownDrive-check"}, {"user-agent": "facebookexternalhit/1.1"}):
+        call(app, "POST", "/api/hit", {"page": "home", "steps": ["open"]}, {**BROWSER, **left_out})
+    steps("home", ["open"], "mine")
+    rows = {(r["page"], r["device"], r["ref"]): r["steps"] for r in numbers.page_rows(app.store.stats("2000", "PAGES"), "2000")}
+    assert rows == {("home", "pc", None): {"open": 2, "s25": 1, "b-hero-download": 1, "q-warning": 1, "did": 1},
+                    ("home", "pc", "ad-story-2"): {"open": 1, "s25": 1, "b-hero-download": 1, "q-warning": 1},
+                    ("home", "phone", None): {"open": 2}, ("blog", "pc", None): {"open": 1}, ("other", "pc", None): {"open": 1}}
+    assert app.store.stats("2000") == {}   # apart from the visits
 
 
 def test_made_up_ref_names_stop_at_the_days_limit():
@@ -383,7 +434,7 @@ def test_only_real_paid_orders_are_money(app):
     assert s["left"] == round(3757 - .1 - 143.1) == 3614      # one kept sale, less Stripe's fee on the refunded one
     assert d["goal"]["first_order"] == numbers.day_of(time.time())
     assert d["totals"]["checkouts"] == 3   # o1, o4, o5
-    assert d["refs"][0] == {"ref": "ask-leo", "visits": 0, "computer": 0, "phone": 0, "sent": 0, "video": 0, "opened": 0, "download": 0, "waitlist": 0,
+    assert d["refs"][0] == {"ref": "ask-leo", "visits": 0, "computer": 0, "phone": 0, "sent": 0, "video": 0, "pricing": 0, "opened": 0, "download": 0, "waitlist": 0,
                             "waitlist_windows": 0, "orders": 1, "revenue": 3900}
 
 
@@ -439,6 +490,8 @@ def test_the_answer_names_nobody(app):
     app.store.put_user({**app._new_user("cousin@example.com", "member"), "licences": [{"id": "k1", "key": "KS1.secret"}]})
     call(app, "POST", "/api/waitlist", {"platform": "ios", "email": "waiting@example.com", "consent": True})
     d = page(app)
+    signed = d.pop("view")   # its signature is random letters, which can spell any of these
+    assert auth.read_token(numbers._owner_key(app.s.session_key), signed, kind="numbers-view") == ("viewer", 1)
     text = json.dumps(d)
     for private in ("@", "Ann", "Elm", "KS1", "o1"):
         assert private not in text

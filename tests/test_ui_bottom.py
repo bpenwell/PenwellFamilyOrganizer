@@ -54,3 +54,14 @@ def test_nothing_at_the_bottom_covers_anything_else(page, width):  # noqa: F811
     boxes = page.evaluate(BOXES)
     assert boxes["update"] == before and overlaps(boxes) == []
     assert page.errors == []
+
+
+def test_the_message_about_an_error_can_be_closed(page):  # noqa: F811
+    page.wait_for_load_state("networkidle")
+    page.evaluate("() => toast(\"This wasn't saved, because your library was busy.\", Object.assign(new Error('x'), { status: 503, errorId: 'E1' }))")
+    page.wait_for_selector("#toast.on .copy-details")
+    page.click("#toast .toast-close")
+    page.wait_for_selector("#toast:not(.on)", state="attached")
+    page.evaluate("() => toast('Saved')")
+    assert page.locator("#toast .toast-close").count() == 0
+    assert page.errors == []

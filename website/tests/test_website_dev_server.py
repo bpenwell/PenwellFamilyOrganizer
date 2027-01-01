@@ -21,7 +21,9 @@ def test_dev_server_serves_site_and_api():
     base = f"http://127.0.0.1:{srv.server_port}"
     try:
         html = urllib.request.urlopen(base + "/").read().decode()
-        assert "Hand-Down Drive" in html and "site.js" in html
+        assert "Hand-Down Drive" in html and "site.js" in urllib.request.urlopen(base + "/prices").read().decode()
+        assert urllib.request.urlopen(base + "/?ref=ad-full-2&x=1").url == base + "/phone-photos?ref=ad-full-2&x=1"   # the phone ads have a page of their own
+        assert urllib.request.urlopen(base + "/?ref=ad-story-2").url == base + "/?ref=ad-story-2"
         assert "analytics.js" in html and urllib.request.urlopen(base + "/analytics.js").status == 200
         assert json.loads(urllib.request.urlopen(base + "/api/config").read()) == {}
         tiers = json.loads(urllib.request.urlopen(base + "/api/tiers").read())

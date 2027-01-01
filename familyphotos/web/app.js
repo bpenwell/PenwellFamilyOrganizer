@@ -411,6 +411,7 @@ function toast(msg, err) {
   t.classList.remove('has-action');
   // the app's own answers ("Type a name.") are not something to report
   if (err && (err.errorId || !(err.status >= 400 && err.status < 500))) t.append(' ', copyDetailsButton(err.errorId || null, 'Copy error details'));
+  if (err) t.append(h('button', { class: 'toast-close', 'aria-label': 'Close', title: 'Close', onclick: () => { clearTimeout(toastTimer); t.classList.remove('on'); } }, icon('close')));
   t.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), err ? 12000 : 3500);
@@ -2385,6 +2386,7 @@ function viewerDrop(id) {
 async function viewerGone(it, ids = [it.id]) {
   if (!$('.viewer')) return;
   if ($('.car')) $('.car').drop(ids);
+  if (window.luckyDrop) window.luckyDrop(ids);  // the Slideshow it was opened from
   if (viewerList) {
     if (!viewerOnClose) viewerOnClose = () => { if (S.view === 'photos') refreshPhotos(); else keepScroll(renderView); };
     for (const x of ids) if (x !== it.id) { const i = viewerList.findIndex((y) => y.id === x); if (i >= 0) viewerList.splice(i, 1); }

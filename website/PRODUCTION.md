@@ -31,7 +31,7 @@ line and the deploy puts the buy and download buttons back. Then write to the la
 1. **Legal pages** (`site/terms.html`, `privacy.html`, `refunds.html`) name the seller (InstantlyAnalyze LLC), its
    street address and the support email; emails and Stripe's page say the name too (`config.py` `SELLER`). California's rule for online sellers (Business and Professions Code 17538) asks for the
    address before payment. The phone number stays off the site. Have someone qualified look them over if you can.
-   The 30-day promise is also on the home page, in the key and drive emails and on Stripe's page.
+   The 30-day promise is also on the home, phone and prices pages, in the key and drive emails and on Stripe's page.
 2. **US buyers only, for now.** The terms and Stripe's page say so; drives can only ship to the US. Stripe can't refuse a card
    by country on its page, so if a key order with a foreign billing address comes in, refund it. Selling abroad can mean
    registering for VAT there; to widen it, change `payments.py` and `site/terms.html`.
@@ -64,7 +64,7 @@ Before selling drives:
 
 1. **Buy this exact drive**, new and in the maker's box: **Seagate Portable 2 TB, model `STGX2000400`** (a portable hard drive,
    not an SSD). The site names this model, so never ship another one in its place. If it can't be bought, set `"sold_out": true`,
-   or change `model` and `model_number` in `tiers.json` and the "Which drive do you send" answer in `site/index.html` first.
+   or change `model` and `model_number` in `tiers.json` and the "Which drive do you send" answer in `site/prices.html` first.
 
    It is only sold with a key (`needs_key`). Every order has to keep at least 20%, free shipping included:
 

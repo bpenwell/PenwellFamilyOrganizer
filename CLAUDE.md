@@ -288,6 +288,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     after 4 quiet minutes, so the drive can rest. A photo that goes leaves it at once (`drop`, called by `viewerGone`)
   * `lucky.py` random photos (was Surprise me, and I'm feeling lucky; the code keeps the name `lucky`): for the carousel, and one after the other for the Slideshow opened from it: a random live photo (by theme: on this day, favorites, one event at a time; by person and decade; skips recent, low priority last) with
     when/ages/place, the Slideshow's options, and A day from the past; read-only apart from the page's favorite star
+    and Archive or delete (the trash can or the Delete key, `deleteFlow`; the family asked for this): `luckyDrop` in lucky.js takes a photo that goes out of it, also from a photo's page opened there
   * `growing.py` Growing up: one person's pictures with a sure date, a row for every age (from the birth date) and then-and-now
     pairs, best shots first; read-only; `web/growing.js` the page (`openGrowing`), its row on the search home (`growingHome`)
   * `bestshot.py` a job over the duplicate sets and blurry photos: first whether there is somebody in each (docs/people-in-photos.md: `people_hint` keeps the numbers, `level_sql`
@@ -364,6 +365,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
 * `website/` the Hand-Down Drive marketing and purchase site (static `site/`, Python `backend/`, `dev_server.py` runs it
   locally with fake payments and email); `infra/` its AWS CDK stack. Separate from the app: they don't import
   `familyphotos`, and prices live only in `website/backend/tiers.json`.
+  One page for each kind of visitor, each with one main button: `index.html` old family photos, `phone-photos.html` a full phone, `prices.html` everything about buying, `download.html`. Keep them short.
   `kinshelf_web/cloud_tags.py` + `open_models.py` are the AI tags service (Gemma 4 on Amazon Bedrock, nothing kept). `aiModel` in `infra/cdk.json` is the one setting for who is
   asked; limits, the off switch and the other ways are in infra/README.md, "AI tags". Another one means other words in the app and on the privacy page.
 

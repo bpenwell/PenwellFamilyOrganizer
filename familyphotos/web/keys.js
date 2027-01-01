@@ -32,6 +32,7 @@
       [['f'], 'Make it a favorite (or not)'],
       [['d'], 'Every photo from that day'],
       [['i'], 'Open the photo\'s own page'],
+      [['Delete'], 'Archive or delete the photo (asks first)'],
       [['Esc'], 'Close'],
     ]],
     ['Photos', [

@@ -50,7 +50,7 @@ GUIDES = ["guide-phone-photos-to-pc-without-cable.html",
           "guide-picasa-alternative-windows.html"]
 # the blog's list, then its posts (website/tools/make_blog.py writes the pages)
 BLOG = ["blog.html", *(f"blog-{p['slug']}.html" for p in json.loads((WEBSITE / "blog" / "posts.json").read_text("utf-8")))]
-PUBLIC_PAGES = ["", *GUIDES, *BLOG, "contact.html", "privacy.html", "terms.html", "refunds.html"]
+PUBLIC_PAGES = ["", "phone-photos.html", "prices.html", *GUIDES, *BLOG, "contact.html", "privacy.html", "terms.html", "refunds.html"]
 # CloudFront waits up to 60 s for the function (its most without a quota raise); the function gets a little more
 ORIGIN_READ_TIMEOUT = 60
 API_TIMEOUT = 70
@@ -66,16 +66,18 @@ VIEWER_IP_JS = """function handler(event) {
 """
 # Page addresses go without .html: /contact shows contact.html, and the old /contact.html leads there for good, so links in
 # emails, search engines and other sites keep working (a browser carries the part after # along by itself).
+# ADS: the ads whose link opens the home page but have a page of their own (?ref=ad-full-2). Sent on for now (302), not for good.
 PAGE_ADDRESS_JS = """function handler(event) {
-  var request = event.request, uri = request.uri, q = [];
-  var to = /\\.html$/.test(uri) ? uri.replace(/(\\/index)?\\.html$/, '') : uri.length > 1 && /\\/$/.test(uri) ? uri.replace(/\\/+$/, '') : null;
+  var request = event.request, uri = request.uri, q = [], ADS = { full: '/phone-photos', bill: '/phone-photos' };
+  var ref = uri === '/' && request.querystring.ref, ad = ref && /^ad-(full|bill)(-|$)/.exec((ref.value || '').toLowerCase());
+  var to = /\\.html$/.test(uri) ? uri.replace(/(\\/index)?\\.html$/, '') : uri.length > 1 && /\\/$/.test(uri) ? uri.replace(/\\/+$/, '') : ad ? ADS[ad[1]] : null;
   if (to !== null) {
     for (var k in request.querystring) {
       var v = request.querystring[k];
       (v.multiValue || [v]).forEach(function (one) { q.push(one.value === '' ? k : k + '=' + one.value); });
     }
     to = '/' + to.replace(/^[\\/\\\\]+/, '');
-    return { statusCode: 301, statusDescription: 'Moved Permanently',
+    return { statusCode: ad ? 302 : 301, statusDescription: ad ? 'Found' : 'Moved Permanently',
              headers: { location: { value: to + (q.length ? '?' + q.join('&') : '') } } };
   }
   if (uri !== '/' && uri.split('/').pop().indexOf('.') < 0) request.uri = uri + '.html';
@@ -89,15 +91,17 @@ def sales_open():
     return json.loads((WEBSITE / "backend" / "tiers.json").read_text("utf-8")).get("sales_open") is True
 
 
-def page_with_site_url(text, site_url, on_sale=False):
-    """index.html as deployed: link previews (Facebook, iMessage, Slack) need the full address of og:image,
+def page_with_site_url(text, site_url, on_sale=False, path="/"):
+    """index.html, prices.html and download.html as deployed: link previews (Facebook, iMessage, Slack) need the full address of og:image,
     and search engines a canonical address. Once sales are open it starts with its buy buttons showing."""
     if on_sale:
         text = text.replace('<html lang="en">', '<html lang="en" class="on-sale">', 1)
+        for name, url in json.loads((WEBSITE / "backend" / "tiers.json").read_text("utf-8"))["viewer"]["downloads"].items():
+            text = text.replace(f'data-file="{name}"', f'data-file="{name}" href="{url}"')   # works before (and without) the script
     text = text.replace('content="/assets/og.png"', f'content="{site_url}/assets/og.png"')
     if 'rel="canonical"' not in text:
-        text = text.replace("</head>", f'<link rel="canonical" href="{site_url}/">\n'
-                                       f'<meta property="og:url" content="{site_url}/">\n</head>', 1)
+        text = text.replace("</head>", f'<link rel="canonical" href="{site_url}{path}">\n'
+                                       f'<meta property="og:url" content="{site_url}{path}">\n</head>', 1)
     return text
 
 
@@ -296,9 +300,11 @@ class HandDownDriveSiteStack(cdk.Stack):
         s3deploy.BucketDeployment(
             self, "Deploy",
             sources=[
-                s3deploy.Source.asset(str(WEBSITE / "site"), exclude=LOCAL_ONLY_PAGES + ["index.html", "robots.txt"]),
+                s3deploy.Source.asset(str(WEBSITE / "site"), exclude=LOCAL_ONLY_PAGES + ["index.html", "prices.html", "download.html", "robots.txt"]),
                 s3deploy.Source.data("index.html", page_with_site_url(
                     (WEBSITE / "site" / "index.html").read_text("utf-8"), site_url, sales_open())),
+                *(s3deploy.Source.data(f"{p}.html", page_with_site_url(
+                    (WEBSITE / "site" / f"{p}.html").read_text("utf-8"), site_url, sales_open(), f"/{p}")) for p in ("prices", "download")),
                 s3deploy.Source.data("sitemap.xml", sitemap(site_url)),
                 s3deploy.Source.data("robots.txt", (WEBSITE / "site" / "robots.txt").read_text("utf-8").rstrip()
                                      + f"\nSitemap: {site_url}/sitemap.xml\n"),

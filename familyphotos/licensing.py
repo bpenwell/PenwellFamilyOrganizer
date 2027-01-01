@@ -334,8 +334,7 @@ def _full(claims: dict) -> bool:
 
 def _full_words(claims: dict) -> str:
     n = claims.get("pcs") or 2
-    return (f"Your key is already used on {n} computer{'' if n == 1 else 's'}. To use it here, type your email "
-            "and select the computer it should replace.")
+    return f"Your key is already used on {n} computer{'' if n == 1 else 's'}. "
 
 
 def count_computer(key: str, post=None) -> bool | None:
@@ -423,7 +422,7 @@ def status() -> dict:
     elif info and info["revoked"]:
         problem = REVOKED
     elif info and _full(claims):
-        problem = _full_words(claims)
+        problem = _full_words(claims) + "You can move it here from one of them."
         info["full"] = True
 
     if mode == "on":
@@ -587,7 +586,7 @@ def save_key(key: str) -> dict:
     if claims and claims.get("id") in _revoked():  # never let a dead key take the place of a working one
         raise ValueError(REVOKED)
     if claims and count_computer(key) is False:
-        raise ValueError(_full_words(claims))
+        raise ValueError(_full_words(claims) + "To move it here, type your email instead of the key.")
     with _lock:
         s = paths.settings()
         s["licence_key"] = key

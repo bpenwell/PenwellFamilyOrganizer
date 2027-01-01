@@ -172,8 +172,11 @@ def open_home_drive() -> str | None:
         vid = portable.home_volume_id()
         if vid and open_library(vid).get("opened"):
             return vid
-    except Exception:
-        pass
+    except Exception as e:  # noqa: BLE001 - the page then shows the drives to pick from
+        diag.record("Opening the drive the app runs from", e)
+    finally:
+        if STATE.lib:  # this thread shows the window from now on: a connection left here could keep the catalog locked until the app closes
+            STATE.lib.close()
     return None
 
 
@@ -303,7 +306,7 @@ def _open_library(d: dict, probe=None) -> dict:
             if not STATE.lib.meta_get("scan_unfinished"):  # a drive from before Progress: its start is worked out once
                 progress.begin(STATE.lib, about=True)
         except (OSError, sqlite3.Error):
-            pass
+            STATE.lib.undo_unsaved()
         if STATE.ready:
             STATE.ready.stop.set()
         STATE.ready = ready.Ready(STATE.lib, (_progress_page, _progress_people), busy=lambda: bool(STATE.moving_files())).start()
@@ -349,10 +352,11 @@ def _open_library(d: dict, probe=None) -> dict:
             out["carrying_on"] = True
         _read_later(STATE.lib, [])  # folders that were still waiting when the app was closed
     except (ApiError, OSError, sqlite3.Error):
-        pass
+        STATE.lib.undo_unsaved()
     try:  # before anything older is moved by itself: does an earlier "go on without a copy" still hold?
         copycheck.notice_if_said(STATE.lib)
     except (OSError, sqlite3.Error) as e:
+        STATE.lib.undo_unsaved()
         diag.record("Looking for a copy of this drive", e)
     _finish_moves(STATE.lib)
     _finish_imports(STATE.lib)
@@ -3738,7 +3742,7 @@ class Handler(BaseHTTPRequestHandler):
             from . import lucky
 
             lib = STATE.require_lib()
-            flat = {k: (v or [""])[0] for k, v in params.items()}
+            flat = {**{k: (v or [""])[0] for k, v in params.items()}, "leaving": _leaving(lib)}
             if path == "/api/lucky/options":
                 return self._json(_cached(lib, "lucky", f"{self.path} {time.strftime('%Y-%m-%d')}", lambda: lucky.options(lib)))  # (it says what there is from this day)
             try:

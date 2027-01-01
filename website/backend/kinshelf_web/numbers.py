@@ -1,14 +1,19 @@
 """The owner's numbers page (site/numbers.html): visits, sign-ups, orders, and what is left after costs.
 
   POST /api/hit             {event, ref}: one more visit, price list seen... for today. A count and nothing else
+                            {page, steps, ref}: how far somebody got on one page, sent when they leave it (PAGE_STEPS)
   POST /api/numbers/link    {email} -> emails the owner a sign-in link (the same answer for anybody)
   POST /api/numbers/session {link} -> {token}
-  GET  /api/numbers?days=30 the numbers  (owner session, or a read-only code)
+  GET  /api/numbers?days=30 the numbers  (owner session, the lasting link, or a read-only code)
+  POST /api/numbers/view    -> {view}: a new lasting link; the one before it stops working  (owner session)
   POST /api/numbers/reader  -> {token, days}: a read-only code for a helper, good for the line above and nothing else  (owner session)
   POST /api/numbers/note    {kind, cents} logs a question, an import that worked, ad money...  (owner session)
   POST /api/numbers/undo    {id} takes a logged line back  (owner session)
   POST /api/numbers/network {out} leaves the network the owner is on out of every count, or counts it again;
                             {others: true} counts all the other ones again  (owner session)
+
+The lasting link (/numbers#view=...) never runs out and only shows the numbers. Only an owner session or the owner's email
+gives it out, never a helper's code, and a new one ends the old one.
 
 The owner's own visits, sign-ups and orders are left out: from a device that signed in here (analytics.js then sends
 nothing, and the ref name "mine" with a sign-up or an order), and from a network the owner left out. So are our own
@@ -36,6 +41,7 @@ COSTS_FILE = Path(__file__).resolve().parent.parent / "costs.json"
 DAY_OFFSET = -8 * 3600         # days start at midnight in Seattle (winter time all year; Lambda may have no time zone data)
 FIRST_ORDER_BY = "2027-01-01"
 LINK_HOURS, SESSION_DAYS = 1, 30
+VIEW_DAYS = 100 * 365          # the lasting link: ended by making a new one, never by time
 READER_DAYS = 90               # how long a helper's read-only code works
 LINK_GAP = 10 * 60             # at most one emailed sign-in link per 10 minutes
 CACHE_SECONDS = 60
@@ -43,8 +49,18 @@ RANGES = (7, 30, 90)
 FEW = 100                      # fewer visits than this say nothing about a rate
 SHIP_DAYS = 5                  # tiers.json "ships_in": about a week, counted in business days
 REFS_A_DAY = 40                # different ?ref= names counted per day; the rest count without their name
+PAGE_REFS_A_DAY = 12           # the same for each page, where a name takes more room
 
 HITS = ("visit", "pricing", "buy", "waitbox", "download", "video", "sent")   # what the pages may send
+# how each page did (analytics.js): only these names are counted, so nobody can fill the table with made-up ones
+PAGES = ("home", "phone-photos", "prices", "download", "blog", "guides", "other")   # a blog post counts as blog, a guide as guides
+BUTTONS = ("hero-download", "price-download", "end-download", "hero-key", "end-key", "nav-prices", "nav-questions", "price-prices", "download-prices",
+           "price-gift", "to-phone", "to-home", "to-drive", "try-first", "try-first-order", "download", "send-link", "order", "pay", "page-download", "page-how",
+           "gift-download", "keys-viewer", "thanks-viewer")
+PARTS = ("top", "how", "what", "safe", "price", "questions", "keys", "drives", "steps", "trouble", "end")   # data-part on a page, in the order of the page there
+QUESTIONS = ("why", "change", "warning", "upload", "phone", "family", "space", "auto", "icloud", "tried", "see", "family-keys", "gift", "mac", "offline", "drive", "blocked", "ntfs")
+PAGE_STEPS = frozenset(["open", "did", "s25", "s50", "s75", "s100", "t10", "t30", "t60", "t180", "video",
+                        *("at-" + p for p in PARTS), *("b-" + b for b in BUTTONS), *("q-" + q for q in QUESTIONS)])
 DEVICES = ("windows", "phone", "mac", "other")   # what a visit was on, told from the browser's User-Agent and counted as on-<device>
 NOTES = ("question", "import_ok", "import_failed", "windows_blocked", "refund_ask", "other", "ads", "aws")
 MONEY_NOTES = ("ads", "aws")
@@ -53,6 +69,7 @@ REF = re.compile(r"[a-z0-9-]{1,20}")
 OWN = "mine"                   # the ref name of the owner's own sign-ups and orders: kept, never counted
 CHECK = re.compile(r"HandDownDrive-\S*check", re.I)   # in the User-Agent of every check we run on the live site
 NETWORK = "network"            # the kind of note that holds a network left out: a keyed hash, never the address
+VIEW = "view-link"             # the kind and id of the note that says which lasting link is the one that works
 
 
 def load_costs():
@@ -74,9 +91,14 @@ def clean_ref(ref):
     return ref if REF.fullmatch(ref) else ""
 
 
-def device_of(agent):
-    """The app needs a computer, so that is what matters; an iPad says it's a Mac and is counted as one."""
-    if re.search(r"iphone|ipad|ipod|android|mobile", agent, re.I):
+def page_of(name):
+    name = name if isinstance(name, str) else ""
+    return name if name in PAGES else "blog" if name.startswith("blog-") else "guides" if name.startswith("guide-") else "other"
+
+
+def device_of(agent, touch=False):
+    """The app needs a computer, so that is what matters. An iPad says it's a Mac; the page tells us it has a touch screen."""
+    if (touch is True and "Macintosh" in agent) or re.search(r"iphone|ipad|ipod|android|mobile", agent, re.I):
         return "phone"
     return "windows" if "Windows NT" in agent else "mac" if "Macintosh" in agent else "other"
 
@@ -128,6 +150,10 @@ def make_reader(session_key, now=None):
     return auth.make_token(_owner_key(session_key), "reader", 1, "numbers-reader", now=now, seconds=READER_DAYS * 86400)
 
 
+def make_view(session_key, version, now=None):
+    return auth.make_token(_owner_key(session_key), "viewer", version, "numbers-view", now=now, seconds=VIEW_DAYS * 86400)
+
+
 def is_owner(session_key, token, kind="owner"):
     return auth.read_token(_owner_key(session_key), token, kind=kind) is not None
 
@@ -167,11 +193,11 @@ def summarize(raw, settings, costs, days, now):
     refs, wants, lists = {}, {}, {k: 0 for k in PLATFORMS}
 
     def ref_row(name):
-        return refs.setdefault(clean_ref(name), {"visits": 0, "computer": 0, "phone": 0, "sent": 0, "video": 0, "opened": 0, "download": 0, "waitlist": 0,
-                                                 "waitlist_windows": 0, "orders": 0, "revenue": 0})
+        return refs.setdefault(clean_ref(name), {"visits": 0, "computer": 0, "phone": 0, "sent": 0, "video": 0, "pricing": 0, "opened": 0, "download": 0,
+                                                 "waitlist": 0, "waitlist_windows": 0, "orders": 0, "revenue": 0})
 
-    steps = {"": "visits", "on-windows": "computer", "on-mac": "computer", "on-other": "computer", "on-phone": "phone", "sent": "sent", "video": "video", "waitbox": "opened", "buy": "opened",
-             "download": "download"}
+    steps = {"": "visits", "on-windows": "computer", "on-mac": "computer", "on-other": "computer", "on-phone": "phone", "sent": "sent", "video": "video", "pricing": "pricing",
+             "waitbox": "opened", "buy": "opened", "download": "download"}
 
     for day, counts in raw["stats"].items():
         if day not in series:
@@ -184,8 +210,8 @@ def summarize(raw, settings, costs, days, now):
             elif k in series[day]:
                 series[day][k] += n
     # what came without a name is the day's total less the named; days before a step was counted by link land here too
-    totals = {"visits": ("visit",), "computer": ("on-windows", "on-mac", "on-other"), "phone": ("on-phone",), "sent": ("sent",), "video": ("video",), "opened": ("waitbox", "buy"),
-              "download": ("download",)}
+    totals = {"visits": ("visit",), "computer": ("on-windows", "on-mac", "on-other"), "phone": ("on-phone",), "sent": ("sent",), "video": ("video",), "pricing": ("pricing",),
+              "opened": ("waitbox", "buy"), "download": ("download",)}
     unnamed = {k: sum(d[e] for d in series.values() for e in events) - sum(r[k] for r in refs.values()) for k, events in totals.items()}
     ref_row("").update({k: max(0, n) for k, n in unnamed.items()})
 
@@ -273,6 +299,7 @@ def summarize(raw, settings, costs, days, now):
         "goal": {"by": FIRST_ORDER_BY, "days_left": round((goal - today) / 86400),
                  "first_order": day_of(first_order) if first_order else None},
         "sales_open": settings.sales_open, "payments": "live" if settings.stripe_live else "test",
+        "pages": page_rows(raw.get("pages") or {}, first),
         "series": list(series.values()), "totals": totals, "few": FEW,
         "refs": sorted(({"ref": k, **v} for k, v in refs.items() if any(v.values())),
                        key=lambda r: (-r["orders"], -r["waitlist"], -r["visits"], r["ref"])),
@@ -292,6 +319,20 @@ def summarize(raw, settings, costs, days, now):
     }
 
 
+def page_rows(stats, first):
+    """How each page did: one row for each page and device (pc or phone), all links together (ref None) and each link apart."""
+    rows = {}
+    for row, counts in stats.items():
+        day, _, where = row.partition("#")
+        page, device = where.split(".")
+        for k, n in counts.items() if day >= first else ():
+            ref, _, step = k[4:].partition(":") if k.startswith("ref:") else (None, "", k)
+            steps = rows.setdefault((page, device, ref), {})
+            steps[step] = steps.get(step, 0) + n
+    return [{"page": p, "device": d, "ref": r, "steps": s} for (p, d, r), s in
+            sorted(rows.items(), key=lambda x: (PAGES.index(x[0][0]), x[0][1] != "pc", x[0][2] is not None, -x[1].get("open", 0), x[0][2] or ""))]
+
+
 def _want_name(tiers, want):
     rows = tiers["tiers"] + (tiers.get("drives") or {}).get("options", [])
     return "Free version" if want == "viewer" else next((r["name"] for r in rows if r["id"] == want), want)
@@ -301,7 +342,7 @@ class Numbers:
     def __init__(self, app):
         self.app = app
         self.costs = load_costs()
-        self.per_visitor, self.everyone = RateLimit(60), RateLimit(3000)   # per running copy, per 10 minutes
+        self.per_visitor, self.everyone = RateLimit(120), RateLimit(6000)   # per running copy, per 10 minutes
         self._cache, self._lock = None, threading.Lock()
         self._left_out = (0, frozenset())   # when they were read, and the networks left out
 
@@ -310,6 +351,7 @@ class Numbers:
                 ("POST", "/api/numbers/link"): self.send_link,
                 ("POST", "/api/numbers/session"): self.open_session,
                 ("GET", "/api/numbers"): self.show,
+                ("POST", "/api/numbers/view"): self.new_view,
                 ("POST", "/api/numbers/reader"): self.reader,
                 ("POST", "/api/numbers/note"): self.note,
                 ("POST", "/api/numbers/undo"): self.undo,
@@ -355,20 +397,28 @@ class Numbers:
         return {"ok": True}
 
     # ---- counting ----
-    def count(self, *events, ref=""):
+    def count(self, *events, ref="", page=""):
         """One more for today. A count that can't be saved must never stop what somebody came to do."""
         try:
-            self.app.store.add_stats(day_of(time.time()), events, ref, REFS_A_DAY)
+            day = day_of(time.time())
+            if page:   # a row of its own for each page, so no page's row can grow large: a write costs by the size of its row
+                self.app.store.add_stats(f"{day}#{page}", events, ref, PAGE_REFS_A_DAY, "PAGES")
+            else:
+                self.app.store.add_stats(day, events, ref, REFS_A_DAY)
         except Exception:
             traceback.print_exc()
 
     def hit(self, req):
         body = req.json()
-        event = body.get("event")
-        if (event in HITS and clean_ref(body.get("ref")) != OWN and not self.ours(req) and not no_tracking(req.headers) and not BOTS.search(req.headers.get("user-agent", ""))
+        event, steps, agent = body.get("event"), body.get("steps"), req.headers.get("user-agent", "")
+        steps = sorted({s for s in steps if isinstance(s, str)} & PAGE_STEPS) if isinstance(steps, list) else []
+        if ((steps or isinstance(event, str) and event in HITS) and clean_ref(body.get("ref")) != OWN and not self.ours(req) and not no_tracking(req.headers) and not BOTS.search(agent)
                 and self.per_visitor.allow(client_ip(req.headers)) and self.everyone.allow("all")):
-            on = ["on-" + device_of(req.headers.get("user-agent", ""))] if event == "visit" else []
-            self.count(event, *on, ref=clean_ref(body.get("ref")))
+            device = device_of(agent, body.get("touch"))
+            if steps:
+                self.count(*steps, ref=clean_ref(body.get("ref")), page=f"{page_of(body.get('page'))}.{'phone' if device == 'phone' else 'pc'}")
+            else:
+                self.count(event, *(["on-" + device] if event == "visit" else []), ref=clean_ref(body.get("ref")))
         return {"ok": True}
 
     def app_checked_in(self, req):
@@ -386,6 +436,21 @@ class Numbers:
         if not (h.lower().startswith("bearer ") and any(is_owner(self.app.s.session_key, h[7:].strip(), k) for k in kinds)):
             self._refuse(401, "This page needs a fresh link.")
 
+    def _view_version(self):
+        """Read anew each time: another running copy may have made a new link a moment ago."""
+        return next((int(n["at"]) for n in self.app.store.notes() if n["kind"] == VIEW), 1)
+
+    def _may_view(self, req):
+        h = req.headers.get("authorization", "")
+        got = h.lower().startswith("bearer ") and auth.read_token(_owner_key(self.app.s.session_key), h[7:].strip(), kind="numbers-view")
+        return bool(got) and got[1] == self._view_version()
+
+    def new_view(self, req):
+        self._owner(req)
+        version = max(int(time.time()), self._view_version() + 1)
+        self.app.store.add_note({"id": VIEW, "at": version, "kind": VIEW})
+        return {"view": make_view(self.app.s.session_key, version)}
+
     def reader(self, req):
         self._owner(req)
         return {"token": make_reader(self.app.s.session_key), "days": READER_DAYS}
@@ -395,8 +460,10 @@ class Numbers:
         try:
             if email and email == s.numbers_email.strip().lower() and self.app.store.once_every("numbers-link", LINK_GAP):
                 self.app.mail.send(email, "Your Hand-Down Drive numbers",
-                                   "Open your numbers page:\n\n" + make_link(s.session_key, s.site_url)
-                                   + "\n\nThe link works for an hour. Didn't ask for it? Nothing to do: only you get it.\n")
+                                   f"See your numbers:\n\n{s.site_url}/numbers#view={make_view(s.session_key, self._view_version())}"
+                                   "\n\nThis link doesn't run out, so you can bookmark it. Anyone who has it can see your numbers, but can't change anything."
+                                   "\n\nSign in, to give keys or change something:\n\n" + make_link(s.session_key, s.site_url)
+                                   + "\n\nThat one works for an hour. Didn't ask for this? Nothing to do: only you get it.\n")
         except Exception:
             traceback.print_exc()   # the same answer whatever happened, so nobody can test addresses here
         return {"ok": True}
@@ -417,21 +484,27 @@ class Numbers:
         except Exception:
             traceback.print_exc()
             waitlist = None   # the page says so, and shows the rest
-        raw = {"stats": store.stats(day_of(now - max(RANGES) * 86400)), "orders": orders,
+        since = day_of(now - max(RANGES) * 86400)
+        raw = {"stats": store.stats(since), "pages": store.stats(since, "PAGES"), "orders": orders,
                "family_keys": family_keys, "waitlist": waitlist,
-               "notes": [n for n in store.notes() if n["kind"] != NETWORK]}
+               "notes": [n for n in store.notes() if n["kind"] not in (NETWORK, VIEW)]}
         with self._lock:
             self._cache = (now, raw)
         return raw
 
     def show(self, req):
-        self._owner(req, ("owner", "numbers-reader"))
+        viewing = self._may_view(req)
+        if not viewing:
+            self._owner(req, ("owner", "numbers-reader"))
+        key = self.app.s.session_key
+        owner = not viewing and is_owner(key, req.headers.get("authorization", "")[7:].strip())
         days = int(req.query.get("days") or 30) if str(req.query.get("days") or 30).isdigit() else 30
         now = time.time()
         here = network_id(self.app.s.session_key, client_ip(req.headers))
         nets = self._networks()
         return {**summarize(self._raw(now), self.app.s, self.costs, days if days in RANGES else 30, now),
-                "network": {"known": bool(here), "out": here in nets, "others": len(nets - {here})}}
+                "network": {"known": bool(here), "out": here in nets, "others": len(nets - {here})},
+                **({"view": make_view(key, self._view_version())} if owner else {})}   # never to a helper: their code runs out
 
     def note(self, req):
         self._owner(req)
@@ -470,6 +543,8 @@ class Numbers:
 
     def undo(self, req):
         self._owner(req)
-        self.app.store.delete_note(str(req.json().get("id") or "")[:40])
+        note = str(req.json().get("id") or "")[:40]
+        if note != VIEW:   # without it, a lasting link that was ended would work again
+            self.app.store.delete_note(note)
         self._cache = None
         return {"ok": True}

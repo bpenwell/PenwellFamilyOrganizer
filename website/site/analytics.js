@@ -1,4 +1,5 @@
 // Two counts of visits, both cookieless: our own daily totals (POST /api/hit, kept in our own database, no ids) and PostHog.
+// Our own also say how each page did: opened, how far down, how long, which parts, buttons and questions (the end of this file).
 // PostHog: nothing loads unless the site has a PostHog key (/api/config),
 // and nothing at all is sent for visitors whose browser asks not to be tracked (Do Not Track or Global Privacy Control).
 // or for the owner's own devices and our own checks of the site: signing in on /numbers or opening any page with
@@ -39,21 +40,74 @@
   };
   document.addEventListener("click", carry);
   document.addEventListener("auxclick", carry);
+  const touch = /Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1;   // an iPad says it's a Mac; the app doesn't run on it
+  const ONCE = new Set(["download", "buy", "pricing"]);   // a second press on the same page is the same person
   function count(event) {
-    if (asked || mine) return;
+    if (asked || mine || ONCE.has(event + "!")) return;
+    if (ONCE.has(event)) ONCE.add(event + "!");
     fetch("/api/hit", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ event, ref: window.kRef() }) }).catch(() => {});
+      body: JSON.stringify({ event, touch, ref: window.kRef() }) }).catch(() => {});
   }
   // A visit starts on a public page, from outside: moving between our own pages isn't another one.
-  const inside = document.referrer.startsWith(location.origin + "/");
+  // Nor is reloading a page, going back to it, or coming back from paying.
+  const how = (performance.getEntriesByType("navigation")[0] || {}).type, paying = document.referrer.startsWith("https://checkout.stripe.com/");
+  const inside = document.referrer.startsWith(location.origin + "/") || paying || how === "reload" || how === "back_forward";
+  if (paying) ONCE.add("pricing!");
   if (!inside && !/^\/(account|thanks|gift-card|mock-checkout)(\.html)?$/.test(location.pathname)) count("visit");
 
   window.kTrack = (event, props) => {
     if (COUNTED[event]) count(COUNTED[event]);
+    const pressed = { download_clicked: "b-download", checkout_opened: "b-order", checkout_started: "b-pay", sent_to_pc: "b-send-link", video_watched: "video" }[event]
+      || (event === "cta_clicked" && props && "b-" + String(props.cta).replace(/^blog_.*/, "page-download").replace(/^guide_.*/, "page-how").replace(/_/g, "-"));
+    if (pressed) step(pressed);
     if (off) return;
     if (ph) ph.capture(event, props || {});
     else if (queue.length < 50) queue.push([event, props || {}]);
   };
+
+  // How this page did, for the numbers page. Each step counts once for each time the page is opened, and they go together when
+  // the page is left or put away. Totals for the day only: nothing says that two steps came from the same person.
+  const done = new Set(), ready = [];
+  function step(name) {
+    if (asked || mine || done.has(name)) return;
+    done.add(name); ready.push(name);
+  }
+  function send() {
+    if (!ready.length) return;
+    fetch("/api/hit", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ page: location.pathname.replace(/^\/|\.html$/g, "") || "home", steps: ready.splice(0), touch, ref: window.kRef() }) }).catch(() => {});
+  }
+  function watch() {
+    step("open");
+    const far = () => {
+      const all = document.documentElement.scrollHeight, seen = (scrollY + innerHeight) / all;
+      for (const n of [25, 50, 75, 100]) if (seen >= n / 100 - .01) step("s" + n);
+      if (seen >= .99) document.querySelectorAll("[data-part]").forEach((p) => p.offsetParent && step("at-" + p.dataset.part));   // a last part too short to reach the line below
+    };
+    // somebody is there: a page opened by a link checker is never touched
+    for (const ev of ["pointermove", "pointerdown", "touchmove", "wheel", "keydown"]) addEventListener(ev, () => step("did"), { once: true, passive: true });
+    addEventListener("scroll", far, { passive: true });
+    addEventListener("load", () => setTimeout(far, 500));
+    let seconds = 0;
+    setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      seconds++;
+      if ([10, 30, 60, 180].includes(seconds)) { step("t" + seconds); send(); }
+    }, 1000);
+    if (window.IntersectionObserver) {
+      const io = new IntersectionObserver((seen) => seen.forEach((s) => { if (s.isIntersecting) { io.unobserve(s.target); step("at-" + s.target.dataset.part); } }),
+        { rootMargin: "0px 0px -35% 0px" });   // its top is well into the window, not only peeking in
+      document.querySelectorAll("[data-part]").forEach((p) => io.observe(p));
+    }
+    document.querySelectorAll("details[data-ask]").forEach((d) => d.addEventListener("toggle", () => {
+      if (!d.open) return;
+      step("q-" + d.dataset.ask);
+      window.kTrack("faq_opened", { question: d.querySelector("summary").textContent.trim().slice(0, 80) });
+    }));
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") send(); });
+    addEventListener("pagehide", send);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch); else watch();
 
   const KEEP = /^(utm_[a-z]+|gclid|gbraid|wbraid|fbclid|msclkid|ref|tier)$/;
   function clean(u) {
@@ -74,7 +128,7 @@
 
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-track]");
-    if (!el) return;
+    if (!el || (el.tagName === "A" && !el.hasAttribute("href"))) return;   // a download link that has no address yet
     const props = {};
     for (const [k, v] of Object.entries(el.dataset)) {
       if (k.startsWith("track") && k !== "track") props[k.slice(5).replace(/^./, (c) => c.toLowerCase())] = v;

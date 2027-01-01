@@ -163,9 +163,9 @@ def test_codes_can_be_guessed_at_only_so_often(app):
 
 def test_the_pages_say_what_a_gift_needs_and_when_the_30_days_start():
     from test_website_pages import text
-    for page in ("index.html", "gift.html", "gift-card.html"):
+    for page in ("prices.html", "gift.html", "gift-card.html"):
         assert "Windows 10 or 11, macOS 15 or newer, or 64-bit Linux" in text(page), page
-    for page in ("index.html", "gift-card.html", "refunds.html"):
+    for page in ("prices.html", "gift-card.html", "refunds.html"):
         assert re.search(r"30 days (also |for a refund )?start (when|the day) you pay|30 days of the day you paid", text(page)), page
     assert "noindex" in text("gift-card.html") and "noindex" in text("gift.html")
 

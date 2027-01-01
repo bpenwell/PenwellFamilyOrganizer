@@ -338,6 +338,7 @@ class Library:
             c.execute("PRAGMA cache_size = -16384")
             c.execute(f"PRAGMA mmap_size = {mapped_reads(self.db_path)}")
             c.execute("PRAGMA temp_store = MEMORY")
+            c.execute("PRAGMA journal_size_limit = 33554432")  # the second file (-wal) shrinks again after a long wait made it big
             c.execute("PRAGMA secure_delete = ON")  # text that is replaced or deleted is zeroed: a hidden photo leaves no old path
             return c
         except BaseException:
@@ -472,6 +473,16 @@ class Library:
             self._local.conn = c
         return c
 
+    def undo_unsaved(self) -> None:
+        """A change on this thread failed halfway: take back what isn't committed. Without this the connection keeps the catalog
+        locked for as long as its thread lives, and nobody else can save."""
+        c = getattr(self._local, "conn", None)
+        if c is not None and c.in_transaction:
+            try:
+                c.rollback()
+            except sqlite3.Error:  # the drive is gone: closing lets go of it
+                self.close()
+
     def close(self) -> None:
         c = getattr(self._local, "conn", None)
         if c is not None:
@@ -518,8 +529,11 @@ class Library:
             return r[0]
         if not create:
             return None
-        cur = c.execute("INSERT INTO tags(grp, name) VALUES (?, ?)", (grp, name))
-        return cur.lastrowid
+        cur = c.execute("INSERT OR IGNORE INTO tags(grp, name) VALUES (?, ?)", (grp, name))
+        if cur.rowcount > 0:
+            return cur.lastrowid
+        # another thread added it since we looked, while this one waited for its turn to save
+        return c.execute("SELECT id FROM tags WHERE grp=? AND name=? COLLATE NOCASE", (grp, name)).fetchone()[0]
 
     def set_tag(
         self,

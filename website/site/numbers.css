@@ -36,9 +36,10 @@ body.numbers {
 /* cards */
 .numbers #now, .numbers #slice { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .numbers .row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.numbers .row.fifths { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .numbers .row.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .numbers .row.thirds { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.numbers .row + .row { margin-top: 16px; }
+.numbers .row + .row, .numbers .row + #yours { margin-top: 16px; }
 .numbers .box, .numbers .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; min-width: 0; }
 .numbers .tile { padding: 16px 18px; }
 .numbers .flat .tile { background: var(--fill); border: 0; border-radius: 8px; }
@@ -58,10 +59,15 @@ body.numbers {
 .numbers .fact span { display: block; font-size: 14px; line-height: 1.4; color: var(--soft); }
 .numbers .zero { color: var(--soft); font-weight: 400; }
 
+/* seen through the lasting link: nothing to change */
+.numbers.viewing .owner { display: none; }
+.numbers.viewing .log button { cursor: default; color: var(--text); } .numbers.viewing .log button:hover { background: none; }
+
 /* buttons and boxes to type in */
-.numbers .plain, .numbers .log button { font: 600 15px/1.3 var(--sans); color: var(--text); background: var(--card); border: 1px solid var(--axis); border-radius: 8px; padding: 10px 16px; min-height: 44px; cursor: pointer; }
-.numbers .plain:hover, .numbers .log button:hover { background: var(--fill); }
-.numbers .plain[disabled] { opacity: .55; cursor: progress; }
+.numbers .buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.numbers .quiet, .numbers .log button { font: 600 15px/1.3 var(--sans); color: var(--text); background: var(--card); border: 1px solid var(--axis); border-radius: 8px; padding: 10px 16px; min-height: 44px; cursor: pointer; }
+.numbers .quiet:hover, .numbers .log button:hover { background: var(--fill); }
+.numbers .quiet[disabled] { opacity: .55; cursor: progress; }
 .numbers .range { display: flex; border: 1px solid var(--axis); border-radius: 9px; background: var(--card); padding: 2px; }
 .numbers .range button { font: 600 15px var(--sans); color: var(--soft); background: none; border: 0; border-radius: 6px; padding: 0 16px; min-height: 44px; cursor: pointer; }
 .numbers .range button:hover { color: var(--text); }
@@ -71,12 +77,12 @@ body.numbers {
 .numbers .log button b { font-variant-numeric: tabular-nums; }
 .numbers form.money { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-top: 14px; }
 .numbers .spent { display: flex; flex-wrap: wrap; gap: 0 28px; }
-.numbers form.money input, .numbers form.money select, .numbers #reader-code { display: block; width: 110px; min-height: 44px; margin-top: 4px; font: 16px var(--sans); padding: 9px 12px; border: 1px solid var(--axis); border-radius: 8px; background: var(--card); color: var(--text); }
+.numbers form.money input, .numbers form.money select, .numbers #reader-code, .numbers #lasting-link { display: block; width: 110px; min-height: 44px; margin-top: 4px; font: 16px var(--sans); padding: 9px 12px; border: 1px solid var(--axis); border-radius: 8px; background: var(--card); color: var(--text); }
 .numbers form.money label:has([type=email]) { flex: 1 1 220px; }
-.numbers form.money input[type=email], .numbers #reader-code { width: 100%; }
-.numbers #reader-code { margin-top: 12px; }
+.numbers form.money input[type=email], .numbers #reader-code, .numbers #lasting-link { width: 100%; }
+.numbers #reader-code, .numbers #lasting-link { margin-top: 12px; }
 .numbers form.money select { width: auto; } .numbers .spent form.money input { width: 150px; }
-.numbers #give-msg, .numbers #buy-msg, .numbers #reader-msg, .numbers #buy-how { margin: 12px 0 0; }
+.numbers #give-msg, .numbers #buy-msg, .numbers #reader-msg, .numbers #lasting-msg, .numbers #buy-how { margin: 12px 0 0; }
 
 /* tables and lists */
 .numbers .scroll { overflow-x: auto; }
@@ -90,7 +96,8 @@ body.numbers {
 /* the wide one: the link's name stays in sight while the rest moves, and a shadow says there is more */
 .numbers .links .scroll { background: linear-gradient(to left, var(--card) 30%, transparent) right / 40px 100% no-repeat local, linear-gradient(to left, rgba(0,0,0,.13), transparent) right / 14px 100% no-repeat scroll; }
 .numbers .links th:first-child, .numbers .links td:first-child { position: sticky; left: 0; background: var(--card); white-space: nowrap; }
-.numbers .links th { min-width: 68px; }
+.numbers .links th { min-width: 68px; } .numbers .links td { white-space: nowrap; }
+.numbers svg + .pair { margin-top: 14px; }
 .numbers details { margin: 10px 0 -8px; padding: 0; border: 0; box-shadow: none; background: none; font-size: 14px; }
 .numbers summary { display: list-item; list-style: disclosure-closed inside; cursor: pointer; padding: 12px 0; font: 14px var(--sans); color: var(--soft); }
 .numbers details[open] summary { list-style-type: disclosure-open; color: var(--soft); border: 0; margin: 0; }
@@ -116,13 +123,14 @@ body.numbers {
 .tip b { display: block; }
 .numbers .stale { opacity: .55; }
 
-@media (max-width: 960px) { .numbers .row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .numbers .row.two, .numbers .row.thirds { grid-template-columns: minmax(0, 1fr); } .numbers .facts-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 960px) { .numbers .row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .numbers .row.fifths { grid-template-columns: repeat(2, minmax(0, 1fr)); } .numbers .fifths .tile:first-child { grid-column: 1 / -1; } .numbers .row.two, .numbers .row.thirds { grid-template-columns: minmax(0, 1fr); } .numbers .facts-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .numbers .pair { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) {
   .numbers main { padding-top: 22px; }
   .numbers h1 { font-size: 31px; } .numbers .hero-n { font-size: 40px; } .numbers .value { font-size: 25px; } .numbers .value small { font-size: 14px; }
-  .numbers .box { padding: 16px 15px; } .numbers .tile { padding: 13px 14px; } .numbers .row, .numbers #now, .numbers #slice { gap: 10px; } .numbers .row + .row { margin-top: 10px; }
+  .numbers .box { padding: 16px 15px; } .numbers .tile { padding: 13px 14px; } .numbers .row, .numbers #now, .numbers #slice { gap: 10px; } .numbers .row + .row, .numbers .row + #yours { margin-top: 10px; }
   .numbers .range { width: 100%; } .numbers .range button { flex: 1; padding: 0 6px; }
   .numbers .log { grid-template-columns: minmax(0, 1fr); } .numbers .facts-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .numbers table { font-size: 14px; } .numbers th, .numbers td { padding-right: 10px; }
 }
+@media (max-width: 700px) { .numbers.viewing .bar { position: static; } .numbers.viewing .part { scroll-margin-top: -60px; } }   /* two buttons there make it too tall to stay in sight */

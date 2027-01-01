@@ -23,11 +23,11 @@ Either key can be bought as a gift: the buyer gets a card to print, and the key 
 
 | Step | Counted as | What changes it |
 | --- | --- | --- |
-| Visit | `$pageview`, `visit` | links with `?ref=name`; the guides `site/guide-*.html`; `site/hero.js` matches the page to an ad |
-| Looks at the prices | `pricing_viewed` | `site/index.html` |
+| Visit | `$pageview`, `visit` | links with `?ref=name`; the guides `site/guide-*.html`; the home page `site/index.html` (old family photos) and `site/phone-photos.html` (a full phone), each for one kind of visitor and ad |
+| Looks at the prices | `pricing_viewed` | `site/prices.html` |
 | Carries on at the computer | `sent_to_pc` | `site/topc.js`: on a phone the main button sends the download page to the computer, with the link's `ref` |
 | Tries it free | `download_clicked` | `site/download.html` (every download is in `tiers.json` `downloads`), then the app's first run |
-| Opens an order | `checkout_opened` | plan and drive cards in `site/index.html`, `site/site.js` |
+| Opens an order | `checkout_opened` | plan and drive cards in `site/prices.html`, `site/site.js` |
 | Goes to pay | `checkout_started` | `backend/kinshelf_web/app.py`, `payments.py` |
 | Pays | `order_fulfilled` (server, the count to trust) | Stripe's hosted page; its name, logo and statement name are Stripe account settings, not code |
 | Key arrives and works | the order's `emails_left`; `orders.py list` | `emails.py`, `email_receipt.py`; `web/licence.js` in the app |
@@ -41,7 +41,7 @@ Paths are inside `website/`. All events and their properties: [website/README.md
 
 ## Where the numbers are
 
-* **The owner's numbers page**, `/numbers`: visits by link, waitlist, orders, money. Only the owner can sign in, but a read-only code
+* **The owner's numbers page**, `/numbers`: visits by link, downloads, how far people got on each page, waitlist, orders, money. Only the owner can sign in (or has the lasting link, which only shows them), but a read-only code
   from the page ("Let a helper read these numbers") opens the same totals: `GET /api/numbers?days=30`. Without one, ask for what you need.
 * **Stripe**, the *Hand-Down Drive* account (not *InstantlyAnalyze*, another product of the same company). A paid $0 session is the owner's own trial, and
   unpaid sessions from `…@example.com` are setup checks: neither is an order. Real orders have a charge.
