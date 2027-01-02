@@ -1,0 +1,26 @@
+<!DOCTYPE html><meta charset="utf-8"><link rel="stylesheet" href="look.css">
+<style>
+body { background: #bfe3e6; padding: 54px 70px; }
+h1 { font-size: 60px; margin-bottom: 34px; }
+main { display: grid; grid-template-columns: 440px 90px 1fr; gap: 26px; align-items: center; }
+.pile { position: relative; height: 440px; }
+.pile > * { position: absolute; }
+.print { left: 0; top: 0; width: 300px; padding: 16px; transform: rotate(-4deg); }
+.print svg { display: block; border: 3px solid #2a1a10; }
+.slide { right: 0; top: 40px; width: 150px; height: 150px; padding: 32px 22px; transform: rotate(6deg); }
+.slide i { display: block; height: 78px; background: #ff8a5c; border: 3px solid #2a1a10; border-radius: 6px; }
+.tape { left: 60px; bottom: 0; width: 370px; height: 190px; background: #2a1a10; border: 4px solid #2a1a10; border-radius: 10px; padding: 16px 20px; }
+.tape b { display: block; background: #ffcf5c; color: #2a1a10; border-radius: 4px; font-size: 27px; padding: 8px 12px; text-align: center; }
+.tape div { display: flex; justify-content: space-between; margin: 14px 40px 0; }
+.tape i { width: 74px; height: 74px; border-radius: 50%; background: #fffaf0; border: 16px solid #a58f7c; }
+.box { padding: 26px 32px 30px; }
+.box > b { font-size: 36px; display: block; }
+.box p { background: #ffcf5c; border: 3px solid #2a1a10; border-radius: 6px; margin-top: 18px; padding: 18px 20px; font-size: 31px; }
+</style>
+<h1>From the shoebox to your computer</h1>
+<main><div class="pile">
+<div class="box print"><svg width="260" height="160" viewBox="0 0 260 160"><path fill="#ffe7b0" d="M0 0h260v160H0z"/><circle cx="200" cy="42" r="20" fill="#ff8a5c"/><path fill="#7fae6a" d="M0 92 60 44l52 48 46-34 102 40v20H0z"/><path fill="#5aa3b5" d="M0 106h260v54H0z"/><path fill="#2a1a10" d="M84 122h88l-16 20h-56zM124 72h6v50h-6z"/><path fill="#fffaf0" d="M134 76v40h32z"/></svg></div>
+<div class="box slide"><i></i></div>
+<div class="tape"><b>Theo's birthday 1994</b><div><i></i><i></i></div></div></div>
+<svg width="90" height="70" viewBox="0 0 90 70"><path d="M4 26h44V6l38 29-38 29V44H4z" fill="#2a1a10"/></svg>
+<div class="box"><b>Family photos</b><p>1974 Lake cabin</p><p>1983 Slides</p><p>1994 Theo's birthday</p></div></main>

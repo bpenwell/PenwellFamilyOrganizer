@@ -1,5 +1,19 @@
 [
   {
+    "slug": "how-to-digitize-photos-and-videos",
+    "title": "How to digitize old photos and home videos, and what it costs",
+    "description": "Digitize prints, slides, VHS tapes and film at home, at your library, at a store or by mail. What each way costs, step by step, and how to choose.",
+    "summary": "At home, at your library, at a store or by mail: what each way costs, and how to choose for prints, slides, tapes and film.",
+    "picture_alt": "A drawn photo of a lake, a slide and a video tape labeled Theo's birthday 1994, with an arrow to a folder on a computer. In it are the folders 1974 Lake cabin, 1983 Slides and 1994 Theo's birthday.",
+    "others_prices": true,
+    "related": [
+      "guide-label-scanned-photos",
+      "blog-scanned-photos-wrong-date",
+      "guide-parents-photos"
+    ],
+    "published": "2027-01-01"
+  },
+  {
     "slug": "move-picasa-to-new-computer",
     "title": "How to move Picasa to a new computer without losing the names",
     "description": "Copying your photos to a new PC can leave Picasa's face names, albums and edits behind. How to save the names in the photos, move everything, and check it worked.",
@@ -21,7 +35,8 @@
     "picture_alt": "A drawn photo of children fishing with their grandfather. The computer says it was taken on December 3, 2026, the day it was scanned. It was really taken in July 1974.",
     "related": [
       "guide-label-scanned-photos",
-      "guide-parents-photos"
+      "guide-parents-photos",
+      "blog-how-to-digitize-photos-and-videos"
     ]
   },
   {

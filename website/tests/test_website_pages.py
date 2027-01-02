@@ -183,6 +183,7 @@ def test_guides_keep_their_address_and_say_who_wrote_them(page):
 
 
 BLOG_PAGES = [p for p in PAGES if p.startswith("blog")]
+OUR_PRICES = sorted({str(int(c) // 100) for c in re.findall(r'price_cents": (\d+)', (HERE / "backend" / "tiers.json").read_text("utf-8")) if int(c)})
 
 
 def blog_tool():
@@ -209,7 +210,10 @@ def test_blog_posts_have_what_they_need():
         assert (SITE / "assets" / "blog" / f"{p['slug']}.jpg").stat().st_size < 250_000, p["slug"]
         body = (HERE / "blog" / f"{p['slug']}.html").read_text("utf-8")
         # prices live in tiers.json; docs/wording.md: no em dashes
-        assert 'href="/#prices"' in body and not re.search(r"\$\d", body) and "\u2014" not in body, p["slug"]
+        assert 'href="/#prices"' in body and "\u2014" not in body, p["slug"]
+        # a post that compares what others charge ("others_prices") may have amounts, with the day they were read, but never one of ours
+        ours = r"\$(%s)(?!\.?\d)" % "|".join(OUR_PRICES) if p.get("others_prices") else r"\$\d"
+        assert not re.search(ours, body) and ("others_prices" not in p or "Prices read on" in body), p["slug"]
         assert f'href="blog-{p["slug"]}"' in text("blog.html") and "drafted with AI help" in text(f"blog-{p['slug']}.html")
     ET.fromstring(text("blog.xml"))
 
