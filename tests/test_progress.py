@@ -296,7 +296,7 @@ def test_the_page(page):
     page.click(".next-sofar")
     page.wait_for_selector(".prog-people h3:text-is('Theo · 6 photos')")
     assert "tool=progress" in page.url and page.locator(".prog-prints img").count() == 6
-    assert page.inner_text(".prog-done dl > div:has-text('People Named') dd") == "2"
+    assert page.inner_text(".prog-done dl > div:has-text('Names Added') dd") == "2"
     now = progress.story(lib)["now"]
     assert f"{now}" in page.inner_text(".prog-now") and "No change since" in page.inner_text(".prog-story")
     page.click(".prog-faces button:has-text('Sam')")

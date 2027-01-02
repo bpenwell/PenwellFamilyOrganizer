@@ -220,13 +220,13 @@ def held(lib: Library, ids, stills=(), by_hand: bool = False) -> dict[int, str]:
         ("Has a story", f"SELECT p.id FROM photos p JOIN stories s ON s.target='photo' AND s.target_key=p.path WHERE p.id IN {some}"),
         ("Used for a pet", "SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
                            f" WHERE t.grp='Pets' AND pt.status='ok' AND pt.photo_id IN {some}"),
-        ("Used for a person", "SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
+        ("Used for a name", "SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id"
                               f" WHERE t.grp='People' AND pt.status='ok' AND pt.photo_id IN {some}"),
     ]
     if _has(c, "pets"):
         asks.append(("Used for a pet", f"SELECT photo_id FROM pets WHERE name IS NOT NULL AND source!='suggested' AND photo_id IN {some}"))
     if _has(c, "faces"):
-        asks.append(("Used for a person", f"SELECT photo_id FROM faces WHERE person IS NOT NULL AND person_source!='suggested' AND photo_id IN {some}"))
+        asks.append(("Used for a name", f"SELECT photo_id FROM faces WHERE person IS NOT NULL AND person_source!='suggested' AND photo_id IN {some}"))
     if by_hand:
         asks = [
             ("You added a tag", "SELECT pt.photo_id FROM photo_tags pt JOIN tags t ON t.id=pt.tag_id JOIN photos p ON p.id=pt.photo_id"
@@ -237,7 +237,7 @@ def held(lib: Library, ids, stills=(), by_hand: bool = False) -> dict[int, str]:
         if _has(c, "pets"):
             asks.append(("Used for a pet", f"SELECT photo_id FROM pets WHERE name IS NOT NULL AND source='user' AND status='ok' AND photo_id IN {some}"))
         if _has(c, "faces"):
-            asks.append(("Used for a person", f"SELECT photo_id FROM faces WHERE person IS NOT NULL AND person_source='user' AND status='ok' AND photo_id IN {some}"))
+            asks.append(("Used for a name", f"SELECT photo_id FROM faces WHERE person IS NOT NULL AND person_source='user' AND status='ok' AND photo_id IN {some}"))
     out, stills = {}, set(stills)
     for why, sql in asks:  # the last one that fits is shown: people come before everything else
         out.update((r[0], why) for r in c.execute(sql, (q,)) if why != "You set its date" or r[0] not in stills)

@@ -168,7 +168,7 @@ def test_a_renamed_or_deleted_person_takes_the_pictures_along(files):
     b'{"app":"hand-down-drive-people","v":1,"salt":"AA==","nonce":"AA=="}\nxx',
 ])
 def test_a_file_that_is_something_else_is_refused_in_plain_words(bad):
-    with pytest.raises(sharefile.CantShare, match="isn't a file with shared people"):
+    with pytest.raises(sharefile.CantShare, match="isn't a file with shared names"):
         sharefile.open_file(bad, "AAAA-BBBB-CCCC")
 
 
@@ -196,8 +196,8 @@ def test_only_shared_files_in_downloads_can_be_named(tmp_path, monkeypatch):
     os.makedirs(tmp_path / "d")
     (tmp_path / "secret.hdpeople").write_text("x")
     (tmp_path / "d" / "notes.txt").write_text("x")
-    (tmp_path / "d" / "Shared people.hdpeople").write_text("x")
-    assert [f["file"] for f in sharefile.found()] == ["Shared people.hdpeople"]
+    (tmp_path / "d" / "Shared names.hdpeople").write_text("x")
+    assert [f["file"] for f in sharefile.found()] == ["Shared names.hdpeople"]
     for name_ in ("../secret.hdpeople", "notes.txt", "", None, str(tmp_path / "secret.hdpeople")):
         with pytest.raises(sharefile.CantShare):
             sharefile.read_file(name_)
@@ -359,7 +359,7 @@ def test_the_website_emails_the_locked_file_and_never_gets_its_code(tmp_path, mo
 
     monkeypatch.setenv("FAMILYPHOTOS_DOWNLOADS", str(tmp_path))
     raw = sharefile.seal({"v": 1, "people": []}, "ABCD-EFGH-JKLM")
-    (tmp_path / "Shared people.hdpeople").write_bytes(raw)
+    (tmp_path / "Shared names.hdpeople").write_bytes(raw)
     calls = []
 
     def post(path, body):
@@ -368,10 +368,10 @@ def test_the_website_emails_the_locked_file_and_never_gets_its_code(tmp_path, mo
     monkeypatch.setattr(sharefile, "_key", lambda: "")
     assert sharefile.relatives(post) == {"emails": [], "max_file": 0} and not calls  # no key: nothing is asked
     with pytest.raises(sharefile.CantShare):
-        sharefile.send("Shared people.hdpeople", ["dad@example.com"], 3, "Mia", post)
+        sharefile.send("Shared names.hdpeople", ["dad@example.com"], 3, "Mia", post)
     monkeypatch.setattr(sharefile, "_key", lambda: "KEY")
     assert sharefile.relatives(post) == {"emails": ["dad@example.com"], "max_file": 4000}
-    out = sharefile.send("Shared people.hdpeople", ["dad@example.com", "mia@example.com"], 3, "Mia", post)
+    out = sharefile.send("Shared names.hdpeople", ["dad@example.com", "mia@example.com"], 3, "Mia", post)
     assert out == {"sent": ["dad@example.com"], "failed": [{"email": "mia@example.com", "why": "No"}]}
     path, body = calls[-1]
     assert path == "/api/shares/send" and set(body) == {"key", "to", "people", "from", "file"} and base64.b64decode(body["file"]) == raw
@@ -382,4 +382,4 @@ def test_the_website_emails_the_locked_file_and_never_gets_its_code(tmp_path, mo
         raise ValueError(licensing._NO_SITE)
     assert sharefile.relatives(offline)["emails"] == []
     with pytest.raises(sharefile.CantShare, match="can't tell whether"):
-        sharefile.send("Shared people.hdpeople", ["dad@example.com"], 3, "Mia", offline)
+        sharefile.send("Shared names.hdpeople", ["dad@example.com"], 3, "Mia", offline)

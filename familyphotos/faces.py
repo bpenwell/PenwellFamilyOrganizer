@@ -198,9 +198,9 @@ def ensure_schema(c) -> None:
 def support() -> dict:
     """Can this install find faces? Missing models can be fetched; missing libraries can't."""
     if np is None or cv2 is None:
-        return {"ok": False, "reason": "Face finding isn't included in this copy of the app."}
+        return {"ok": False, "reason": "Finding family and friends isn't included in this copy of the app."}
     if not (hasattr(cv2, "FaceDetectorYN") and hasattr(cv2, "FaceRecognizerSF")):
-        return {"ok": False, "reason": "This copy of the app can't find faces."}
+        return {"ok": False, "reason": "This copy of the app can't find family and friends."}
     from . import bestshot
 
     missing = [k for k in MODELS if not find_model(k)]
@@ -264,7 +264,7 @@ def download_models(dest: str | None = None, progress=None, models: dict | None 
                     progress(name, got, total)
         if _sha256(tmp) != sha:
             os.unlink(tmp)
-            raise RuntimeError("The face finder didn't download properly. Try again later.")
+            raise RuntimeError("The part that finds family and friends didn't download properly. Try again later.")
         os.replace(tmp, out)
 
 
@@ -329,7 +329,7 @@ class Engine:
     def __init__(self):
         det, rec = find_model("detector"), find_model("recognizer")
         if not det or not rec:
-            raise RuntimeError("The face finder isn't downloaded yet.")
+            raise RuntimeError("The part that finds family and friends isn't downloaded yet.")
         self.det = cv2.FaceDetectorYN.create(det, "", (320, 320), MIN_SCORE, 0.3, 5000)
         self.rec = cv2.FaceRecognizerSF.create(rec, "")
         self.again = cv2.FaceDetectorYN.create(det, "", (320, 320), 0.1, 0.3, 50)
@@ -1084,7 +1084,7 @@ def sync_tags(lib: Library, photo_ids=None) -> dict:
         old = have.get((pid, name.lower()))
         if old and old[1] != "face":
             continue  # the file, Claude or the family already tagged this person here: leave theirs
-        new = ("ok", round(min(conf, 1.0), 3), "Recognized face" if conf < 1 else "Face named by family")
+        new = ("ok", round(min(conf, 1.0), 3), "Recognized by the app" if conf < 1 else "Named by family")
         if old and old[2:] == new:
             continue  # already right: on a big library that is nearly all of them
         if name not in tag_ids:
@@ -1237,13 +1237,13 @@ def _set_wanted(db_path: str, value: str) -> None:
 
 
 # after the last photo there is still a while to go, with hardly any processor use on a computer with many cores: said in words
-MATCHING = "Almost done: looking for people you named"
-GROUPING = "Almost done: putting faces that look alike together"
+MATCHING = "Almost done: looking for everyone you named"
+GROUPING = "Almost done: putting the ones that look alike together"
 
 
 class _FaceCtl(jobs.Job):
     def __init__(self, db_path: str, stop):
-        super().__init__("faces", "Finding Faces", stop=stop, unit="photos")
+        super().__init__("faces", "Finding Family and Friends", stop=stop, unit="photos")
         self.db_path = db_path
 
     def pause(self) -> None:
@@ -1357,7 +1357,7 @@ class FaceJob:
                 return
             if self.engine_factory is Engine and not all(find_model(k) for k in MODELS):
                 self.state = "downloading"
-                self.message = self.ctl.note = "Downloading the face finder, only this once"
+                self.message = self.ctl.note = "Downloading what finds family and friends, only this once"
 
                 def prog(name, got, total):
                     self.current = f"{got // 1_000_000} of {max(total, 1) // 1_000_000} MB"
@@ -1451,7 +1451,7 @@ class FaceJob:
             from . import progress
 
             progress.note(lib, face_groups=_group_count(lib.conn()))
-            self.message = f"Checked {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.faces, 'new face')}."
+            self.message = f"Checked {diag.n_of(self.done, 'photo')} and found {diag.n_of(self.faces, 'new picture')}."
             self.state = "done"
         except Exception as e:
             self.error_id = diag.record("Face finding", e)
@@ -1472,7 +1472,7 @@ class FaceJob:
                          " ORDER BY p.taken_at DESC").fetchall()
         if not todo:
             return
-        self.ctl.note = self.message = "Making sure the faces found earlier are faces"
+        self.ctl.note = self.message = "Taking a second look at everyone found earlier"
         self.total += len(todo)
 
         def load(r):
@@ -1595,14 +1595,14 @@ def rematch_message(m: dict) -> str:
     """What a re-match changed, in plain words."""
     parts = []
     if m["new_auto"]:
-        parts.append(f"{diag.n_of(m['new_auto'], 'more face')} recognized")
+        parts.append(f"{diag.n_of(m['new_auto'], 'more picture')} recognized")
     if m["new_suggested"]:
         parts.append(f"{diag.n_of(m['new_suggested'], 'new guess', 'new guesses')} to check")
     if m["new_strangers"]:
-        parts.append(f"{diag.n_of(m['new_strangers'], 'more face')} set aside as strangers")
+        parts.append(f"{diag.n_of(m['new_strangers'], 'more picture')} set aside as strangers")
     if m["dropped"]:
-        parts.append(f"{diag.n_of(m['dropped'], 'face')} lost a name that no longer fit")
-    return "Checked the other faces again: " + (", ".join(parts) + "." if parts else "no names changed.")
+        parts.append(f"{diag.n_of(m['dropped'], 'picture')} lost a name that no longer fit")
+    return "Checked everyone again: " + (", ".join(parts) + "." if parts else "no names changed.")
 
 
 def _same_spot(old, box):
@@ -1690,11 +1690,11 @@ def name_faces(lib: Library, face_ids, name: str, match: bool = True) -> dict:
     ids = _ids(face_ids)
     name = (name or "").strip()
     if not ids or not name:
-        raise ValueError("Select some faces and type a name.")
+        raise ValueError("Select some pictures and type a name.")
     from .people import several_people
 
     if several_people(name):
-        raise ValueError(f'"{name}" looks like several people. A face is one person: type one name.')
+        raise ValueError(f'"{name}" looks like several names. Type one name for each picture.')
     _edited(lib)
     c = lib.conn()
     existing = c.execute("SELECT name FROM tags WHERE grp='People' AND name=? COLLATE NOCASE", (name,)).fetchone()
@@ -1742,11 +1742,11 @@ def name_group(lib: Library, seen, rest, out, name: str, match: bool = True) -> 
     seen = [i for i in seen if i not in out]
     name = (name or "").strip()
     if not seen or not name:
-        raise ValueError("Select some faces and type a name.")
+        raise ValueError("Select some pictures and type a name.")
     from .people import several_people
 
     if several_people(name):
-        raise ValueError(f'"{name}" looks like several people. A face is one person: type one name.')
+        raise ValueError(f'"{name}" looks like several names. Type one name for each picture.')
     c = lib.conn()
 
     def rows(ids) -> list:  # as they are now: one that got a name meanwhile isn't part of the group any more
@@ -1790,7 +1790,7 @@ def not_person(lib: Library, face_ids, name: str | None = None, match: bool = Tr
     join the group of whoever it is."""
     ids = _ids(face_ids)
     if not ids:
-        raise ValueError("Select some faces first.")
+        raise ValueError("Select some pictures first.")
     _edited(lib)
     c = lib.conn()
     for fid in ids:
@@ -1863,7 +1863,7 @@ def set_unknown(lib: Library, face_ids) -> dict:
     still name them later. Nothing is hidden or thrown away."""
     ids = _ids(face_ids)
     if not ids:
-        raise ValueError("Select some faces first.")
+        raise ValueError("Select some pictures first.")
     _edited(lib)
     c = lib.conn()
     c.execute(
@@ -1885,7 +1885,7 @@ def set_stranger(lib: Library, face_ids, rest=()) -> dict:
     what doesn't clearly belong stays (``left``). A face somebody named stays named."""
     ids = _ids(face_ids)
     if not ids:
-        raise ValueError("Select some faces first.")
+        raise ValueError("Select some pictures first.")
     _edited(lib)
     c = lib.conn()
     free = f"status IN ('ok','stranger') AND {UNNAMED.replace('f.', '')}"
@@ -1918,7 +1918,7 @@ def not_stranger(lib: Library, face_ids) -> dict:
     """"No stranger after all", or Undo: back to the faces without a name, in a group again where they look alike."""
     ids = _ids(face_ids)
     if not ids:
-        raise ValueError("Select some faces first.")
+        raise ValueError("Select some pictures first.")
     _edited(lib)
     c = lib.conn()
     back = []
@@ -2369,7 +2369,7 @@ def without_face(lib: Library, photo_id: int) -> list[str]:
 
 def _to_look_at(lib: Library, photo_id: int):
     if not agreed(lib) or not all(find_model(k) for k in MODELS):
-        raise ValueError("Press Look for faces on the People page first.")
+        raise ValueError("Press Find family and friends on the Family and friends page first.")
     r = lib.conn().execute("SELECT id, path, kind, thumb, view_turns, width, height FROM photos WHERE id=? AND kind='photo'"
                            " AND status!='missing'", (photo_id,)).fetchone()
     img = load_for_faces(lib, r, CLOSER_SIDE)[0] if r else None
@@ -2412,16 +2412,16 @@ def add_face(lib: Library, photo_id: int, name: str, box, engine=None) -> dict:
     if not name:
         raise ValueError("Type a name.")
     if several_names(name):
-        raise ValueError(f'"{name}" looks like several people. A face is one person: type one name.')
+        raise ValueError(f'"{name}" looks like several names. Type one name for each picture.')
     try:
         x, y, w, h = (float(box[k]) for k in "xywh")
     except (TypeError, KeyError, ValueError):
-        raise ValueError("Draw a box around the face first.")
+        raise ValueError("Draw a box around their head first.")
     if not np.isfinite((x, y, w, h)).all():
-        raise ValueError("Draw a box around the face first.")
+        raise ValueError("Draw a box around their head first.")
     x0, y0, x1, y1 = max(0.0, x), max(0.0, y), min(1.0, x + w), min(1.0, y + h)
     if not (x1 - x0 >= 0.004 and y1 - y0 >= 0.004):
-        raise ValueError("Draw a box around the face first.")
+        raise ValueError("Draw a box around their head first.")
     r, img = _to_look_at(lib, photo_id)
     shown = r["view_turns"] or 0
     want = turn_box((x0, y0, x1 - x0, y1 - y0), -shown)
@@ -2429,7 +2429,7 @@ def add_face(lib: Library, photo_id: int, name: str, box, engine=None) -> dict:
     rows = c.execute("SELECT * FROM faces WHERE photo_id=?", (photo_id,)).fetchall()
     here = _same_spot(rows, want)
     if here and here["status"] == "ok" and here["person_source"] == "user" and here["person"].lower() != name.lower():
-        raise ValueError(f"That face is already named {here['person']}.")
+        raise ValueError(f"That's already named {here['person']}.")
     if here:
         return {**name_faces(lib, [here["id"]], name, match=False), "face_id": here["id"], "added": False}
     inside = [f for f in (engine or Engine()).look_closer(img) if _overlap(f.box, want) > 0.3
@@ -2458,7 +2458,7 @@ def remove_added(lib: Library, face_id: int) -> dict:
     c = lib.conn()
     r = c.execute("SELECT photo_id FROM faces WHERE id=? AND by_hand=1", (face_id,)).fetchone()
     if not r:
-        raise ValueError("That face isn't there any more.")
+        raise ValueError("That picture isn't there any more.")
     _edited(lib)
     # an empty row stays: a number used again for another face would show this one's picture, which the page keeps for days
     c.execute("UPDATE faces SET status='ignored', by_hand=0, person=NULL, person_source=NULL, embedding=NULL, x=0, y=0, w=0, h=0,"

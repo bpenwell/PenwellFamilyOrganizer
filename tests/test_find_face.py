@@ -176,7 +176,7 @@ def _open(page, monkeypatch, engine):  # noqa: F811
     pid = _tagged(lib, monkeypatch)
     monkeypatch.setattr(faces, "Engine", engine)
     page.evaluate("id => openFacePhoto(id)", pid)
-    page.click(".vface-missing button:has-text('Find face')")
+    page.click(".vface-missing button:has-text('Show where')")
     page.wait_for_selector(".face-ask")
     return lib, pid
 
@@ -201,7 +201,7 @@ def test_the_page_asks_about_the_face_it_found(page, monkeypatch):  # noqa: F811
 @pytest.mark.parametrize("width", [1280, 600])
 def test_the_question_moves_up_for_the_bar_at_the_bottom(page, monkeypatch, width):  # noqa: F811
     _open(page, monkeypatch, Closer)
-    page.set_viewport_size({"width": width, "height": 800})  # after the click: a narrow window has no "Find face"
+    page.set_viewport_size({"width": width, "height": 800})  # after the click: a narrow window has no "Show where"
     ask = page.locator(".viewer .face-ask")
     page.wait_for_function("!document.body.classList.contains('working')")  # nothing loads any more
     low = ask.bounding_box()
@@ -218,7 +218,7 @@ def test_a_box_can_be_drawn(page, monkeypatch):  # noqa: F811
     assert "Draw a box" in page.inner_text(".face-ask")
     page.keyboard.press("Escape")
     assert page.locator(".face-ask").count() == 0 and page.locator(".viewer .stage img").count()  # only that closed
-    page.click(".vface-missing button:has-text('Find face')")
+    page.click(".vface-missing button:has-text('Show where')")
     page.wait_for_selector(".face-pick")
     b = page.locator(".face-pick").bounding_box()
     at = lambda x, y: (b["x"] + x * b["width"], b["y"] + y * b["height"])  # noqa: E731
@@ -242,7 +242,7 @@ def test_with_several_a_click_on_the_right_one_saves_it(page, monkeypatch):  # n
 
     lib, pid = _open(page, monkeypatch, Two)  # noqa: F811
     boxes = page.locator("button.face-maybe")
-    assert boxes.count() == 2 and "Click Sam's face" in page.inner_text(".face-ask")
+    assert boxes.count() == 2 and "Click Sam, or" in page.inner_text(".face-ask")
     assert boxes.first.evaluate("b => getComputedStyle(b).backgroundColor") == "rgba(0, 0, 0, 0)"  # the face shows through
     boxes.nth(1).click()
     _saved(page)

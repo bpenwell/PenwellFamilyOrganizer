@@ -294,7 +294,7 @@ def write_work_list(lib: Library, max_events: int | None = None) -> str:
         "written_by": "app",
         "library_id": lib.info.get("id"),
         "event_count": len(events),
-        "instructions": "Copy the prompt under Manage › People and tags › AI tags › Your own AI agent: it says what to do. Answers go in claude-tags/, always in a new file.",
+        "instructions": "Copy the prompt under Manage › Family, events and tags › AI tags › Your own AI agent: it says what to do. Answers go in claude-tags/, always in a new file.",
         "known_places_file": "known-places.json",
         "people": people,
         "events": [],

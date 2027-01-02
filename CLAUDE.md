@@ -55,7 +55,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     an identical copy is `website/backend/kinshelf_web/ai_prompt.py` (a test keeps them the same)
   * `faces.py` face finding (OpenCV YuNet + SFace), look-alike groups, naming and matching; resumes after restart (`meta.faces_state`);
     starts by itself after a scan or import, the first time too, but last: `server.AfterPhotos` compares for duplicates and look-alikes first, then blurry (the family asked for this order)
-    never before somebody said yes (`agreed`, meta `faces_answer`): asked once on the home page (`faceQuestion` in people.js) and by "Look for faces"; a library with faces already isn't asked.
+    never before somebody said yes (`agreed`, meta `faces_answer`): asked once on the home page (`faceQuestion` in people.js) and by "Find family and friends"; a library with faces already isn't asked.
     an unsure face (below `SURE_FACE`) gets a second look (`Engine.clearness`, `faces.clear`; docs/not-a-face.md): below `NOT_A_FACE` it is left out, below `CLEAR` it is only
     ever a question and teaches nothing. Ones from older versions get it by themselves (`_look_again`), never one named by hand. "Not a face" is `ignore`, Undo `not_ignored`
     `delete_all` ("Delete all face data", People › Options, free without a key) wipes the face codes, small pictures, spare and damaged catalogs; names given by hand stay as tags
@@ -85,6 +85,8 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `tapedates.py` printed dates in home videos: ffmpeg gives a still for every other second, `days` turns the reads into the days on the tape and where each starts (`printed_dates.spans`,
     listed on the video's page). Part of `PrintedJob`, after the photos; `ask` puts the video somebody has open first
     `Engine` reads a blank line of the widest size first: with a narrow one first, OpenCV 5.1 ends the whole app on Windows at the next wide one
+  * the People page is called "Family and friends" on every screen (the family asked for this; its button is "Find family and friends"). "Face" and "people" are not words for the page: "face" only where privacy needs it
+    (the permission question, what is saved, deleting it; docs/wording.md). In the code, the library and folder names made by a sort (`With people`) it is still People; `groupName` in app.js shows the tag group
   * `people.py` one name per person: split "A and B", merge, delete, tidy-up suggestions; details (relation, known from,
     location, work/school, description), `person_links` between people, and the People map (`graph`)
   * `circles.py` who stands together on the People map (`web/peoplemap.js`): links somebody entered hold tightest (the family asked for this), a couple with their children is a home, and a child
@@ -133,7 +135,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     (matched by fingerprint; a copy cleared out here counts as the photo it was cleared out for, `_cleared_out`; a smaller or re-saved copy by its look, never a guess between burst shots, `_resized`). The other drive is only read, through a copy of its catalog on this computer (`Source`); nothing set by hand here is replaced;
     `people_plan` asks when a name may be someone else ("Dad"); every change is saved together with its undo row (`merge_undo`, goes with its photo), so it can be
     stopped, cut off and undone. Where both said something else by hand, this drive's stays and `merge_differs` keeps the other for "Compare them" (`differences`, `settle_difference`). Only photos `something_to_add` finds are gone through (keep it in step with what `_Writer.photo` brings). What was said in the videos and pets' names can be left out (`keep`). "How they're related" stays behind: that depends on whose drive it is. `web/merge.js`; an import from such a drive offers it (`mergeOffer`)
-  * `sharefile.py` People › Share people and Open shared people (`web/sharepeople.js`): a locked file (code shown once) the family emails itself, or the website emails
+  * `sharefile.py` Family and friends › Share names and Open shared names (`web/sharepeople.js`): a locked file (code shown once) the family emails itself, or the website emails
     to people on the same family plan (`send`, `relatives`; `POST /api/shares/send`: passed on, never kept, and never with its code), which also passes on "Mia shared 12 people with you" (`tell`, `waiting`; `POST /api/shares`). Names set by hand, up to 8 face pictures each and photo fingerprints, never face codes, file names or dates.
     Only from photos in Family folders (`_by_hand`), no documents. Birthdays, nicknames and links only when ticked (`_details`). A name that came from a relative (`_from_others`) starts unticked. Opening checks every value and makes a small library of it (`Shared`, a
     `merge.Source`), so Names and tags brings it in with the same questions and undo. The receiver's app measures the pictures (`person_refs`), only after a yes to faces, and
@@ -310,7 +312,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
     printed date and "Clear all" needn't wait for one. "Select all" is never offered for black and white photos, and leaves out what was used or may show a date
   * `longtasks.py` Manage › Long tasks (`web/longtasks.js`; a box of its own beside the checklist, and a row, `TASKS_ROW`, at the end of Clean up and the checklist: the family wanted it out of Clean up): every task that can take long, how it stands and how long it takes before anybody starts it (the family asked
     for this), ticked and started together (`server.start_tasks`). Times come from what `jobs.Job` tells about its own speed (`task-speeds.json`, app data folder), else a range from `GUESS`; videos
-    count by length. A new task that can take long gets a line there (`BY_ITSELF` or `ASKED_FOR`, and `server._start_task`), with a short title as its name ("Finding Faces", docs/wording.md; the family asked for this).
+    count by length. A new task that can take long gets a line there (`BY_ITSELF` or `ASKED_FOR`, and `server._start_task`), with a short title as its name ("Finding Family and Friends", docs/wording.md; the family asked for this).
     One that asks something first (Sort photos, Copy drive, Check copy: `_own_pages`) is on the same list with a button instead of a box. What costs money is never ticked by "Tick all"
   * `jobs.py` pause / resume / stop, processor limit and time left for every long job; `jobs.run` runs programs
     (whisper, ffmpeg) under a Windows job object CPU cap and suspends them on pause; `jobs.prefetch` reads a few
@@ -344,7 +346,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   * `web/arriving.js` "Start looking around" on the scan page once 200 photos are in, and `followScan` for everything read in a library that has photos (a folder that joins, Refresh, going on after a restart):
     in the background, with only the bar at the bottom, never the page that waits or a line at the top (the family asked for this). New photos show only when asked for ("Show 12 new ones" in that bar).
     The scan reads the folders with the latest dates in their names first (`scanner.newest_first`)
-  * `web/boxes.js` the boxes on Manage (Your checklist, Long tasks, Import, Clean up, People and tags, Share and back up, Settings and help) and the page each opens;
+  * `web/boxes.js` the boxes on Manage (Your checklist, Long tasks, Import, Clean up, Family, events and tags, Share and back up, Settings and help) and the page each opens;
     every new entry in `TOOLS` needs a place in `BOXES` (a test checks). Every count in a status is on a line of its own (`statusLines` splits at " · "; the family asked for this)
   * `web/yearpick.js` the Year list on Photos and Videos (one list to open, not a row for every year; the family asked for this). `year` in a search can be "1996,1998,none" (`search.years_picked`);
     the list always has every year the other filters leave

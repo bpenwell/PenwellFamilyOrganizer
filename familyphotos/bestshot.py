@@ -383,7 +383,7 @@ class Look(Rater):
     def __init__(self, lib: Library, ids: list[int]):
         super().__init__(lib)
         self.ids, self.people = ids, {"done": 0, "total": len(ids), "waiting": False}
-        self.ctl = jobs.Job("peoplelook", "Finding People in Photos", stop=self.stop)
+        self.ctl = jobs.Job("peoplelook", "Finding Photos with Someone in Them", stop=self.stop)
 
     def _run(self) -> None:
         self.state = "working"
@@ -470,7 +470,7 @@ def choose(rows: list, faces_by_photo: dict, fallback) -> tuple[int, dict[int, l
                         why.setdefault(r["id"], []).append("Eyes open")
             fp = {r["id"]: face_part(r) or 0 for r in full}
             if max(fp.values()) - min(fp.values()) >= 0.1:
-                why.setdefault(max(full, key=lambda r: fp[r["id"]])["id"], []).append("Best faces")
+                why.setdefault(max(full, key=lambda r: fp[r["id"]])["id"], []).append("Everyone looks best")
     return best["id"], why
 
 

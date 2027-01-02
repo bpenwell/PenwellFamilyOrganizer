@@ -48,7 +48,7 @@ window.aiTagsPanel = async (box) => {
     job && !live && st.provider !== 'files' && S.lib.stats.review ? h('div', { class: 'row' }, h('button', { onclick: () => openTab('review') }, `Check ${plural(S.lib.stats.review, 'suggestion')}`)) : null,
     h('p', { class: 'small muted ait-privacy' }, icon('lock'), ' ',
       st.provider === 'files'
-        ? 'Your agent sends small previews to the company that makes it, with folder names, dates, places, tags, stories, and the names and birth dates of your people. Hidden and archived photos are never on its list.'
+        ? 'Your agent sends small previews to the company that makes it, with folder names, dates, places, tags, stories, and the names and birth dates of your family and friends. Hidden and archived photos are never on its list.'
         : 'Small previews leave this computer, with folder names, dates and tags, and only after you press a button here. Full-size photos, videos, hidden photos and archived photos never do.'),
     st.provider === 'files' ? null : others);
 

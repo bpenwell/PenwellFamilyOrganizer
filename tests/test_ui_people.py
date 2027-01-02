@@ -46,7 +46,7 @@ def test_sort_faces_pick_and_name_then_move(page):
     assert dlg.locator(".sorter-face").first.bounding_box()["width"] > 140
     dlg.locator(".sorter-side input[type=text]").fill("Alex")
     dlg.locator("button:has-text('Name selected')").click()
-    _toast(page, "Named 2 faces Alex")
+    _toast(page, "Named 2 pictures Alex")
     page.wait_for_function("document.querySelectorAll('.sorter-modal .sorter-face').length < 4")
     # it closes with an ✕ in the top right; there is no "Done" to mistake for saving the selection
     assert dlg.locator("button:has-text('Done')").count() == 0
@@ -62,7 +62,7 @@ def test_sort_faces_pick_and_name_then_move(page):
     dlg.locator(".sorter-face").first.click()
     dlg.locator(".sorter-side input[type=text]").fill("Robin")
     dlg.locator("button:has-text('Move selected')").click()
-    _toast(page, "Named 1 face Robin")
+    _toast(page, "Named 1 picture Robin")
     fresh = Library(lib.drive_root, lib.lib_dir)
     assert faces.person_faces(fresh, "Robin")["user"]
     assert not page.errors
@@ -112,7 +112,7 @@ def test_details_and_map(page):
     m.locator("button:has-text('Save')").click()
     _toast(page, "Saved Alex")
     page.wait_for_selector("tr[data-person='Alex'] .small:has-text('Brother')")
-    page.click(".seg.sub button:has-text('People map')")
+    page.click(".seg.sub button:has-text('Family map')")
     card = page.locator(".kin-group.family:has([data-who='Alex'])")
     card.locator("[data-who='Alex']").wait_for()
     assert card.locator(".kin").count() == 2 and card.locator("[data-who='Sam']").count() == 1  # one home
@@ -143,7 +143,7 @@ def _made_up_map(page, more=0):
     answer = {"nodes": nodes, "links": links, "together": together, "groups": gs, "bonds": bonds(gs, nodes, links, together)}
     page.route("**/api/people/graph", lambda route: route.fulfill(json=answer))
     page.evaluate("location.hash = '#/people'")
-    page.click(".seg.sub button:has-text('People map')")
+    page.click(".seg.sub button:has-text('Family map')")
     page.wait_for_selector(".kin")
     return answer
 
@@ -238,7 +238,7 @@ def test_unsorted_faces_stay_open_after_a_change(page):
     pile.locator("summary").click()
     pile.locator(".sorter-face").first.wait_for()
     page.evaluate("document.querySelector('details.pile')._mark = 1")
-    assert "Check the other faces again" in pile.inner_text()  # the tip: name above first, then re-match
+    assert "Check everyone again" in pile.inner_text()  # the tip: name above first, then re-match
     pile.locator(".sorter-face").first.click()
     pile.locator("button:has-text(\"Don't know them\")").click()
     _toast(page, "set aside")
@@ -254,13 +254,13 @@ def test_looking_for_faces_updates_in_place(page, monkeypatch):
     run_faces(srv_mod.STATE.lib)
     page.click("nav.tabs button:has-text('Manage')")
     open_tool(page, "people")
-    page.wait_for_selector(".face-status button:has-text('Check the other faces again')")
+    page.wait_for_selector(".face-status button:has-text('Check everyone again')")
     page.click(".face-options > summary")  # what the page of its own offered is all here
     assert page.locator(".face-options button:has-text('Look again in every photo')").is_visible() and page.locator(".face-options .show-background").is_visible()
     assert "Every photo has been checked" in page.locator(".face-status").inner_text()
     page.evaluate("document.querySelector('.face-status')._mark = 1")
-    page.click(".face-status button:has-text('Check the other faces again')")
-    page.wait_for_selector(".face-status :text('Checked the other faces again')")
+    page.click(".face-status button:has-text('Check everyone again')")
+    page.wait_for_selector(".face-status :text('Checked everyone again')")
     assert page.evaluate("document.querySelector('.face-status')._mark === 1")  # never redrawn from scratch
     page.wait_for_timeout(500)  # the page around it is drawn again with the new groups: it stays the same panel, options still open
     assert page.evaluate("document.querySelector('.face-status')._mark === 1 && document.querySelector('.face-options').open")
@@ -282,8 +282,8 @@ def test_the_result_of_a_rematch_shows_when_saving_it_takes_a_while(page, monkey
     monkeypatch.setattr(Library, "meta_set", slow)
     page.goto(page.url.split("#")[0] + "#/manage?tool=faces")  # the address it had when it was a page of its own
     page.wait_for_function("location.hash === '#/people'")
-    page.click(".face-status button:has-text('Check the other faces again')")
-    page.wait_for_selector(".face-status :text('Checked the other faces again')")
+    page.click(".face-status button:has-text('Check everyone again')")
+    page.wait_for_selector(".face-status :text('Checked everyone again')")
     assert not page.errors
 
 
@@ -312,18 +312,18 @@ def test_quick_changes_are_counted_in_the_bottom_bar(page):
     dlg.locator(".sorter-side input[type=text]").fill("Alex")
     dlg.locator("button:has-text('Name selected')").click()
     # one change: what it is, with a working word, no count
-    page.wait_for_selector("#workbar.on .wb-text:text-is('Naming 1 face Alex')")
+    page.wait_for_selector("#workbar.on .wb-text:text-is('Naming 1 picture Alex')")
     assert page.locator("#workbar .wb-verb").inner_text().endswith("…")
     # the face is out of the selection, so the next change doesn't take it along
     assert dlg.locator(".sorter-face.saving").count() == 1
     assert dlg.locator(".sorter-face.picked").count() == 0
     dlg.locator(".sorter-face").nth(1).click()
     dlg.locator("button:has-text(\"Don't know them\")").click()
-    page.wait_for_selector("#workbar .wb-text:has-text('1/2 · Naming 1 face Alex')")
+    page.wait_for_selector("#workbar .wb-text:has-text('1/2 · Naming 1 picture Alex')")
     first = wait_held()
     assert not held  # saved in turn, not at once
     first.continue_()
-    page.wait_for_selector("#workbar .wb-text:has-text('2/2 · Setting 1 face aside')")
+    page.wait_for_selector("#workbar .wb-text:has-text('2/2 · Setting 1 picture aside')")
     wait_held().continue_()
     page.wait_for_function("() => !document.querySelector('#workbar.on')")
     page.wait_for_function("document.querySelectorAll('.sorter-modal .sorter-face').length < 4")
@@ -377,13 +377,13 @@ def test_people_with_few_photos_are_hidden_but_never_lost(page):
     open_tool(page, "people")
     page.wait_for_selector(".people-few")
     assert _listed(page) == ["Alex", "Robin", "Guest 03"]
-    assert "19 people not listed" in page.locator(".people-few").inner_text()
+    assert "19 names not listed" in page.locator(".people-few").inner_text()
     page.click(".people-few button:has-text('Show everyone')")
     assert len(_listed(page)) == 22
     page.click(".people-few button:has-text('Show fewer')")
     assert len(_listed(page)) == 3
     # someone just added is listed, though they are in no photos yet
-    page.fill(".add-person input[aria-label='Name of the person to add']", "Newcomer")
+    page.fill(".add-person input[aria-label='Name to add']", "Newcomer")
     page.click(".add-person button:has-text('Add')")
     page.wait_for_selector("tr[data-person='Newcomer']:not([hidden])")
     # the family's own number, remembered on this computer
@@ -393,7 +393,7 @@ def test_people_with_few_photos_are_hidden_but_never_lost(page):
     page.wait_for_selector(".people-few")
     assert len(_listed(page)) == 23
     page.select_option(".people-few select", "20")
-    page.wait_for_function("document.querySelector('.people-few').innerText.includes('22 people not listed')")
+    page.wait_for_function("document.querySelector('.people-few').innerText.includes('22 names not listed')")
     assert _listed(page) == ["Guest 03"]
     assert not page.errors
 
@@ -420,7 +420,7 @@ def test_a_name_half_typed_survives_the_group_before_it(page):
     first.fill("Alex")
     first.press("Enter")
     second.fill("Rob")
-    _toast(page, "Named 4 faces Alex")
+    _toast(page, "Named 4 pictures Alex")
     page.wait_for_function("!SAVES.total")
     assert page.locator(".facegroup input").nth(0).input_value() == "Rob"
     page.keyboard.type("in")
@@ -446,13 +446,13 @@ def test_look_through_a_big_group_leave_one_out_and_name_the_rest(page):
     card = page.locator(".facegroup").first
     btn = card.locator("button.primary")
     assert btn.inner_text() == "Name all 40"
-    page.wait_for_function("document.querySelector('.group-pages').innerText.includes('Faces 1 to 12 of 40')")
-    card.locator("button[aria-label='More faces']").click()
-    page.wait_for_function("document.querySelector('.group-pages').innerText.includes('Faces 13 to 24 of 40')")
+    page.wait_for_function("document.querySelector('.group-pages').innerText.includes('Pictures 1 to 12 of 40')")
+    card.locator("button[aria-label='More pictures']").click()
+    page.wait_for_function("document.querySelector('.group-pages').innerText.includes('Pictures 13 to 24 of 40')")
     wrong = int(card.locator(".face img").first.get_attribute("src").split("/")[-1])
     card.locator(".face").first.click()
-    card.locator("button[aria-label='Faces before these']").click()
-    page.wait_for_function("document.querySelector('.group-pages').innerText.includes('Faces 1 to 12 of 40')")
+    card.locator("button[aria-label='Pictures before these']").click()
+    page.wait_for_function("document.querySelector('.group-pages').innerText.includes('Pictures 1 to 12 of 40')")
     assert btn.inner_text() == "Name the other 39" and "1 left out" in card.inner_text()
     card.locator("input").fill("Alex")
     btn.click()
@@ -480,7 +480,7 @@ def test_a_guess_at_a_group_takes_one_click(page):
     card = page.locator(".facegroup").first
     assert "Is this Alex?" in card.inner_text()
     card.locator("button:text-is('Yes, name all 3 Alex')").click()
-    _toast(page, "Named 3 faces Alex")
+    _toast(page, "Named 3 pictures Alex")
     assert not page.errors
 
 
@@ -538,7 +538,7 @@ def test_asked_before_looking_for_faces_and_all_of_it_can_be_deleted(page, monke
     card.wait_for()
     assert "face code" in card.inner_text() and "Nothing is uploaded" in card.inner_text()
     card.locator("button.face-no").click()
-    page.wait_for_selector("text=You can start it later on the People page")
+    page.wait_for_selector("text=You can start it later on the Family and friends page")
     page.click("nav.tabs button:has-text('Videos')")
     with page.expect_response("**/api/faces/question"):
         page.click(".logo-btn")
@@ -547,7 +547,7 @@ def test_asked_before_looking_for_faces_and_all_of_it_can_be_deleted(page, monke
     # on the People page it's a button, with the same question first
     page.click("nav.tabs button:has-text('Manage')")
     open_tool(page, "people")
-    page.click(".face-status button:text-is('Look for faces')")
+    page.click(".face-status button:text-is('Find family and friends')")
     why, dialog = page.locator(".modal .face-ask").bounding_box(), page.locator(".modal").bounding_box()
     assert dialog["y"] < why["y"] and why["y"] + why["height"] < dialog["y"] + dialog["height"]  # the words are in the dialog
     page.click(".modal button.face-yes")
@@ -566,7 +566,7 @@ def test_asked_before_looking_for_faces_and_all_of_it_can_be_deleted(page, monke
     go.click()
     _toast(page, "All face data is deleted")
     page.wait_for_function("!document.querySelector('.facegroup')")
-    page.wait_for_selector(".face-status button:text-is('Look for faces')")
+    page.wait_for_selector(".face-status button:text-is('Find family and friends')")
     assert not faces.has_data(lib) and page.locator("button.face-delete-all").count() == 0
     page.wait_for_selector("tr[data-person='Alex']")  # named by hand: still on the photo
     assert not page.errors

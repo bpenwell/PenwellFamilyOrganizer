@@ -17,8 +17,8 @@
   function card(o, box) {
     const answer = (then) => () => { PREF.set(key(), o.unlocked ? 'key' : 'free'); put(box); if (then) then(); };
     const have = `You have ${plural(o.videos, 'long video')}, about ${window.speechHours(o.hours)}${o.videos > 1 ? ' in all' : ''}. `;
-    return h('section', { class: 'speech-offer', 'aria-label': 'Search what people say in your home videos' },
-      h('h2', {}, 'Search what people say in your home videos'),
+    return h('section', { class: 'speech-offer', 'aria-label': 'Search what was said in your home videos' },
+      h('h2', {}, 'Search what was said in your home videos'),
       h('p', {}, have, o.unlocked ? 'Search for "blow out the candles" and find the moment.'
         : 'With a key, you can search for "blow out the candles" and find the moment.'),
       h('p', { class: 'muted small' }, 'English only. Nothing is uploaded.',

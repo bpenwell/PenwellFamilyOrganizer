@@ -80,7 +80,7 @@ def test_without_a_key_it_says_what_a_key_adds(page, app_url, monkeypatch):  # n
     shot(page, "videos-free-phone")
     page.click(".speech-key")
     page.wait_for_selector(".unlock-chip")
-    assert "3 hours of home videos to search by what people say" in page.inner_text(".unlock-waiting")
+    assert "3 hours of home videos to search by what was said" in page.inner_text(".unlock-waiting")
     videos_tab(page, app_url)
     page.wait_for_load_state("networkidle")
     assert page.locator(".speech-offer").count() == 0, "answered"

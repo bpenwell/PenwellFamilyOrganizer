@@ -193,7 +193,7 @@ def collect(lib: Library, names: list[str], pictures: bool, sender: str, details
     everyone = _by_hand(lib)
     want = [everyone[k] for k in dict.fromkeys(str(n).lower() for n in names) if k in everyone]
     if not want:
-        raise CantShare("Select at least one person.")
+        raise CantShare("Select at least one.")
     who, photos = [], {}
     for i, e in enumerate(want):
         pics = [p for p in (_clean(p) for p in (faces.read_crop(lib, r["id"]) for r in _best(e["faces"])) if p) if p] if pictures else []
@@ -238,12 +238,12 @@ def make(lib: Library, names: list[str], pictures: bool, sender: str, details: b
     code = new_code()
     sealed = seal(data, code)
     if len(sealed) > MAX_FILE:
-        raise CantShare("That's too much for one file. Select fewer people.")
+        raise CantShare("That's too much for one file. Select fewer names.")
     folder = downloads()
     os.makedirs(folder, exist_ok=True)
     n = 1
     while True:
-        name = f"Shared people{'' if n == 1 else f' {n}'}{ENDING}"
+        name = f"Shared names{'' if n == 1 else f' {n}'}{ENDING}"
         try:
             with open(os.path.join(folder, name), "xb") as f:
                 f.write(sealed)
@@ -385,7 +385,7 @@ def answer(share_id: str, yes: bool, email: str = "", post=None) -> None:
 
 
 # --------------------------------------------------------------------------- opening one
-NOT_ONE = "That isn't a file with shared people, or it didn't arrive whole. Ask for it again."
+NOT_ONE = "That isn't a file with shared names, or it didn't arrive whole. Ask for it again."
 
 
 def _name(x) -> str:
@@ -440,7 +440,7 @@ def open_file(sealed: bytes, code: str) -> dict:
     try:
         packed = AESGCM(vault._kdf(_plain_code(code), salt, vault.SCRYPT)).decrypt(nonce, body, first)
     except InvalidTag as e:
-        raise CantShare("That code doesn't open this file. Check it with the person who sent it.") from e
+        raise CantShare("That code doesn't open this file. Check it with whoever sent it.") from e
     try:
         z = zlib.decompressobj(31)
         text = z.decompress(packed, MAX_OPEN)

@@ -851,7 +851,7 @@ def test_three_people_can_be_named_without_a_key(on_sale, tmp_path, monkeypatch)
         assert ask("name", [i], who)
         is_now(i, who)
     assert licensing.free_names()["left"] == 0
-    assert not ask("name", [4], "Rose") and "named three people" in licensing.needed("/api/faces/name")
+    assert not ask("name", [4], "Rose") and "given three names" in licensing.needed("/api/faces/name")
     assert ask("name", [4], "mom")  # more faces of the same three people
     assert ask("name", [3], "John")  # a typo put right doesn't use another place
     is_now(3, "John")
@@ -895,18 +895,18 @@ def test_ui_the_free_viewer_names_three_people(page, monkeypatch):
     page.reload()
     page.click(".modal.licence-ask button:has-text('Use the free version')")
     page.evaluate("openTab('people')")
-    page.wait_for_selector(".free-names:has-text('name 3 people without a key')")
+    page.wait_for_selector(".free-names:has-text('name 3 family members or friends without a key')")
     group = page.locator(".facegroup").first
     group.locator("input").fill("Grandma Jo")
     group.locator("input").press("Enter")
     page.wait_for_selector("tr[data-person='Grandma Jo']")
-    page.wait_for_selector(".free-names:has-text('name 2 more people')")
+    page.wait_for_selector(".free-names:has-text('name 2 more without')")
     # a typo put right in the list, and a stranger set aside: no key asked for, no name used up
     box = page.locator("tr[data-person='Grandma Jo'] input").first
     box.fill("Grandma Joan")
     box.press("Enter")
     page.wait_for_selector("tr[data-person='Grandma Joan']")
-    page.wait_for_selector(".free-names:has-text('name 2 more people')")
+    page.wait_for_selector(".free-names:has-text('name 2 more without')")
     fid = lib.conn().execute("SELECT id FROM faces WHERE person IS NULL LIMIT 1").fetchone()[0]
     page.evaluate("id => apiRaw('/api/faces/unknown', {face_ids: [id]})", fid)
     assert not page.locator(".modal.licence-needed").count()

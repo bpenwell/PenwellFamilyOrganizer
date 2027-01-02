@@ -36,8 +36,8 @@ window.licenceCardStatus = () => {
 };
 
 // what anyone can do, and what a key adds: the same two sentences wherever it comes up
-const CAN_LOOK = 'Without a key you can look, search, play home videos, name three people and copy the whole drive for family.';
-const NEEDS_KEY = 'You need a key to add or change things, such as bringing in photos from your phone, naming more people and writing stories.';
+const CAN_LOOK = 'Without a key you can look, search, play home videos, name three family members or friends and copy the whole drive for family.';
+const NEEDS_KEY = 'You need a key to add or change things, such as bringing in photos from your phone, adding more names and writing stories.';
 
 // The box to paste a key in, with room under it to say what's wrong with it.
 function keyField() {
@@ -97,7 +97,7 @@ function unlockWays(st, after, other) {
     const words = () => {
       const r = relative.checked;
       mineBox.hidden = !r;
-      put(buyerLabel, r ? 'Their email (the person who bought it)' : 'Your email (the one your key was sent to)');
+      put(buyerLabel, r ? 'Their email (whoever bought it)' : 'Your email (the one your key was sent to)');
       buyer.setAttribute('aria-label', buyerLabel.textContent);
       put(go, r ? 'Email them' : 'Email me a link');
       put(how, r ? 'They get an email and press Approve.' : 'Open the link in the email, then press Approve.');
@@ -316,7 +316,7 @@ function redrawLocked() {
 }
 
 // A key is needed and this drive has none: enter it, or go on with the free version, which says what it does and doesn't do.
-const FREE_CAN = ['Look through, search and play everything', 'Look for faces and name three people', 'Copy the whole drive for family'];
+const FREE_CAN = ['Look through, search and play everything', 'Find family and friends, and name three of them', 'Copy the whole drive for family'];
 const KEY_ADDS = ['Bring in photos from your phone', 'Name everyone', 'Add stories, tags and dates, by hand or with AI', 'Clear out duplicates and blurry photos'];
 function chooseVersion(st) {
   const list = (cls, items) => h('ul', { class: cls }, items.map((t) => h('li', {}, t)));
@@ -340,7 +340,7 @@ const FEATURE_OF = [
   [/^\/api\/stories/, 'Write down the stories'],
   [/^\/api\/(ai|claude|review)/, 'Let AI help with tags'],
   [/^\/api\/(delete|duplicates|archive|blurry|screenshots|thumbnails)/, 'Archive and delete photos'],
-  [/^\/api\/transcribe/, 'Search what people say in videos'],
+  [/^\/api\/transcribe/, 'Search what was said in videos'],
   [/^\/api\/vault/, 'Hide private photos'],
   [/^\/api\/reorganize/, 'Sort photos into folders'],
   [/^\/api\/(crop|rotate|sharpen)/, 'Crop, turn and sharpen photos'],
@@ -349,21 +349,21 @@ const FEATURE_OF = [
 const COMPARE = [
   ['Look through, search and play everything', true, true],
   ['Copy the whole drive for family', true, true],
-  ['Name people', '3 people', 'Everyone'],
+  ['Name family and friends', '3 names', 'Everyone'],
   ['Bring in photos from your phone', false, true],
   ['Add stories, tags and dates', false, true],
   ['Get help with tags from AI', false, true],
   ['Clear out duplicates and blurry photos', false, true],
-  ['Search what people say in home videos', false, true],
+  ['Search what was said in home videos', false, true],
   ['Crop, sharpen and hide photos', false, true],
 ];
 // what's waiting on this drive, in its own numbers; only things the app has really found
 function waitingFor(m) {
   const n = (v) => Number(v || 0).toLocaleString();
-  return [[m.faces_groups, `${n(m.faces_groups)} ${m.faces_groups === 1 ? 'face' : 'faces'} to name`],
+  return [[m.faces_groups, `${n(m.faces_groups)} ${m.faces_groups === 1 ? 'group' : 'groups'} to name`],
     [m.dupes, `${n(m.dupes)} extra ${m.dupes === 1 ? 'copy' : 'copies'} to clear out`],
     [m.blurry, `${n(m.blurry)} blurry ${m.blurry === 1 ? 'photo' : 'photos'} to check`],
-    [m.speech && m.speech.videos, `${m.speech ? window.speechHours(m.speech.hours) : ''} of home videos to search by what people say`]].filter(([c]) => c > 0).map(([, t]) => t);
+    [m.speech && m.speech.videos, `${m.speech ? window.speechHours(m.speech.hours) : ''} of home videos to search by what was said`]].filter(([c]) => c > 0).map(([, t]) => t);
 }
 function unlockPage(box, st) {
   const waiting = h('div', { class: 'unlock-waiting', hidden: true });
@@ -424,7 +424,7 @@ async function needKey(why, path, different) {
     : h('div', {},
       h('div', { class: 'uw-before' },
         st.key_problem && !different ? h('p', { class: 'warn' }, st.key_problem) : null,
-        /^You've named/.test(why || '') ? h('p', {}, why) : h('p', {}, NEEDS_KEY),
+        /^You've given three/.test(why || '') ? h('p', {}, why) : h('p', {}, NEEDS_KEY),
         h('p', { class: 'row' }, h('button', { class: 'see-all', onclick: () => { shut(); openUnlock(); } }, 'See everything a key adds'), buyLink(st)),
         h('h3', { class: 'licence-have' }, 'Already have a key?')),
       unlockWays(different ? { ...st, key: null } : st, unlocked));

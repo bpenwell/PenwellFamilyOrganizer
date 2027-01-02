@@ -4,7 +4,7 @@
    drive is only read, and nothing anybody set by hand here is replaced. */
 
 const MERGE = { pick: null, photos: false, answers: {}, keep: new Set(), timer: null }; // keep: 'speech' and 'pets' that aren't wanted
-const MERGE_FLOW = ['Select the drive', 'Check the people', 'Add the names', 'Done'];
+const MERGE_FLOW = ['Select the drive', 'Check the names', 'Add the names', 'Done'];
 const MERGE_ACTIVE = ['working', 'paused', 'waiting', 'stopping'];
 
 window.mergeCardStatus = () => 'From another drive in the family';
@@ -58,7 +58,7 @@ function mergeIntro(step, shared) {
   return h('div', { class: 'merge-intro' },
     h('h2', {}, 'Names and tags', shared ? infoTip('The app knows a photo you both have by what is in it. The file name and folder don\'t matter.')
       : infoTip('Also adds tags, event names, dates, favorites and stories. Folders and file names don\'t matter. Hidden photos never come along, and the other drive isn\'t changed.')),
-    h('p', { class: 'muted' }, shared ? `Add the names ${shared} gave to people in your photos.` : 'Add the names someone in the family already gave to the photos you both have.'),
+    h('p', { class: 'muted' }, shared ? `Add the names ${shared} gave to family and friends in your photos.` : 'Add the names someone in the family already gave to the photos you both have.'),
     h('ol', { class: 'ph-flow', 'aria-label': 'Steps' }, [shared ? 'Open the file' : MERGE_FLOW[0], ...MERGE_FLOW.slice(1)].map((s, i) => h('li', { class: i < step ? 'done' : i === step ? 'now' : '', 'aria-current': i === step ? 'step' : null },
       h('span', { class: 'ph-flow-dot', 'aria-hidden': 'true' }, i < step ? icon('check') : String(i + 1)), h('span', {}, s)))));
 }
@@ -74,7 +74,7 @@ const mergeImport = (volume_id) => { Object.assign(PH, { dismissed: true, pickNe
 function mergePick(box, info, look, reload) {
   if (!info.drives.some((d) => d.volume_id === MERGE.pick)) MERGE.pick = info.drives.length === 1 ? info.drives[0].volume_id : null;
   const go = h('button', { class: 'primary merge-look', disabled: !MERGE.pick || !!info.busy, onclick: async (e) => { if (MERGE.photos) { mergeImport(MERGE.pick); return; } await busy(e.currentTarget, 'Starting…', () => mergeLook(MERGE.pick)); reload(); } });
-  const says = () => { go.textContent = MERGE.photos ? 'Select folders to copy' : 'Check the people'; };
+  const says = () => { go.textContent = MERGE.photos ? 'Select folders to copy' : 'Check the names'; };
   says();
   const what = (photos, title, text) => h('label', { class: 'clone-drive merge-what', 'data-photos': String(photos) }, h('input', { type: 'radio', name: 'merge-what', checked: MERGE.photos === photos, onchange: () => { MERGE.photos = photos; says(); } }),
     h('span', { class: 'clone-drive-text' }, h('b', {}, title), h('span', { class: 'small muted' }, text)));
@@ -91,7 +91,7 @@ function mergePick(box, info, look, reload) {
     h('div', { class: 'row' }, go, h('button', { onclick: reload }, 'Look again')),
     info.busy ? h('p', { class: 'small warn' }, info.busy) : null,
     h('div', { class: 'merge-file' }, h('h3', {}, 'Did someone email you a file?'), h('p', { class: 'small muted' }, 'You don\'t need their drive.'),
-      h('button', { class: 'share-open-btn', onclick: () => window.openShared() }, 'Open shared people')),
+      h('button', { class: 'share-open-btn', onclick: () => window.openShared() }, 'Open shared names')),
     mergeDiffersLine(info, reload),
     mergeUndoLine(info, reload));
 }
@@ -122,7 +122,7 @@ function mergeAsk(e, label, changed, shared) {
   const now = () => MERGE.answers[e.name] || e.answer || {};
   const other = h('input', { type: 'text', 'aria-label': `Name for ${e.name} from ${label}`, value: now().name || e.new_name, oninput: () => { MERGE.answers[e.name] = { as: 'new', name: other.value }; } });
   const nameBox = h('label', { class: 'merge-newname small' }, 'Call them ', other);
-  const btns = [['same', 'Same person'], ['new', e.here && e.here.toLowerCase() === e.name.toLowerCase() ? 'Two different people' : 'Different people'], ['skip', 'Leave out']].map(([as, text]) =>
+  const btns = [['same', 'Yes, the same'], ['new', e.here && e.here.toLowerCase() === e.name.toLowerCase() ? 'No, two with this name' : 'No, someone else'], ['skip', 'Leave out']].map(([as, text]) =>
     h('button', { 'data-as': as, onclick: () => { MERGE.answers[e.name] = as === 'new' ? { as, name: other.value } : { as }; draw(); changed(); } }, text));
   const draw = () => {
     btns.forEach((b) => { const on = now().as === b.dataset.as; b.classList.toggle('primary', on); b.setAttribute('aria-pressed', on); });
@@ -134,7 +134,7 @@ function mergeAsk(e, label, changed, shared) {
       h('figure', {}, mergeFace(e.face ? `/merge-face/${e.face}` : null, e.name), h('figcaption', {}, h('b', {}, e.name), h('span', { class: 'small muted' }, shared ? `from ${label}` : `on ${label}`))),
       h('span', { class: 'merge-q', 'aria-hidden': 'true' }, '?'),
       h('figure', {}, mergeFace(e.here_face ? `/face/${e.here_face}` : null, e.here), h('figcaption', {}, h('b', {}, e.here), h('span', { class: 'small muted' }, shared ? 'in your library' : 'on this drive')))),
-    h('div', { class: 'merge-say' }, h('p', {}, h('b', {}, 'Is this the same person?'), ' ', h('span', { class: 'muted' }, e.why)), h('div', { class: 'row' }, btns), nameBox));
+    h('div', { class: 'merge-say' }, h('p', {}, h('b', {}, 'Are these the same?'), ' ', h('span', { class: 'muted' }, e.why)), h('div', { class: 'row' }, btns), nameBox));
 }
 
 function mergePeople(box, look, info, reload) {
@@ -163,16 +163,16 @@ function mergePeople(box, look, info, reload) {
   put(box, mergeIntro(1, look.shared && look.label),
     look.pictures_wait ? sharedWait(look, reload, none) : null,
     useless && look.shared ? null : h('div', { class: 'panel merge-counts' },
-      look.shared && none ? h('div', { class: 'small' }, `None of the photos ${look.label} named are in your library. The app will look for these people in your photos.`) : null,
+      look.shared && none ? h('div', { class: 'small' }, `None of the photos ${look.label} named are in your library. The app will look for them in your photos.`) : null,
       none ? null : gets,
       none ? null : mergeKeep(look, count),
       look.only_there && !look.shared ? h('div', { class: 'small muted merge-only' }, h('span', {}, `${plural(look.only_there, 'photo')} ${look.only_there === 1 ? 'is' : 'are'} only on ${look.label}.`),
         h('button', { class: 'link merge-import', onclick: () => mergeImport(look.volume_id) }, 'Copy some of them too')) : null),
-    useless && !look.pictures_wait ? h('p', { class: 'warn' }, look.shared ? `None of the photos ${look.label} named are in this library, so the names have nowhere to go. ${look.pictures ? 'Import the photos first, then open the file again.' : `Ask ${look.label} for a file with face pictures: with those, the app can look for the people in your own photos.`}` : `None of the photos on ${look.label} are in this library yet. Import them first, so the names have photos to go on.`) : null,
-    ask.length ? h('section', {}, h('h3', {}, plural(ask.length, 'person', 'people'), ' to check', infoTip(`“Dad” ${look.shared ? 'in their file' : 'on their drive'} may be someone else on yours. “Leave out” brings in nothing about that person, and you can do this again later.`)), ask.map((e) => mergeAsk(e, look.label, changed, look.shared))) : null,
-    fresh.length ? h('section', {}, h('h3', {}, `New here: ${plural(fresh.length, 'person', 'people')}`), chips(fresh)) : null,
-    same.length ? h('section', {}, h('h3', {}, `${look.shared ? 'You know them already' : 'Known on both'}: ${plural(same.length, 'person', 'people')}`, infoTip(look.shared ? 'Their faces look alike, or the same face has this name in your library too.' : 'Their faces look alike, or the same face has this name on both drives.')), chips(same),
-      h('details', { class: 'small merge-fix' }, h('summary', {}, 'One of these isn\'t the same person'), same.map((e) => mergeAsk({ ...e, why: '', answer: e.answer || { as: 'same' } }, look.label, changed, look.shared)))) : null,
+    useless && !look.pictures_wait ? h('p', { class: 'warn' }, look.shared ? `None of the photos ${look.label} named are in this library, so the names have nowhere to go. ${look.pictures ? 'Import the photos first, then open the file again.' : `Ask ${look.label} for a file with face pictures: with those, the app can look for them in your own photos.`}` : `None of the photos on ${look.label} are in this library yet. Import them first, so the names have photos to go on.`) : null,
+    ask.length ? h('section', {}, h('h3', {}, plural(ask.length, 'name'), ' to check', infoTip(`“Dad” ${look.shared ? 'in their file' : 'on their drive'} may be someone else on yours. “Leave out” brings in nothing about them, and you can do this again later.`)), ask.map((e) => mergeAsk(e, look.label, changed, look.shared))) : null,
+    fresh.length ? h('section', {}, h('h3', {}, `New here: ${plural(fresh.length, 'name')}`), chips(fresh)) : null,
+    same.length ? h('section', {}, h('h3', {}, `${look.shared ? 'You know them already' : 'Known on both'}: ${plural(same.length, 'name')}`, infoTip(look.shared ? 'They look alike, or the same picture has this name in your library too.' : 'They look alike, or the same picture has this name on both drives.')), chips(same),
+      h('details', { class: 'small merge-fix' }, h('summary', {}, 'One of these isn\'t a match'), same.map((e) => mergeAsk({ ...e, why: '', answer: e.answer || { as: 'same' } }, look.label, changed, look.shared)))) : null,
     h('div', { class: 'row merge-actions' }, useless ? null : go, look.shared ? h('button', { onclick: () => window.openShared() }, 'Open another file') : h('button', { onclick: async () => { await mergeLook(look.volume_id); reload(); } }, 'Look again'), left),
     useless ? null : mergeKeyLine(),
     useless ? null : h('p', { class: 'small muted' }, look.shared ? 'Names you gave yourself stay. You can undo all of it afterwards.' : 'No photos are copied. Names and tags you set yourself stay. You can undo all of it afterwards.'));
@@ -196,9 +196,9 @@ function mergeKeyLine() {
 
 // a shared file has pictures of people, and nobody here said yes to looking for faces yet
 function sharedWait(look, reload, none) {
-  return h('div', { class: 'panel merge-wait' }, h('b', {}, none ? 'Look for these people in your photos?' : 'Look for these people in your other photos too?'),
+  return h('div', { class: 'panel merge-wait' }, h('b', {}, none ? 'Look for them in your photos?' : 'Look for them in your other photos too?'),
     h('p', { class: 'small' }, `${look.label} sent face pictures. The app can use them once you say yes to looking for faces. ${none ? 'You have none of the same photos, so the names can only be added that way.' : 'Without that, names go only on photos you both have.'}`),
-    h('button', { class: 'merge-yes-faces', onclick: () => askForFaces(async () => { await guard(() => api('/api/share/open', { again: true })); reload(); }) }, 'Look for faces…'));
+    h('button', { class: 'merge-yes-faces', onclick: () => askForFaces(async () => { await guard(() => api('/api/share/open', { again: true })); reload(); }) }, 'Find family and friends…'));
 }
 
 // ---------------------------------------------------------------- the job and what came of it
@@ -220,7 +220,7 @@ function mergeProgress(box, job) {
   const pct = job.total ? Math.min(100, Math.round((100 * job.done) / job.total)) : 0;
   ui.querySelector('.bar').setAttribute('aria-valuenow', pct);
   ui.querySelector('.bar i').style.width = `${pct}%`;
-  ui.querySelector('.merge-far').textContent = job.total && job.done >= job.total ? 'Checking the other faces against the new names…'
+  ui.querySelector('.merge-far').textContent = job.total && job.done >= job.total ? 'Checking everyone else against the new names…'
     : job.total ? [`${pct}%`, jobCounts(job), job.state === 'working' ? fmtEta(job.eta_seconds) : ''].filter(Boolean).join(' · ') : 'Getting ready…';
 }
 
@@ -242,17 +242,17 @@ function mergeResult(box, job, info, reload) {
   }
   const whole = job.state === 'done';
   const none = !r.photos && !r.pictures && !r.people && !r.stories && !r.event_names;
-  const tally = [[r.people_named, 'person', 'people'], [r.faces, 'face', 'faces'], [r.tags, 'tag', 'tags'], [r.event_names, 'event name', 'event names'], [r.dates, 'fixed date', 'fixed dates'],
+  const tally = [[r.people_named, 'name', 'names'], [r.faces, 'picture', 'pictures'], [r.tags, 'tag', 'tags'], [r.event_names, 'event name', 'event names'], [r.dates, 'fixed date', 'fixed dates'],
     [r.stories, 'story', 'stories'], [r.favorites, 'favorite', 'favorites'], [r.transcripts, 'video with its text', 'videos with their text']].filter(([n]) => n);
   put(box, mergeIntro(whole ? 4 : 2, job.shared && job.from), h('div', { class: 'panel clone-done merge-done' },
     h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, whole ? icon('check') : '!'), h('b', {}, !whole ? 'Stopped. What was added so far is kept.' : none ? (info.differs ? `There's nothing new to add from ${job.from}` : (job.kept_back || []).length ? `There's nothing else new from ${job.from}` : `You already have everything from ${job.from}`) : !job.shared ? `The names from ${job.from} are on your photos. No photos were copied`
-      : r.photos ? `The names from ${job.from} are on your photos` : `The app now knows the people ${job.from} shared`)),
+      : r.photos ? `The names from ${job.from} are on your photos` : `The app now knows everyone ${job.from} shared`)),
     none ? null : h('div', { class: 'clone-tally' }, tally.map(([n, one, many]) => h('div', {}, h('b', {}, n.toLocaleString()), h('span', {}, n === 1 ? one : many)))),
     r.kept && !info.differs ? h('p', { class: 'small' }, `In ${plural(r.kept, 'place')} you had set something else yourself. Yours stayed.`) : null,
     mergeDiffersLine(info, reload),
-    r.pictures ? h('p', { class: 'small' }, r.photos ? 'The app is looking for these people in your other photos too.' : 'It is looking for them in your photos.') : null,
+    r.pictures ? h('p', { class: 'small' }, r.photos ? 'The app is looking for them in your other photos too.' : 'It is looking for them in your photos.') : null,
     r.only_there && !job.shared ? h('p', { class: 'small muted' }, `${plural(r.only_there, 'photo')} on ${job.from} ${r.only_there === 1 ? 'isn\'t' : 'aren\'t'} here. To add ${r.only_there === 1 ? 'its' : 'their'} names, import ${r.only_there === 1 ? 'it' : 'them'} and do this again.`) : null,
-    h('div', { class: 'row' }, whole ? h('button', { class: 'primary merge-see', onclick: () => leave(() => { S.sub = null; openTab('people'); }) }, 'See the people') : h('button', { class: 'primary', onclick: () => leave(reload) }, 'Carry on'),
+    h('div', { class: 'row' }, whole ? h('button', { class: 'primary merge-see', onclick: () => leave(() => { S.sub = null; openTab('people'); }) }, 'See family and friends') : h('button', { class: 'primary', onclick: () => leave(reload) }, 'Carry on'),
       whole ? h('button', { onclick: () => leave(reload) }, job.shared ? 'Another file or drive' : 'Another drive') : null),
     mergeUndoLine(info, reload)));
 }
@@ -260,7 +260,7 @@ function mergeResult(box, job, info, reload) {
 // ---------------------------------------------------------------- where the two drives disagree
 function mergeDiffersLine(info, reload) {
   if (!info.differs) return null;
-  return h('div', { class: 'merge-differs-line' }, h('span', {}, `In ${plural(info.differs, 'place')} the other person has a different answer. Yours stayed.`),
+  return h('div', { class: 'merge-differs-line' }, h('span', {}, `In ${plural(info.differs, 'place')} they have a different answer. Yours stayed.`),
     h('button', { class: 'merge-compare', onclick: () => { MERGE.differs = true; reload(); } }, 'Compare them'));
 }
 

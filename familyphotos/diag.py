@@ -102,7 +102,7 @@ def _where(tid: int | None) -> list[str]:
 
 def _job_name(stack: list[str]) -> str:
     for line in reversed(stack):
-        for mod, label in (("faces.py", "Looking for faces"), ("scanner.py", "Looking for new photos"), ("dupes.py", "Duplicates and deleting"),
+        for mod, label in (("faces.py", "Finding family and friends"), ("scanner.py", "Looking for new photos"), ("dupes.py", "Duplicates and deleting"),
                            ("blur.py", "Looking for blurry photos"), ("posters.py", "Video thumbnails"), ("doclook.py", "Document thumbnails"), ("transcribe.py", "Speech to text"),
                            ("claude_tags.py", "AI tags"), ("thumbcache.py", "Photo thumbnails"),
                            ("server.py", "Your change in the app")):

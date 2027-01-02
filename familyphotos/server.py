@@ -989,9 +989,9 @@ def _start_bestshot(lib: Library) -> None:
 BLURRY_SHOW = {
     "all": "All",
     "sharper": "Has a sharper copy or look-alike",
-    "nopeople": "No people in it",
-    "maybe": "Maybe people",
-    "people": "Has people",
+    "nopeople": "No one in it",
+    "maybe": "Maybe someone",
+    "people": "Someone in it",
     "small": "Small pictures (under 1 megapixel)",
 }
 
@@ -1377,7 +1377,7 @@ def manage_summary(lib: Library, wait: float = MANAGE_WAIT, again: bool = False)
             f" SUM(person_source='suggested') s FROM faces f WHERE status='ok' AND {faces.LIVE}").fetchone()
         out["faces_groups"], out["faces_guesses"] = r[0] or 0, r[1] or 0
         if lib.meta_get("faces_enabled", "0") != "1" and not (r[0] or r[1]):
-            raise LookupError("Face finding isn't included in this copy of the app.")
+            raise LookupError("Finding family and friends isn't included in this copy of the app.")
     except Exception:  # faces never turned on: nothing to name yet
         out["faces_groups"] = out["faces_guesses"] = None
     # ... and the People step says they aren't, where this copy of the app can find them
@@ -1758,7 +1758,7 @@ def share_post(path: str, body: dict) -> dict:
     try:
         if path == "/api/share/make":
             if body.get("agreed") is not True:
-                raise ApiError(400, "Tick the box first: the people in it should be fine with being shared.")
+                raise ApiError(400, "Tick the box first: everyone in it should be fine with being shared.")
             return sharefile.make(lib, body.get("people") if isinstance(body.get("people"), list) else [], body.get("pictures") is not False, str(body.get("from") or ""), body.get("details") is True)
         if path == "/api/share/show":
             sharefile.show(body.get("file"))
@@ -2567,13 +2567,13 @@ def start_faces(redo_all: bool = False, refresh_only: bool = False) -> dict:
         raise ApiError(400, sup["reason"])
     with STATE.lock:
         if not refresh_only and not faces.agreed(lib):  # inside the lock: "Delete all face data" takes the yes back under it
-            raise ApiError(409, "Say yes to looking for faces first. You'll find the question on the People page.")
+            raise ApiError(409, "Say yes to looking for faces first. You'll find the question on the Family and friends page.")
         if STATE.scanning():
-            raise ApiError(409, "The app is looking for new photos. It looks for faces by itself after that.")
+            raise ApiError(409, "The app is looking for new photos. It finds family and friends by itself after that.")
         if STATE.faces and STATE.faces.active:
             return {"started": False, "running": True}
         if STATE.merging and STATE.merging.running():
-            raise ApiError(409, "Names and tags from another drive are being brought in. Faces are checked when that's done.")
+            raise ApiError(409, "Names and tags from another drive are being brought in. Everyone is checked when that's done.")
         extra = {"refresh_only": True} if refresh_only else {}
         STATE.faces = faces.FaceJob(Library(lib.drive_root, lib.lib_dir), redo_all=redo_all, **extra).start()
     return {"started": True}
@@ -2731,7 +2731,7 @@ def faces_delete(body: dict) -> dict:
         job._thread.join(60)  # not while holding the lock: the job may be waiting for it
     with STATE.lock:
         if STATE.moving_files() or (STATE.faces and STATE.faces.active):
-            raise ApiError(409, "The app is still stopping the search for faces. Try again in a minute.")
+            raise ApiError(409, "The app is still stopping the search for family and friends. Try again in a minute.")
         STATE.faces = None
         return faces.delete_all(lib)
 
@@ -4339,7 +4339,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "name": name, "names": [name], "added": [name]})
             new = re.sub(r"\s+", " ", (body.get("rename_to") or name).strip())
             if people.several_people(new):
-                raise ApiError(400, f'"{new}" looks like several people. Use one name per person; '
+                raise ApiError(400, f'"{new}" looks like several names. Give each one its own; '
                                     "to fix a name like this, use Split.")
             target = people.find(lib, new)
             if target and people._key(target) != people._key(name) and not body.get("merge"):
@@ -4935,7 +4935,7 @@ def _busy_writing() -> bool:
         STATE.printed and STATE.printed.active and STATE.printed.ctl.status()["state"] == "working")
 
 
-SUGGEST_KINDS = {"People": "Person", "Pets": "Pet", "Places": "Place", "Events": "Event",
+SUGGEST_KINDS = {"People": "Name", "Pets": "Pet", "Places": "Place", "Events": "Event",
                  "Activities": "Activity", "Things": "Thing", "Setting": "Setting"}
 
 

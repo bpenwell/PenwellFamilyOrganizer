@@ -407,19 +407,19 @@ def people_plan(src: Library, dst: Library, pairs, extra: dict | None = None) ->
             if _born_apart(*born):
                 e.update(kind="ask", why="The birth dates are different.")
             elif differ and differ >= agree:
-                e.update(kind="ask", why="The same face has another name here.")
+                e.update(kind="ask", why="The same picture has another name here.")
             elif like is not None and like < OTHER_LOOKS and not agree:
-                e.update(kind="ask", why="Their faces don't look alike.")
+                e.update(kind="ask", why="They don't look alike.")
             elif agree or (like is not None and like >= SAME_LOOKS) or (len(born[0]) == 10 and born[0] == born[1]):
                 e["kind"] = "same"
             elif not ours.get(t):
                 e["kind"] = "same"  # only a name here, on no photo at all
             else:
-                e.update(kind="ask", why="The name is the same, but the app can't tell if the person is.")
+                e.update(kind="ask", why="The name is the same, but the app can't tell if they are the same.")
         else:
             maybe, why = None, ""
             if same:
-                maybe, why = same.most_common(1)[0][0], "The same face has this name here."
+                maybe, why = same.most_common(1)[0][0], "The same picture has this name here."
             else:
                 nick = lambda r: {people._key(x) for x in ((r and r["aliases"]) or "").split(",") if x.strip()}  # noqa: E731
                 maybe = next((m["name"] for mk, m in mine.items() if k in nick(m) or mk in nick(info.get(k))), None)
@@ -427,7 +427,7 @@ def people_plan(src: Library, dst: Library, pairs, extra: dict | None = None) ->
                 if not maybe and look:
                     mk = max(look, key=look.get)
                     if look[mk] >= OTHER_NAME and mk not in {people._key(x) for x in theirs}:
-                        maybe, why = here.get(mk), "Their faces look alike."
+                        maybe, why = here.get(mk), "They look alike."
             e.update({"kind": "ask", "here": maybe, "why": why} if maybe else {"kind": "new"})
         if e["here"]:
             e["here_photos"] = ours.get(e["here"], 0)
@@ -470,7 +470,7 @@ def decide(dst: Library, plan: list[dict], answers: dict, label: str = "") -> di
             if not name:
                 name = free_name(dst, e["name"], label) if people.find(dst, e["name"]) else e["name"]
             if name != e["name"] and people.several_people(name):
-                raise CantMerge(f'"{name}" looks like several people. Use one name per person.')
+                raise CantMerge(f'"{name}" looks like several names. Give each one its own.')
             # a name given in an earlier run is that same person again
             if people.find(dst, name) and name != a.get("known") or people._key(name) in taken:
                 raise CantMerge(f'There is already somebody called "{name}" here. Give {e["name"]} another name.')
