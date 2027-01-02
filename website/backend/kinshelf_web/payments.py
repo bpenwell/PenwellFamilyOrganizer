@@ -136,8 +136,8 @@ class StripePayments:
                  "not ownership of the software. " if tier else "")
                 + "For buyers in the United States only. "
                 + ("Your drive ships within about a week, and we email you when it does. " if drive else "")
-                + f"Sold by {SELLER}. By paying you agree to the terms "
-                f"({site_url}/terms) and the refund policy ({site_url}/refunds).")}},
+                # Stripe shows Markdown links here (docs.stripe.com/payments/checkout/custom-components, "Customize text and policies")
+                + f"Sold by {SELLER}. By paying you agree to the [terms]({site_url}/terms) and the [refund policy]({site_url}/refunds).")}},
         }
         if drive:
             p["shipping_address_collection"] = {"allowed_countries": list(shop.get("ship_to") or ["US"])}
