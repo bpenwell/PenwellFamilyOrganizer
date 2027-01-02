@@ -254,7 +254,7 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
   so the page can say which link sold something. The first 40 names a day are kept apart. Each step is counted under the link's name too
   (`ref:<name>:<event>`), and a visit also as `on-windows`, `on-phone`, `on-mac` or `on-other`, told from the browser's User-Agent.
 * **Ads** use the names `ad-full`, `ad-tapes`, `ad-story`, `ad-bill` and `ad-names`, with `-2`, `-3`… for a later round. The home page tells the maker's own story
-  (free download); `site/hero.js` puts the words and picture of `ad-story` ("my dad's photos") and `ad-tapes` at the top; `ad-full` and `ad-bill` are sent on to `/phone-photos` (`PAGE_ADDRESS_JS` in `infra/`, and `dev_server.py`).
+  (free download); `site/hero.js` puts the words and picture of `ad-story` ("my dad's photos"), `ad-names` ("Keep the names") and `ad-tapes` at the top; `ad-full` and `ad-bill` are sent on to `/phone-photos` (`PAGE_ADDRESS_JS` in `infra/`, and `dev_server.py`).
   Each page is for one kind of visitor and has one main button: keep it that way, and give a new audience a page of its own instead of another part on the home page. The ads' own pictures are in `site/assets/ads/`, where Meta fetches them from (no page links to them). There is no advertising pixel on the site: ads are judged from these counts.
 * **Money** counts live, paid orders only, without sales tax. Test cards and refunds never count; a refund takes off Stripe's fee.
   Part refunds made in Stripe aren't seen. Costs are in [`backend/costs.json`](backend/costs.json), which the margin test reads too.
