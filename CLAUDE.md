@@ -17,6 +17,7 @@ place names from the family's library. Test data comes from `tests/sample_drive.
   website, pricing, checkout, email or launch work.
 * **The goal, sales numbers and launch plans are private** and never go in this repo, its issues or pull requests. In the owner's Claude project they are in
   `/mnt/project-files/business/orders-goal.md` (read it first when it's there); the plans are in the private repo `HandDownDrive-Plans`.
+  Who we build for, and what we only guess about them, is beside it in `target-customer.md`: read it before changing what a visitor or a new user sees. The ad tests are in `ad-test-plan.md`.
 * **Shipping:** a merge to `main` is a release. App changes with a `changes/` file publish a new version by themselves; `website/` and `infra/` changes
   deploy the live shop by themselves in about 5 minutes. A merge never waits for the Mac checks (the owner asked for this): Windows and Linux passing is enough. A Mac check that failed still gets fixed. Open work is in the GitHub issues, `P0` to `P3`; `needs owner` waits for the owner.
 
