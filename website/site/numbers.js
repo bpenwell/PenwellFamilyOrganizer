@@ -198,6 +198,7 @@ function drawSlice(d) {
   // money: the 20% floor each drive has to keep, and the 30% rule once ads are paid for
   const any = s.orders || s.upgrades || s.upgrades_back || s.refunded || s.disputed;
   const after = s.left - d.ads, margin = s.revenue ? after / s.revenue : null, ok = margin !== null && margin >= d.rules.after_ads;
+  if ((d.experiments || []).length) out.push(el("div", { class: "part", id: "experiments" }, el("h2", {}, "Experiments"), el("span", { class: "aside" }, "Since each one started")), ...d.experiments.map(drawExperiment));
   out.push(part("pages", "How each page did", d), ...drawPages(d.pages || []));
   out.push(part("money", "Money", d));
   if (!any && !d.ads) out.push(box("What's left after costs", null, hint("No orders and no ad costs in these days. Once there are, this shows what is left of the money."), s.test_orders ? hint(`${plural(s.test_orders, "test order")} not counted.`) : null));
@@ -232,6 +233,24 @@ function drawSlice(d) {
   $("#slice").replaceChildren(...out);
   $("#yours").replaceChildren(yours(d));
   github(d.download_url);
+}
+
+// An experiment: visitors from an ad are split between versions of a page (backend experiments.py). The rule for calling it was set before it started.
+function drawExperiment(x) {
+  const first = x.versions[0], won = x.versions.find((v) => v.id === x.winner), sure = (v) => v.chance === null ? "" : v.computer < x.enough ? "too early" : `${Math.round(v.chance * 100)}%`;
+  const verdict = { waiting: () => hint(`Too early to say. Every version needs ${num(x.enough)} visits on a computer, and the one with the fewest has ${num(x.to_go)} to go.`),
+    won: () => state(true, `${won.name} won. It's ${Math.round(won.chance * 100)}% sure to beat ${first.name}.`), today_won: () => state(true, `${first.name} did better than the rest. Keep it.`),
+    close: () => hint(`Close. Look again as visits come in, for at most ${num(x.to_go)} more on a computer for each version.`), no_winner: () => state(true, `No clear winner. ${first.name} stays, and the next idea gets its turn.`) }[x.verdict]();
+  const row = (name, c, v) => [name, num(c.visits), num(c.computer), num(c.stayed_computer), num(c.downloads_computer), ...(v ? [v.rate === null ? "" : `${pct(v.rate)} (${pct(v.low)} to ${pct(v.high)})`, sure(v)] : []), num(c.sent), num(c.pricing), num(c.checkouts), num(c.orders)];
+  const heads = ["#Visits", "#On a computer", "#Stayed 10 seconds", "#Downloaded"], tail = ["#Link sent from a phone", "#Saw the prices", "#Went to pay", "#Paid"];
+  return el("section", { class: "box links" }, el("h3", {}, x.name),
+    el("p", { class: "sub" }, `${x.running ? "Running since" : "Not splitting visitors now. Started"} ${day(x.started)}, for links that start with ${x.links.join(" or ")}. What decides: how many visits on a computer press download.`), verdict,
+    x.uneven ? state(false, "The visits aren't split the way they should be. Something may be broken.") : null,
+    bars(x.versions.map((v) => ({ name: v.name, value: v.rate || 0, label: v.rate === null ? "No visits yet" : pct(v.rate), tip: `${num(v.downloads_computer)} of ${num(v.computer)} visits on a computer` })), { max: Math.max(.05, ...x.versions.map((v) => v.rate || 0)), what: "Visits on a computer that pressed download" }),
+    table(["Version", ...heads, "#Of visits on a computer", "#Chance it beats the first", ...tail], x.versions.map((v) => row(`${v.name} (${v.share}%)`, v, v))),
+    more("Each ad by itself", table(["Link", "Version", ...heads, ...tail], x.versions.flatMap((v) => v.links.map((l) => { const r = row(l.link, l); return [r[0], v.name, ...r.slice(1)]; })))),
+    more("About these counts", hint("\"Stayed 10 seconds\" and \"Downloaded\" are of visits on a computer, because the app needs one. The range is where the real share lies 95 times in 100."),
+      hint(`The first version is the page as it was. A version wins when it's ${(x.win * 100).toFixed(1)}% sure to beat it, and every version has ${num(x.enough)} visits on a computer. Without a winner at ${num(x.stop)}, the first one stays. When it's decided, the rest is cleaned up: issue ${x.issue} on GitHub.`)));
 }
 
 // How each page did, on computers (the app needs one): the landing pages first, then one line for each link.

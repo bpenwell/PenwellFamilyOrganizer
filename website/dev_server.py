@@ -25,6 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "backend"))
 
+from kinshelf_web import experiments, numbers  # noqa: E402
 from kinshelf_web.app import App, Request  # noqa: E402
 from kinshelf_web.config import Settings  # noqa: E402
 from kinshelf_web.licence import new_private_key  # noqa: E402
@@ -32,6 +33,7 @@ from kinshelf_web.numbers import make_link  # noqa: E402
 
 SITE = HERE / "site"
 LOCAL = HERE / ".local"
+RUNNING = experiments.load()
 
 
 LOCAL_ONLY = ("mock-checkout.html", "dev-inbox.html")   # never deployed
@@ -59,6 +61,15 @@ def make_handler(app):
             if path == "/" and re.match(r"ad-(full|bill)(-|$)", dict(urllib.parse.parse_qsl(url.query)).get("ref", "").lower()):
                 self.send_response(302)   # the phone ads have a page of their own
                 self.send_header("Location", "/phone-photos?" + url.query)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            query = urllib.parse.parse_qsl(url.query, keep_blank_values=True)
+            split = experiments.send_to(RUNNING, path, dict(query).get("ref", ""), self.client_address[0], self.headers.get("User-Agent", ""))
+            if split:   # an experiment's visitor: on to their version of the page
+                self.send_response(302)
+                self.send_header("Location", split[0] + "?" + urllib.parse.urlencode([(k, split[1] if k == "ref" else v) for k, v in query]))
+                self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
@@ -111,6 +122,11 @@ def dev_licence_key():
         LOCAL.mkdir(parents=True, exist_ok=True)
         f.write_text(new_private_key(), "utf-8")
     return f.read_text("utf-8").strip()
+
+
+# what the numbers page shows with --sample while no real experiment is on
+SAMPLE_EXPERIMENT = {"id": 9, "name": "Made-up experiment", "started": "2026-01-01", "running": True, "issue": 1, "page": "/", "refs": ["ad-tapes"], "enough": 110, "stop": 220,
+                     "versions": [{"id": "a", "name": "Home page", "page": "/", "share": 50}, {"id": "b", "name": "Phone photos page", "page": "/phone-photos", "share": 50}]}
 
 
 def sample_data(path, now=None):
@@ -169,6 +185,11 @@ def sample_data(path, now=None):
         at = int(now - i * day / 2)
         st._notes[f"{at * 1000:013d}-sample"] = {"id": f"{at * 1000:013d}-sample", "at": at, "kind": kind,
                                                 **({"cents": cents} if cents is not None else {})}
+    for v, page, pcs, stayed, got in (("a", "home", 12, 4, 1), ("b", "phone-photos", 11, 7, 2)):
+        for i in range(11):
+            d, name = day_of(now - i * day), f"ref:ad-tapes-2-x9{v}"
+            st._stats[d].update({name: pcs + 7, name + ":on-windows": pcs, name + ":on-phone": 7, name + ":download": got + 1, name + ":download-pc": got, name + ":sent": 1, name + ":pricing": got})
+            st._page_stats.setdefault(f"{d}#{page}.pc", {}).update({name + ":open": pcs, name + ":t10": stayed})
     st._saved()
 
 
@@ -190,6 +211,7 @@ def main(argv=None):
     store_path = LOCAL / ("sample-store.json" if a.sample else "store.json")
     if a.sample:
         sample_data(store_path)
+        numbers.EXPERIMENTS = RUNNING or [SAMPLE_EXPERIMENT]
     s = Settings(site_url=site_url, store="file", store_path=str(store_path), support_email="owner@example.com",
                  numbers_email="owner@example.com",
                  orders_email="owner@example.com",   # so the "drive order to ship" emails show in the mock mailbox too

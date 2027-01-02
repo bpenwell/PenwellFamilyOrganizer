@@ -315,13 +315,13 @@ def test_the_api_gets_the_real_visitor_address():
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node")
 def test_page_addresses_go_without_html_and_old_links_still_work():
-    from handdowndrive_infra.site_stack import PAGE_ADDRESS_JS
+    from handdowndrive_infra.site_stack import address_js
     cases = [["/", {}], ["/contact", {}], ["/styles.css", {}], ["/assets/og.png", {}],
              ["/contact.html", {}], ["/index.html", {}], ["/thanks.html", {"session": {"value": "ord_1"}, "a": {"value": ""}}],
              ["/contact/", {}], ["/x.html", {"r": {"value": "1", "multiValue": [{"value": "1"}, {"value": "2"}]}}],
              ["//evil.example/a.html", {}], ["/\\\\evil.example/", {}],
              *(["/", {"ref": {"value": r}, "fbclid": {"value": "x"}}] for r in ("ad-full-2", "AD-BILL", "ad-story-2", "ad-fuller")), ["/prices", {"ref": {"value": "ad-full"}}]]
-    js = PAGE_ADDRESS_JS + f"""console.log(JSON.stringify({json.dumps(cases)}.map(function (c) {{
+    js = address_js([]) + f"""console.log(JSON.stringify({json.dumps(cases)}.map(function (c) {{
       var r = handler({{ request: {{ uri: c[0], querystring: c[1] }} }});
       return r.statusCode ? r.statusCode + ' ' + r.headers.location.value : r.uri; }})))"""
     out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
@@ -329,6 +329,30 @@ def test_page_addresses_go_without_html_and_old_links_still_work():
                    "301 /contact", "301 /", "301 /thanks?session=ord_1&a", "301 /contact", "301 /x?r=1&r=2",
                    "301 /evil.example/a", "301 /evil.example",
                    "302 /phone-photos?ref=ad-full-2&fbclid=x", "302 /phone-photos?ref=AD-BILL&fbclid=x", "/", "/", "/prices.html"]   # never off to another site
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node")
+def test_an_experiment_splits_an_ads_visitors_the_same_way_here_and_at_the_edge():
+    import sys
+    from handdowndrive_infra.site_stack import WEBSITE, address_js
+    sys.path.insert(0, str(WEBSITE / "backend"))
+    from kinshelf_web.experiments import send_to
+    two = [{"id": 3, "page": "/", "refs": ["ad-story", "ad-names"], "running": True,
+            "versions": [{"id": "a", "page": "/", "share": 34}, {"id": "b", "page": "/prices", "share": 33}, {"id": "c", "page": "/blog", "share": 33}]},
+           {"id": 4, "page": "/", "refs": ["ad-tapes"], "running": False, "versions": [{"id": "a", "page": "/", "share": 50}, {"id": "b", "page": "/blog", "share": 50}]}]
+    visits = [["/", r, f"10.{i % 7}.{i}.9", f"Mozilla/5.0 (Windows NT 10.0) Chrome/{100 + i % 9}"] for i in range(600) for r in ("ad-story-3",)]
+    visits += [["/", "AD-NAMES", "2001:db8::1", "Mozilla/5.0"], ["/", "ad-story-3-x3b", "10.0.0.1", "M"], ["/", "ad-storyteller", "10.0.0.1", "M"], ["/", "ad-tapes", "10.0.0.1", "M"],
+               ["/prices", "ad-story", "10.0.0.1", "M"], ["/", "ad-story", "10.0.0.1", "facebookexternalhit/1.1"], ["/", "ad-story-much-longer", "10.0.0.1", "M"], ["/", "ad-full", "10.0.0.1", "M"]]
+    js = address_js(two) + f"""console.log(JSON.stringify({json.dumps(visits)}.map(function (v) {{
+      var r = handler({{ viewer: {{ ip: v[2] }}, request: {{ uri: v[0], headers: {{ 'user-agent': {{ value: v[3] }} }}, querystring: {{ ref: {{ value: v[1] }}, fbclid: {{ value: 'x' }} }} }} }});
+      return r.statusCode ? [r.statusCode, r.headers.location.value, (r.headers['cache-control'] || {{}}).value || ''] : null; }})))"""
+    edge = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+    here = [send_to(two, *v) for v in visits]
+    assert edge[:-1] == [h and [302, f"{h[0]}?ref={h[1]}&fbclid=x", "no-store"] for h in here[:-1]]
+    assert edge[-1] == [302, "/phone-photos?ref=ad-full&fbclid=x", ""] and here[-1] is None
+    assert all(here[:601]) and not any(here[601:])
+    counts = [sum(h[1].endswith("x3" + v) for h in here[:600]) for v in "abc"]
+    assert sum(counts) == 600 and min(counts) > 160
 
 
 def test_claude_on_bedrock_is_tried_again_every_hour():
