@@ -240,17 +240,19 @@ fieldset input { width: 20px; height: 20px; margin: 0; flex: none; accent-color:
 .maker p { margin: 0 0 12px; }
 .maker .face { float: left; width: 120px; height: 120px; margin: 4px 18px 8px 0; border-radius: 50%; }
 .maker .by { font-weight: 600; }
-.shows.three { grid-template-columns: repeat(3, 1fr); padding: 0; }
-@media (max-width: 900px) { .split, .split.even, .shows.three { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .split, .split.even { grid-template-columns: 1fr; } }
 
 /* home page: what it does, with the app's own screens */
 .shows { display: grid; grid-template-columns: repeat(2, 1fr); gap: 30px; margin: 34px 0 40px; }
 .shows figure { margin: 0; background: var(--frame); color: var(--ink); padding: 12px 12px 22px; box-shadow: var(--shadow); }
+.shows .wide { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 28px; align-items: center; padding-bottom: 12px; }   /* what the app is named after */
+.shows .wide h3 { font-size: clamp(26px, 3vw, 36px); }
+.shows .wide p { font-size: 20px; }
 .shows img { display: block; width: 100%; height: auto; }
 .shows figcaption { padding: 16px 10px 0; }
 .shows h3 { color: var(--ink); margin-bottom: 8px; }
 .shows p { margin: 0; color: var(--ink-soft); font-size: 17px; }
-@media (max-width: 900px) { .shows { grid-template-columns: 1fr; gap: 22px; margin: 24px 0; } }
+@media (max-width: 900px) { .shows, .shows .wide { grid-template-columns: 1fr; gap: 22px; } .shows { margin: 24px 0; } .shows .wide { gap: 0; padding-bottom: 22px; } }
 
 /* prices: keys, then drives with a key */
 .shop .lead { max-width: 36em; margin: 0; font-size: 21px; color: var(--ink-soft); }
