@@ -2,6 +2,14 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.101.0 — 2027-01-02
+
+You can now find everyone under "Family and friends", the new name of the People page.
+
+- It's under Manage, then Family, events and tags. The button is now "Find family and friends".
+- Share people is now called Share names.
+- Names you already gave stay as they are.
+
 ## 2.100.0 — 2027-01-02
 
 Hand-Down Drive now asks for your email when you open it. It's free, and there's no password.
