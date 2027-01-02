@@ -4,7 +4,7 @@
                             {page, steps, ref}: how far somebody got on one page, sent when they leave it (PAGE_STEPS)
   POST /api/numbers/link    {email} -> emails the owner a sign-in link (the same answer for anybody)
   POST /api/numbers/session {link} -> {token}
-  GET  /api/numbers?days=30 the numbers  (owner session, the lasting link, or a read-only code)
+  GET  /api/numbers?days=30 the numbers  (owner session, the lasting link, or a read-only code); "experiments" in them is experiments.py
   POST /api/numbers/view    -> {view}: a new lasting link; the one before it stops working  (owner session)
   POST /api/numbers/reader  -> {token, days}: a read-only code for a helper, good for the line above and nothing else  (owner session)
   POST /api/numbers/note    {kind, cents} logs a question, an import that worked, ad money...  (owner session)
@@ -39,7 +39,7 @@ import traceback
 import uuid
 from pathlib import Path
 
-from . import auth
+from . import auth, experiments
 from .waitlist import ACCOUNT, LAUNCH, LINK, PLATFORMS, TIPS, RateLimit, client_ip
 
 COSTS_FILE = Path(__file__).resolve().parent.parent / "costs.json"
@@ -56,11 +56,13 @@ PRESS = ("buy", "waitbox")     # what the owner can look up one by one, to tell 
 FEW = 100                      # fewer visits than this say nothing about a rate
 SHIP_DAYS = 5                  # tiers.json "ships_in": about a week, counted in business days
 REFS_A_DAY = 40                # different ?ref= names counted per day; the rest count without their name
-PAGE_REFS_A_DAY = 12           # the same for each page, where a name takes more room
+PAGE_REFS_A_DAY = 20           # the same for each page, where a name takes more room
 
 HITS = ("visit", "pricing", "buy", "waitbox", "download", "video", "sent")   # what the pages may send
 # how each page did (analytics.js): only these names are counted, so nobody can fill the table with made-up ones
-PAGES = ("home", "phone-photos", "prices", "download", "blog", "guides", "other")   # a blog post counts as blog, a guide as guides
+EXPERIMENTS = experiments.load()
+PAGES = tuple(dict.fromkeys(("home", "phone-photos", "prices", "download", "blog", "guides",   # a blog post counts as blog, a guide as guides
+                             *(experiments.page_name(v["page"]) for e in EXPERIMENTS for v in e["versions"]), "other")))
 BUTTONS = ("hero-download", "price-download", "end-download", "hero-key", "end-key", "price-key", "nav-prices", "nav-questions", "price-prices", "download-prices",
            "price-gift", "to-phone", "to-home", "to-drive", "try-first", "try-first-order", "download", "send-link", "order", "pay", "page-download", "page-how",
            "gift-download", "keys-viewer", "thanks-viewer")
@@ -410,6 +412,7 @@ def _sums(raw, settings, costs, days, now):
         "notes": [{"id": n["id"], "kind": n["kind"], "day": day_of(n["at"]), "cents": n.get("cents"),
                    **({"press": n["press"].split("|")[0]} if n.get("press") else {})} for n in raw["notes"][:30]],
         "download_url": (settings.tiers.get("viewer") or {}).get("download_url", ""),
+        "experiments": experiments.results(EXPERIMENTS, raw, day_of, OWN),
     }
 
 
@@ -533,7 +536,7 @@ class Numbers:
             if steps:
                 self.count(*steps, ref=clean_ref(body.get("ref")), page=f"{page_of(body.get('page'))}.{'phone' if device == 'phone' else 'pc'}")
             else:
-                self.count(event, *(["on-" + device, *([TABLET] if is_tablet(agent, body.get("touch")) else [])] if event == "visit" else []), ref=clean_ref(body.get("ref")))
+                self.count(event, *(["on-" + device, *([TABLET] if is_tablet(agent, body.get("touch")) else [])] if event == "visit" else ["download-pc"] if event == "download" and device != "phone" else []), ref=clean_ref(body.get("ref")))
                 if event in PRESS:   # rare, and worth knowing one by one
                     self.pressed(event, page_of(body.get("page")), device, clean_ref(body.get("ref")))
         return {"ok": True}

@@ -245,7 +245,7 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
 * **How each page did** (a box for each page, and "Each link, page by page") comes from the same address: `{page, steps}`, sent together when somebody leaves the page, each step once for
   each time it was opened. `open`; `did` (moved the mouse, touched or typed: a program that checks links doesn't); `s25` to `s100` how far down; `t10` to `t180` seconds on the screen;
   `at-<data-part>` a part came into view; `b-<data-track-cta>` a button; `q-<data-ask>` a question. Only names in `numbers.py` (`PAGES`, `PARTS`, `BUTTONS`, `QUESTIONS`) are counted, so a new one in
-  a page goes there too (a test checks). One database item for each day, page and kind of device, kept apart by link for the first 12 names. Totals only: nothing says which steps were the same
+  a page goes there too (a test checks). One database item for each day, page and kind of device, kept apart by link for the first 20 names. Totals only: nothing says which steps were the same
   person, and the privacy page promises that. So no "people who did this also did that", and nothing that follows somebody from page to page or into the app.
 * **The owner's own visits** are left out of this page and of PostHog. Signing in on the page, or opening any page with `?internal=1`, marks that browser (`handdowndrive-mine` in
   local storage, and a cookie `handdowndrive_mine` that the server sets with `POST /api/numbers/device`, because Safari forgets local storage after a week away; the server skips whatever
@@ -273,6 +273,38 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
 
 Cost: each event is one small database write. 100,000 visits with three events each is 300,000 to 600,000 write units, about 20 to 40
 cents at DynamoDB's on-demand price as we know it ($0.625 a million; check the AWS price page). A normal month costs under a cent.
+
+### Experiments
+
+An ad's visitors can be split between versions of a page, to see which one gets more people to download. `backend/experiments.json` lists the experiments (`[]` when there
+are none), and a merge to `main` starts, changes or ends one:
+
+```json
+{"id": 1, "name": "Try it on the page", "started": "2027-01-03", "running": true, "issue": 512, "page": "/", "refs": ["ad-story"], "enough": 110, "stop": 220,
+ "versions": [{"id": "a", "name": "Home page", "page": "/", "share": 50}, {"id": "b", "name": "Try it here", "page": "/try", "share": 50}]}
+```
+
+**To start one**
+1. Write down the bet: what changes, why it should bring more downloads, and how many visits it needs. One big change at a time; another wording isn't an experiment.
+2. Open the GitHub issue that cleans it up, with pictures of each version. It says what goes when it's decided: the losing pages, their files, tests and the lines in `experiments.json`. Its number is `issue`, and a test fails without one.
+3. Build each version as a page of its own, with `noindex` and the same `analytics.js`, and leave it out of the sitemap. The first version is always the page as it is today.
+4. Get the owner's yes to the pages, then add the experiment. `started` is the day it goes live, in Seattle; nothing from before counts. `refs` are the links that join, with anything after them (`ad-story` takes `ad-story-3` too).
+
+**How the split works.** The edge function (`PAGE_ADDRESS_JS` in `infra/`) works the version out from the visitor's address and browser, so the same browser on the same network gets the same one.
+Nothing is stored for it. The link's name then says it: `ad-story-3` becomes `ad-story-3-x1b` (experiment 1, version b), and goes along to the download and the order like any link name.
+Programs that make link previews get the page as it is. `python website/dev_server.py` splits the same way, and a test checks that both agree.
+
+**How to read it.** "Experiments" on `/numbers`, or `experiments` in `GET /api/numbers` with a read-only code. It counts from `started`, whatever `days` is. Each has `verdict`, `winner`, `to_go` (visits on a computer
+still needed for the version with the fewest), `uneven` (the split is broken: fix that first) and `versions`; each version has `visits`, `computer`, `phone`, `stayed` (10 seconds), `stayed_computer`, `downloads`, `downloads_computer`, `sent`, `pricing`, `pressed_buy`,
+`checkouts`, `orders`, `revenue`, `rate` (`downloads_computer` of `computer`) with `low` and `high`, `chance` (that it beats the first version), and `links`: the same counts for each ad by itself.
+
+**The rule**, the same for every experiment and set before it starts:
+* Only `rate` decides. The rest explains it. Orders are too few to judge a page by.
+* `waiting`: not every version has `enough` visits on a computer. Change nothing, however good it looks. 110 each shows a page that gets 17 in 100 to download where the old one got 5.
+* `won`: a version is at least 97.5% sure to beat the first. `today_won`: the first beats them all. `close`: look again, up to `stop`. `no_winner`: the page stays as it is, and the next idea gets its turn.
+* Looked at every day, this calls a winner about 9 times in 100 when two new versions are really no better.
+
+**To end one**, do what its issue says. Set `running` to `false` first if the split has to stop at once: everybody then gets the page as it is, and the counts stay.
 
 ### Stripe
 

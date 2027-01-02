@@ -66,24 +66,50 @@ VIEWER_IP_JS = """function handler(event) {
 """
 # Page addresses go without .html: /contact shows contact.html, and the old /contact.html leads there for good, so links in
 # emails, search engines and other sites keep working (a browser carries the part after # along by itself).
+# EXPERIMENTS: an ad's visitors split between versions of a page (website/backend/experiments.json). Which one is worked out from the visitor's address and browser,
+# the same way as in website/backend/kinshelf_web/experiments.py, and written into the link's name; nothing is kept. Programs that make link previews get the page itself.
 # ADS: the ads whose link opens the home page but have a page of their own (?ref=ad-full-2). Sent on for now (302), not for good.
-PAGE_ADDRESS_JS = """function handler(event) {
+PAGE_ADDRESS_JS = """var EXPERIMENTS = []/*EXPERIMENTS*/;
+function split(event, uri, ref) {
+  var agent = (event.request.headers && event.request.headers['user-agent'] || {}).value || '';
+  if (!ref || /-x\\d+[a-z]$/.test(ref) || /bot|facebookexternalhit|meta-external|crawl|spider|preview/i.test(agent)) return null;
+  for (var i = 0; i < EXPERIMENTS.length; i++) {
+    var e = EXPERIMENTS[i], text = (event.viewer || {}).ip + '|' + agent + '|' + e.id, h = 7;
+    if (uri !== e.page || (ref + '-x' + e.id + 'a').length > 20 || !e.refs.some(function (r) { return ref === r || ref.indexOf(r + '-') === 0; })) continue;
+    for (var c = 0; c < text.length; c++) h = (h * 1000003 + text.charCodeAt(c)) % 2147483647;
+    h = h % 100;
+    for (var n = 0; n < e.versions.length; n++) if ((h -= e.versions[n].share) < 0) return { to: e.versions[n].page, ref: ref + '-x' + e.id + e.versions[n].id };
+  }
+  return null;
+}
+function handler(event) {
   var request = event.request, uri = request.uri, q = [], ADS = { full: '/phone-photos', bill: '/phone-photos' };
   var ref = uri === '/' && request.querystring.ref, ad = ref && /^ad-(full|bill)(-|$)/.exec((ref.value || '').toLowerCase());
   var to = /\\.html$/.test(uri) ? uri.replace(/(\\/index)?\\.html$/, '') : uri.length > 1 && /\\/$/.test(uri) ? uri.replace(/\\/+$/, '') : ad ? ADS[ad[1]] : null;
+  var one = to === null && request.querystring.ref ? split(event, uri, (request.querystring.ref.value || '').toLowerCase()) : null;
+  if (one) { to = one.to; request.querystring.ref = { value: one.ref }; }
   if (to !== null) {
     for (var k in request.querystring) {
       var v = request.querystring[k];
       (v.multiValue || [v]).forEach(function (one) { q.push(one.value === '' ? k : k + '=' + one.value); });
     }
     to = '/' + to.replace(/^[\\/\\\\]+/, '');
-    return { statusCode: ad ? 302 : 301, statusDescription: ad ? 'Found' : 'Moved Permanently',
-             headers: { location: { value: to + (q.length ? '?' + q.join('&') : '') } } };
+    var now = ad || one;
+    return { statusCode: now ? 302 : 301, statusDescription: now ? 'Found' : 'Moved Permanently',
+             headers: Object.assign({ location: { value: to + (q.length ? '?' + q.join('&') : '') } }, one ? { 'cache-control': { value: 'no-store' } } : {}) };
   }
   if (uri !== '/' && uri.split('/').pop().indexOf('.') < 0) request.uri = uri + '.html';
   return request;
 }
 """
+
+
+def address_js(experiments=None):
+    """The address function with the experiments that are running written into it."""
+    if experiments is None:
+        experiments = json.loads((WEBSITE / "backend" / "experiments.json").read_text("utf-8"))["experiments"]
+    small = [{"id": e["id"], "page": e["page"], "refs": e["refs"], "versions": [{k: v[k] for k in ("id", "page", "share")} for v in e["versions"]]} for e in experiments if e["running"]]
+    return PAGE_ADDRESS_JS.replace("[]/*EXPERIMENTS*/", json.dumps(small))
 
 
 def sales_open():
@@ -271,7 +297,7 @@ class HandDownDriveSiteStack(cdk.Stack):
                 compress=True,
                 function_associations=[cf.FunctionAssociation(
                     event_type=cf.FunctionEventType.VIEWER_REQUEST,
-                    function=cf.Function(self, "PageAddress", code=cf.FunctionCode.from_inline(PAGE_ADDRESS_JS),
+                    function=cf.Function(self, "PageAddress", code=cf.FunctionCode.from_inline(address_js()),
                                          runtime=cf.FunctionRuntime.JS_2_0))],
             ),
             additional_behaviors={"/api/*": api},

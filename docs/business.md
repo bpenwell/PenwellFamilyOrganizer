@@ -47,6 +47,7 @@ Paths are inside `website/`. All events and their properties: [website/README.md
 * **Stripe**, the *Hand-Down Drive* account (not *InstantlyAnalyze*, another product of the same company). A paid $0 session is the owner's own trial, and
   unpaid sessions from `…@example.com` are setup checks: neither is an order. Real orders have a charge.
 * **PostHog**, project 832755. The company's other product has its own project: check that `$host` is `handdowndrive.com` before believing a number.
+* **Which version of a page does better?** "Experiments" on the same page, or `experiments` in the same answer. How to start, read and end one: [website/README.md](../website/README.md) › Experiments.
 * **Is the shop open and working?** `python website/open_sales_check.py`, or `GET /api/ready`. `GET /api/config` answers `{}` to our own checks on purpose.
 
 ## Changing it safely
