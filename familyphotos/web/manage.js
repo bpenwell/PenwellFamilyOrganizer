@@ -13,6 +13,8 @@ let manageSummary = {};
 let manageFetched = 0;
 let manageOf = null;      // the library manageSummary is about: another drive starts from nothing
 let manageError = null;   // the counts couldn't be asked for
+let countsAsked = 0, countsShown = 0;  // answers can overtake each other: which one was asked for last, and which one is shown
+const enoughSaved = new Map();  // "Mark done" and "Reopen" pressed here: { value, at }, newer than any counts asked for up to `at`
 const manageSkipped = new Set();  // "Skip for now" lasts until the app is reloaded
 
 // A small ⓘ that explains something on hover, on focus (keyboard) and on tap.
@@ -154,7 +156,7 @@ function manageProgress(m) {
 
 function sameLibrary() {
   const id = (S.lib && S.lib.id) || null;
-  if (id !== manageOf) { manageSummary = {}; manageFetched = 0; manageError = null; manageSkipped.clear(); manageOf = id; }
+  if (id !== manageOf) { manageSummary = {}; manageFetched = 0; manageError = null; manageSkipped.clear(); enoughSaved.clear(); manageOf = id; }
 }
 async function loadManageSummary(maxAge = 0, again = false) {
   sameLibrary();
@@ -171,12 +173,28 @@ function lastKnown(m) {
   return m;
 }
 async function askCounts(ask, again) {
-  const of = manageOf;
+  const of = manageOf, n = ++countsAsked;
+  const late = () => of !== manageOf || n < countsShown;  // about another drive, or newer counts are shown already
   try {
     const m = (await ask('/api/manage' + (again ? '?again=1' : ''))) || {};
-    if (of === manageOf) { manageSummary = lastKnown(m); manageError = null; }
-  } catch (e) { if (of === manageOf) manageError = e; throw e; }
+    if (!late()) {
+      countsShown = n;
+      manageSummary = lastKnown(m);
+      manageError = null;
+      for (const [step, x] of enoughSaved) { if (n <= x.at) putEnough(step, x.value); }
+    }
+  } catch (e) { if (!late()) manageError = e; throw e; }
   return manageSummary;
+}
+function putEnough(step, value) {
+  const enough = { ...manageSummary.enough };
+  if (value == null) delete enough[step]; else enough[step] = value;
+  manageSummary.enough = enough;
+}
+// A step was marked done or opened again, and the app saved it. Counts still on their way may be from before that.
+function keepEnough(step, value) {
+  enoughSaved.set(step, { value, at: countsAsked });
+  putEnough(step, value);
 }
 // while something is still being worked out, ask again every moment and draw what's new
 let followTimer = null;

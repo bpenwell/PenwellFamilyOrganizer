@@ -7,10 +7,16 @@ from .test_ui_organize import page  # noqa: F401
 
 
 def watch_for_scan(page):
-    """Notes that the page that waits for a scan came up: it never may here. On these few photos it can be gone again at once."""
+    """Notes that the page that waits for a scan came up: it never may here. On these few photos it can be gone again at once,
+    and so can a message: "All done" takes its place, so every message is kept (`said`)."""
     page.evaluate("""() => new MutationObserver(() => {
+      (window.toasts = window.toasts || []).push(document.querySelector('#toast').textContent);
       if ([...document.querySelectorAll('h1')].some((e) => e.textContent.startsWith('Looking through'))) window.sawScan = true;
     }).observe(document.body, { childList: true, subtree: true })""")
+
+
+def said(page, words):
+    page.wait_for_function("w => (window.toasts || []).some((t) => t.includes(w))", arg=words)
 
 
 def read_in_the_background(page):
@@ -68,7 +74,7 @@ def test_a_label_on_a_folder_that_was_not_added_yet_never_makes_anybody_wait(pag
     page.wait_for_selector(".fo-row[data-path='Pictures/Maine'] .fo-tag:has-text('Not added yet')")
     watch_for_scan(page)
     label(page, "Pictures/Maine", "Property")
-    page.wait_for_selector("#toast:has-text('Maine is labeled Property now')")
+    said(page, "Maine is labeled Property now")
     page.wait_for_selector(".fo-row[data-path='Pictures/Maine'] .fo-tag.other:has-text('Property')")
     read_in_the_background(page)
     page.wait_for_selector(".fo-row[data-path='Pictures/Maine'] .fo-n:has-text('photo')")
@@ -94,7 +100,7 @@ def test_going_through_the_folders_one_at_a_time(page):  # noqa: F811
     page.wait_for_selector(f"text=1 added, 0 left out, {n - 1} private.")
     watch_for_scan(page)
     page.click("text=Add them to your library")
-    page.wait_for_selector("#toast:has-text('being added in the background')")
+    said(page, "being added in the background")
     read_in_the_background(page)
     assert not page.errors
 

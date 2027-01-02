@@ -81,9 +81,10 @@
   }
 
   async function setEnough(btn, st, on, redraw) {
+    const of = manageOf;
     const r = await busy(btn, 'Saving…', () => guard(() => api('/api/progress/enough', { step: st.key, on, left: stepLeft(st) || 0 })));
-    if (!r) return;
-    manageSummary.enough = r.enough;
+    if (!r || of !== manageOf) return;
+    keepEnough(st.key, r.enough[st.key]);
     redraw();
     const b = document.querySelector(`.prog-left li[data-step="${st.key}"] .prog-enough`);
     if (b) b.focus();
