@@ -15,6 +15,8 @@ def handler(event, context):
     body = event.get("body") or ""
     body = base64.b64decode(body) if event.get("isBase64Encoded") else body.encode()
     req = Request(http.get("method", "GET"), event.get("rawPath", "/"),
-                  event.get("queryStringParameters") or {}, event.get("headers") or {}, body)
+                  event.get("queryStringParameters") or {},
+                  {**(event.get("headers") or {}), **({"cookie": "; ".join(event["cookies"])} if event.get("cookies") else {})}, body)
     status, headers, out = _app.handle(req)
-    return {"statusCode": status, "headers": headers, "body": out.decode()}
+    cookie = headers.pop("Set-Cookie", "")   # this format wants them apart
+    return {"statusCode": status, "headers": headers, "body": out.decode(), **({"cookies": [cookie]} if cookie else {})}

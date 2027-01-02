@@ -236,6 +236,10 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
 * **A read-only code** (owner only, `POST /api/numbers/reader`, "Let a helper read these numbers" on the page) lets a person or a program call
   `GET /api/numbers?days=30` with `Authorization: Bearer <code>` for 90 days, and nothing else. Changing the session key ends it early.
 * **Visits** are our own totals, one database item per day: no cookies, addresses or ids. Someone who comes back is counted again.
+  The same counts are kept by the hour for a week (`HOURS`, `HPAGES`), and `?days=1` adds those up: the last 24 hours. Numbers are compared with the same number of days before, once
+  that many were counted.
+* **Who pressed a buy or waitlist button** lists those presses one by one, with the hour, page, kind of device and link (`PRESSES`, kept 200 days; before January 2, 2027 only the day). "That was me"
+  (owner only, `POST /api/numbers/press`) takes one out of every count; it is a line in the log, so Undo puts it back. What was stored never changes.
   `POST /api/hit` takes only `visit`, `pricing`, `buy`, `waitbox`, `download`, `sent` and `video` (a demo video watched for 10 seconds), and skips robots and anyone with Do Not Track or
   Global Privacy Control. PostHog carries on beside it. Reloading a page, going back to it and coming back from paying aren't new visits.
 * **How each page did** (a box for each page, and "Each link, page by page") comes from the same address: `{page, steps}`, sent together when somebody leaves the page, each step once for
@@ -244,7 +248,8 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
   a page goes there too (a test checks). One database item for each day, page and kind of device, kept apart by link for the first 12 names. Totals only: nothing says which steps were the same
   person, and the privacy page promises that. So no "people who did this also did that", and nothing that follows somebody from page to page or into the app.
 * **The owner's own visits** are left out of this page and of PostHog. Signing in on the page, or opening any page with `?internal=1`, marks that browser (`handdowndrive-mine` in
-  local storage), and `analytics.js` then sends nothing from it; a sign-up or an order from there is kept with the ref name `mine` and not
+  local storage, and a cookie `handdowndrive_mine` that the server sets with `POST /api/numbers/device`, because Safari forgets local storage after a week away; the server skips whatever
+  comes with it), and `analytics.js` then sends nothing from it; a sign-up or an order from there is kept with the ref name `mine` and not
   counted. "Your own visits" at the end of the page can also leave out the network you're on: only a keyed hash of its address is
   stored, and every visit, sign-up, order and app check-in from it is skipped. Visits counted before that can't be taken out.
 * **Our own checks** (people, scripts, Claude) must never look like visitors. Give the program's User-Agent `HandDownDrive-check`, or, where that

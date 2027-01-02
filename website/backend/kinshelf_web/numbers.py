@@ -9,6 +9,8 @@
   POST /api/numbers/reader  -> {token, days}: a read-only code for a helper, good for the line above and nothing else  (owner session)
   POST /api/numbers/note    {kind, cents} logs a question, an import that worked, ad money...  (owner session)
   POST /api/numbers/undo    {id} takes a logged line back  (owner session)
+  POST /api/numbers/press   {id}: that press of a buy or waitlist button was the owner's own; `undo` counts it again  (owner session)
+  POST /api/numbers/device  {mine}: a cookie that says this browser is ours, or takes it back (anybody may: it only leaves them out)
   POST /api/numbers/network {out} leaves the network the owner is on out of every count, or counts it again;
                             {others: true} counts all the other ones again  (owner session)
 
@@ -16,13 +18,16 @@ The lasting link (/numbers#view=...) never runs out and only shows the numbers. 
 gives it out, never a helper's code, and a new one ends the old one.
 
 The owner's own visits, sign-ups and orders are left out: from a device that signed in here (analytics.js then sends
-nothing, and the ref name "mine" with a sign-up or an order), and from a network the owner left out. So are our own
+nothing, and the ref name "mine" with a sign-up or an order; a cookie says the same to us, because browsers forget what a
+page keeps after a week away), and from a network the owner left out. So are our own
 checks of the site, known by HandDownDrive-check in their User-Agent or by opening it with ?internal=1.
 
-Counting keeps no cookies, addresses or ids: one database item per day holds plain totals, so the same person coming
-back is counted again (visits, not visitors). The answer holds totals only, never an email, a name, an address or a key.
+Counting keeps no cookies, addresses or ids: one database item per day holds plain totals, and one per hour for the last
+24 hours, so the same person coming back is counted again (visits, not visitors). The answer holds totals only, never an email, a name, an address or a key.
 `python3 infra/deploy.py numbers` prints a sign-in link too, which works before email is set up.
 """
+import calendar
+import copy
 import hashlib
 import hmac
 import ipaddress
@@ -45,7 +50,9 @@ VIEW_DAYS = 100 * 365          # the lasting link: ended by making a new one, ne
 READER_DAYS = 90               # how long a helper's read-only code works
 LINK_GAP = 10 * 60             # at most one emailed sign-in link per 10 minutes
 CACHE_SECONDS = 60
-RANGES = (7, 30, 90)
+RANGES = (1, 7, 30, 90)         # 1 is the last 24 hours, by the hour
+HOUR_DAYS, PRESS_DAYS = 7, 200 # how long the counts by the hour are kept
+PRESS = ("buy", "waitbox")     # what the owner can look up one by one, to tell their own from a visitor's
 FEW = 100                      # fewer visits than this say nothing about a rate
 SHIP_DAYS = 5                  # tiers.json "ships_in": about a week, counted in business days
 REFS_A_DAY = 40                # different ?ref= names counted per day; the rest count without their name
@@ -69,6 +76,8 @@ REF = re.compile(r"[a-z0-9-]{1,20}")
 OWN = "mine"                   # the ref name of the owner's own sign-ups and orders: kept, never counted
 CHECK = re.compile(r"HandDownDrive-\S*check", re.I)   # in the User-Agent of every check we run on the live site
 NETWORK = "network"            # the kind of note that holds a network left out: a keyed hash, never the address
+OWN_PRESS = "own_press"        # the kind of note that takes one press of the owner's out of the counts: {press: its id}
+COOKIE = "handdowndrive_mine"  # on the owner's own devices and nobody else's
 VIEW = "view-link"             # the kind and id of the note that says which lasting link is the one that works
 
 
@@ -105,6 +114,15 @@ def device_of(agent, touch=False):
 
 def day_of(t):
     return time.strftime("%Y-%m-%d", time.gmtime(t + DAY_OFFSET))
+
+
+def hour_of(t):
+    """In UTC, which the page shows in the time of whoever looks. A day has its own hours: Seattle's offset is whole."""
+    return time.strftime("%Y-%m-%dT%H", time.gmtime(t))
+
+
+def day_of_hour(hour):
+    return day_of(calendar.timegm(time.strptime(hour, "%Y-%m-%dT%H")))
 
 
 def business_days(since, now):
@@ -186,10 +204,70 @@ def _kinds(tiers, costs):
     return out
 
 
+def presses(raw):
+    """Each press of a buy or waitlist button: {id: {...}}, newest first. Before they were counted by the hour only the day is known."""
+    out, known = {}, {}
+    def put(at, day, event, page, device, ref, n):
+        if n > 0:
+            out["|".join((at, event, page, device, ref))] = {"at": at if "T" in at else None, "day": day, "event": event, "page": page, "device": device, "ref": ref, "count": n}
+    for hour, counts in (raw.get("presses") or {}).items():
+        day = day_of_hour(hour)
+        for k, n in counts.items():
+            if k.startswith("ref:"):
+                _, ref, what = k.split(":")
+            else:   # all of them, less the ones with a name
+                ref, what, n = "", k, n - sum(m for r, m in counts.items() if r.startswith("ref:") and r.split(":")[2] == k)
+            event, page, device = what.split("|")
+            put(hour, day, event, page, device, ref, n)
+            known[day, event, ref] = known.get((day, event, ref), 0) + n
+    for day, counts in raw["stats"].items():
+        for event in PRESS:
+            named = {k.split(":")[1]: n for k, n in counts.items() if k.startswith("ref:") and k.endswith(":" + event)}
+            for ref, n in {**named, "": counts.get(event, 0) - sum(named.values())}.items():
+                put(day, day, event, "", "", ref, n - known.get((day, event, ref), 0))
+    return dict(sorted(out.items(), key=lambda x: (x[1]["at"] or hour_of(calendar.timegm(time.strptime(x[1]["day"], "%Y-%m-%d")) - DAY_OFFSET), x[0]), reverse=True))
+
+
+def without_own(raw):
+    """The stored rows less each press the owner said was their own. What is stored stays as it was, so it can be undone."""
+    mine = [n.get("press", "") for n in raw["notes"] if n["kind"] == OWN_PRESS]
+    if not mine:
+        return raw
+    raw, there = {**raw, **{k: copy.deepcopy(raw.get(k) or {}) for k in ("stats", "hours", "presses")}}, presses(raw)
+
+    def less(row, *names):
+        for k in names:
+            if row.get(k):
+                row[k] -= 1
+    for one in mine:
+        p = there.get(one)
+        if not p or not p["count"]:
+            continue
+        p["count"] -= 1
+        for row, event in ((raw["stats"].get(p["day"], {}), p["event"]), (raw["hours"].get(p["at"], {}), p["event"]),
+                           (raw["presses"].get(p["at"], {}), "|".join((p["event"], p["page"], p["device"])))):
+            less(row, event, *([f"ref:{p['ref']}:{event}"] if p["ref"] else []))
+    return raw
+
+
 def summarize(raw, settings, costs, days, now):
-    """The whole page's numbers from the stored rows. Only real, live orders count as sales."""
-    first = day_of(now - (days - 1) * 86400)
-    series = {d: _blank_day(d) for d in (day_of(now - i * 86400) for i in range(days - 1, -1, -1))}
+    """The whole page's numbers from the stored rows, and the few that are compared with the same number of days before."""
+    raw = without_own(raw)
+    out, rows = _sums(raw, settings, costs, days, now), raw.get("hours") if days == 1 else raw["stats"]
+    before, since = _sums(raw, settings, costs, days, now - days * 86400), min(rows or {}, default=None)
+    counted = since is not None and since <= before["from"]   # else there is nothing fair to compare with
+    out["before"] = {**{k: before["totals"][k] for k in ("visit", "pricing", "download", "waitlist")},
+                     **{k: before["sales"][k] for k in ("orders", "revenue")}} if counted else None
+    out["hours_since"] = since if days == 1 and since is not None and since > out["from"] else None   # not a whole day of them yet
+    out["presses"] = [{"id": k, **p} for k, p in presses(raw).items() if p["day"] >= day_of(now - max(days, 7) * 86400)][:20]
+    return out
+
+
+def _sums(raw, settings, costs, days, now):
+    """Only real, live orders count as sales. `days` of 1 is the last 24 hours: everything by the hour instead of by the day."""
+    slot_of = hour_of if days == 1 else day_of
+    slots = [slot_of(now - i * 3600) for i in range(23, -1, -1)] if days == 1 else [day_of(now - i * 86400) for i in range(days - 1, -1, -1)]
+    first, series = slots[0], {d: _blank_day(d) for d in slots}
     refs, wants, lists = {}, {}, {k: 0 for k in PLATFORMS}
 
     def ref_row(name):
@@ -199,7 +277,7 @@ def summarize(raw, settings, costs, days, now):
     steps = {"": "visits", "on-windows": "computer", "on-mac": "computer", "on-other": "computer", "on-phone": "phone", "sent": "sent", "video": "video", "pricing": "pricing",
              "waitbox": "opened", "buy": "opened", "download": "download"}
 
-    for day, counts in raw["stats"].items():
+    for day, counts in ((raw.get("hours") or {}) if days == 1 else raw["stats"]).items():
         if day not in series:
             continue
         for k, n in counts.items():
@@ -222,7 +300,7 @@ def summarize(raw, settings, costs, days, now):
         if w["platform"] == ACCOUNT:   # signed in to the app, or on the website
             if w.get("ref") != OWN:
                 accounts += 1
-                day = day_of(w.get("joined_at", 0))
+                day = slot_of(w.get("joined_at", 0))
                 if day in series:
                     series[day]["accounts"] += 1
             continue
@@ -232,7 +310,7 @@ def summarize(raw, settings, costs, days, now):
         lists[w["platform"]] = lists.get(w["platform"], 0) + 1
         for want in w.get("wants", []):
             wants[want] = wants.get(want, 0) + 1
-        day = day_of(w.get("joined_at", 0))
+        day = slot_of(w.get("joined_at", 0))
         if day in series:
             series[day]["waitlist"] += 1
             row = ref_row(w.get("ref"))
@@ -254,14 +332,14 @@ def summarize(raw, settings, costs, days, now):
         if o.get("live") is not True and o.get("status") not in ("pending", "link"):
             sold["test_orders"] += 1
     for o in live:
-        made, paid_at = day_of(o.get("created_at", 0)), o.get("paid_at") or o.get("created_at", 0)
+        made, paid_at = slot_of(o.get("created_at", 0)), o.get("paid_at") or o.get("created_at", 0)
         more = bool(o.get("upgrade"))   # the same customer paying the difference: money, but not another order
         if made in series and not more:
             series[made]["checkouts"] += 1
         status, drive = o.get("status"), o.get("drive")
         if status == "fulfilled" and drive and o.get("ship_status", "to_set_up") == "to_set_up":
             to_ship.append(paid_at)
-        if day_of(paid_at) < first or status not in ("fulfilled", "refunded", "dispute_lost"):
+        if slot_of(paid_at) not in series or status not in ("fulfilled", "refunded", "dispute_lost"):
             continue
         tax = int(o.get("tax") or 0)
         paid = int(o["amount_paid"]) - tax if o.get("amount_paid") is not None else int(o.get("amount") or 0)
@@ -275,9 +353,8 @@ def summarize(raw, settings, costs, days, now):
         sold["revenue"] += paid
         sold["with_key"] += bool(o.get("tier")) and not more
         sold["with_drive"] += bool(drive)
-        day = day_of(paid_at)
-        if day in series and not more:
-            series[day]["orders"] += 1
+        if not more:
+            series[slot_of(paid_at)]["orders"] += 1
         row = ref_row(o.get("ref"))
         row["orders"] += not more
         row["revenue"] += paid
@@ -295,7 +372,7 @@ def summarize(raw, settings, costs, days, now):
     for k in kinds:
         k["sold_left"] = round(k["sold_left"])
 
-    recent = [n for n in raw["notes"] if day_of(n["at"]) >= first]
+    recent = [n for n in raw["notes"] if slot_of(n["at"]) in series]
     log = {k: sum(n["kind"] == k for n in recent) for k in NOTES if k not in MONEY_NOTES}
     ads = sum(n.get("cents", 0) for n in recent if n["kind"] == "ads")
     month = day_of(now)[:7]
@@ -308,7 +385,7 @@ def summarize(raw, settings, costs, days, now):
         "goal": {"by": FIRST_ORDER_BY, "days_left": round((goal - today) / 86400),
                  "first_order": day_of(first_order) if first_order else None},
         "sales_open": settings.sales_open, "payments": "live" if settings.stripe_live else "test",
-        "pages": page_rows(raw.get("pages") or {}, first),
+        "pages": page_rows(raw.get("hour_pages" if days == 1 else "pages") or {}, first),
         "series": list(series.values()), "totals": totals, "few": FEW,
         "refs": sorted(({"ref": k, **v} for k, v in refs.items() if any(v.values())),
                        key=lambda r: (-r["orders"], -r["waitlist"], -r["visits"], r["ref"])),
@@ -324,7 +401,8 @@ def summarize(raw, settings, costs, days, now):
         "family_keys": raw["family_keys"],
         "aws": {"cents": aws, "limit": costs["aws_limit_cents"], "month": month},
         "log": log,
-        "notes": [{"id": n["id"], "kind": n["kind"], "day": day_of(n["at"]), "cents": n.get("cents")} for n in raw["notes"][:30]],
+        "notes": [{"id": n["id"], "kind": n["kind"], "day": day_of(n["at"]), "cents": n.get("cents"),
+                   **({"press": n["press"].split("|")[0]} if n.get("press") else {})} for n in raw["notes"][:30]],
         "download_url": (settings.tiers.get("viewer") or {}).get("download_url", ""),
     }
 
@@ -366,6 +444,8 @@ class Numbers:
                 ("POST", "/api/numbers/note"): self.note,
                 ("POST", "/api/numbers/undo"): self.undo,
                 ("POST", "/api/numbers/network"): self.network,
+                ("POST", "/api/numbers/press"): self.press,
+                ("POST", "/api/numbers/device"): self.device,
                 ("POST", "/api/numbers/give"): self.give,
                 ("POST", "/api/numbers/buy"): self.buy}
 
@@ -378,8 +458,8 @@ class Numbers:
         return nets
 
     def ours(self, req):
-        """One of our own checks, or from a network the owner left out? If that can't be read, no: it must never stop anybody."""
-        if CHECK.search(req.headers.get("user-agent", "")):
+        """One of our own checks, a browser of the owner's, or from a network the owner left out? If that can't be read, no: it must never stop anybody."""
+        if CHECK.search(req.headers.get("user-agent", "")) or f"{COOKIE}=1" in re.split(r"[;,]\s*", req.headers.get("cookie", "")):
             return True
         try:
             return network_id(self.app.s.session_key, client_ip(req.headers)) in self._networks()
@@ -390,6 +470,22 @@ class Numbers:
     def ref_of(self, req, ref):
         """The ref name to keep with a sign-up or an order."""
         return OWN if self.ours(req) else clean_ref(ref)
+
+    def device(self, req):
+        """Kept by the browser for as long as browsers allow. The page can read it too, so PostHog is left out as well."""
+        mine = req.json().get("mine") is True
+        req.set_cookie = f"{COOKIE}={'1' if mine else ''}; Path=/; Max-Age={400 * 86400 if mine else 0}; SameSite=Lax" + ("; Secure" if self.app.s.site_url.startswith("https") else "")
+        return {"ok": True}
+
+    def press(self, req):
+        self._owner(req)
+        which, now = req.json().get("id"), time.time()
+        found = presses(without_own(self._raw(now))).get(which if isinstance(which, str) else "")
+        if not found:
+            self._refuse(400, "That one isn't in the count any more.")
+        self.app.store.add_note({"id": f"{int(now * 1000):013d}-{uuid.uuid4().hex[:6]}", "at": int(now), "kind": OWN_PRESS, "press": which})
+        self._cache = None
+        return {"ok": True}
 
     def network(self, req):
         self._owner(req)
@@ -410,11 +506,14 @@ class Numbers:
     def count(self, *events, ref="", page=""):
         """One more for today. A count that can't be saved must never stop what somebody came to do."""
         try:
-            day = day_of(time.time())
+            add, now = self.app.store.add_stats, time.time()
+            day, hour, gone = day_of(now), hour_of(now), int(now) + HOUR_DAYS * 86400
             if page:   # a row of its own for each page, so no page's row can grow large: a write costs by the size of its row
-                self.app.store.add_stats(f"{day}#{page}", events, ref, PAGE_REFS_A_DAY, "PAGES")
+                add(f"{day}#{page}", events, ref, PAGE_REFS_A_DAY, "PAGES")
+                add(f"{hour}#{page}", events, ref, PAGE_REFS_A_DAY, "HPAGES", gone)
             else:
-                self.app.store.add_stats(day, events, ref, REFS_A_DAY)
+                add(day, events, ref, REFS_A_DAY)
+                add(hour, events, ref, REFS_A_DAY, "HOURS", gone)
         except Exception:
             traceback.print_exc()
 
@@ -429,7 +528,16 @@ class Numbers:
                 self.count(*steps, ref=clean_ref(body.get("ref")), page=f"{page_of(body.get('page'))}.{'phone' if device == 'phone' else 'pc'}")
             else:
                 self.count(event, *(["on-" + device] if event == "visit" else []), ref=clean_ref(body.get("ref")))
+                if event in PRESS:   # rare, and worth knowing one by one
+                    self.pressed(event, page_of(body.get("page")), device, clean_ref(body.get("ref")))
         return {"ok": True}
+
+    def pressed(self, event, page, device, ref):
+        try:
+            now = time.time()
+            self.app.store.add_stats(hour_of(now), [f"{event}|{page}|{device}"], ref, REFS_A_DAY, "PRESSES", int(now) + PRESS_DAYS * 86400)
+        except Exception:
+            traceback.print_exc()
 
     def app_checked_in(self, req):
         """The desktop app fetched the list of taken-back keys, which a computer with a key does once a week."""
@@ -494,8 +602,9 @@ class Numbers:
         except Exception:
             traceback.print_exc()
             waitlist = None   # the page says so, and shows the rest
-        since = day_of(now - max(RANGES) * 86400)
-        raw = {"stats": store.stats(since), "pages": store.stats(since, "PAGES"), "orders": orders,
+        since, hour = day_of(now - 2 * max(RANGES) * 86400), hour_of(now - HOUR_DAYS * 86400)   # twice as far, to compare with
+        raw = {"stats": store.stats(since), "pages": store.stats(day_of(now - max(RANGES) * 86400), "PAGES"), "orders": orders,
+               "hours": store.stats(hour, "HOURS"), "hour_pages": store.stats(hour_of(now - 86400), "HPAGES"), "presses": store.stats(since, "PRESSES"),
                "family_keys": family_keys, "waitlist": waitlist,
                "notes": [n for n in store.notes() if n["kind"] not in (NETWORK, VIEW)]}
         with self._lock:

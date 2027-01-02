@@ -137,7 +137,7 @@ class HandDownDriveSiteStack(cdk.Stack):
             partition_key=ddb.Attribute(name="pk", type=ddb.AttributeType.STRING),
             sort_key=ddb.Attribute(name="sk", type=ddb.AttributeType.STRING),
             billing=ddb.Billing.on_demand(),
-            time_to_live_attribute="expires",   # only on SHARES and the by-the-minute AIUSE items (store.py): nothing else has it
+            time_to_live_attribute="expires",   # only on rows that may go: SHARES, AIUSE by the minute and the numbers page's hours (store.py)
             point_in_time_recovery_specification=ddb.PointInTimeRecoverySpecification(
                 point_in_time_recovery_enabled=True),
             deletion_protection=True,   # restoring one: website/PRODUCTION.md, When something breaks

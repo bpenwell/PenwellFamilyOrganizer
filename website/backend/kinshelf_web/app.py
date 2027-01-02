@@ -101,6 +101,7 @@ class Request:
         self.query = query or {}
         self.headers = {k.lower(): v for k, v in (headers or {}).items()}
         self.body = body or b""
+        self.set_cookie = ""   # only ever for the owner's own devices (numbers.py)
 
     def json(self):
         if not self.body:
@@ -183,7 +184,8 @@ class App:
             return self._json(404, {"error": "Not found"})
         apply_deal(self.s.tiers)
         try:
-            return self._json(200, fn(req))
+            status, headers, out = self._json(200, fn(req))
+            return status, {**headers, **({"Set-Cookie": req.set_cookie} if req.set_cookie else {})}, out
         except ApiError as e:
             return self._json(e.status, {"error": e.message, **e.more})
         except ValueError as e:

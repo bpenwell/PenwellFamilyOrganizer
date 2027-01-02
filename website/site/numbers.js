@@ -6,8 +6,9 @@ const KEY = "handdowndrive-numbers";
 const MINE = "handdowndrive-mine";   // "1": analytics.js counts nothing on this device. "0": counted again, by choice
 const ownDevice = (v) => { try { if (v) localStorage.setItem(MINE, v); return localStorage.getItem(MINE); } catch (e) { return null; } };
 const VIEW = "handdowndrive-numbers-view";
+const RANGE = "handdowndrive-numbers-days", RANGES = [1, 7, 30, 90];
 let token = null, view = null, days = 30, data = null, asked = 0;
-try { token = localStorage.getItem(KEY); view = localStorage.getItem(VIEW); } catch (e) { /* a private window: signed in until it closes */ }
+try { token = localStorage.getItem(KEY); view = localStorage.getItem(VIEW); const d = Number(localStorage.getItem(RANGE)); if (RANGES.includes(d)) days = d; } catch (e) { /* a private window: signed in until it closes */ }
 
 // Everything is built from text nodes, so a name in the data can never become part of the page's code.
 function el(tag, attrs, ...kids) {
@@ -24,6 +25,11 @@ const num = (n) => Number(n).toLocaleString("en-US");
 const usd = (c) => (c < 0 ? "−" : "") + "$" + (Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: Math.abs(c) % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
 const day = (d) => { const [y, m, n] = d.split("-").map(Number); return new Date(y, m - 1, n).toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
+// a day ("2026-12-30"), or an hour of the last 24 ("2026-12-31T05", in UTC), in the time of whoever looks
+const hourOf = (s) => new Date(s + ":00:00Z");
+const clock = (s) => hourOf(s).toLocaleTimeString("en-US", { hour: "numeric" });
+const slot = (s) => s.includes("T") ? `${hourOf(s).toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${clock(s)}` : day(s);
+const span = (d) => d === 1 ? "24 hours" : `${d} days`;
 const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many || one + "s"}`;
 
 async function api(path, body) {
@@ -76,20 +82,23 @@ const topRound = (x, y, w, h) => { const r = Math.min(4, w / 2, h); return `M${x
 const endRound = (x, y, w, h) => { const r = Math.min(4, w); return `M${x} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x}Z`; };
 
 function columns(series, key, one) {
-  const W = Math.max(240, Math.min(520, innerWidth - 70)), H = 170, L = 30, B = 24, T = 16, most = Math.max(...series.map((d) => d[key]));
+  const hours = series[0].day.includes("T"), W = Math.max(240, Math.min(520, innerWidth - 70)), H = 170, L = 30, B = 24, T = 16, most = Math.max(...series.map((d) => d[key]));
   const nice = [4, 8, 20, 40, 80, 200, 400, 800, 2000, 4000, 8000, 20000, 1e5, 1e6].find((n) => n >= most) || most;
   const step = (W - L) / series.length, w = Math.min(24, Math.max(1.5, step - 2)), y = (v) => T + (H - T - B) * (1 - v / nice);
-  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": `${one}s per day` });
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": `${one}s per ${hours ? "hour" : "day"}` });
   for (const v of [nice / 2, nice]) svg.append(el("line", { x1: L, x2: W, y1: y(v), y2: y(v), class: "grid" }), el("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, num(v)));
   const peak = series.findIndex((d) => d[key] === most);
   series.forEach((d, i) => {
     const x = L + i * step + (step - w) / 2;
-    svg.append(hot(plural(d[key], one), day(d.day), { x: L + i * step, y: T, width: step, height: H - T - B },
+    svg.append(hot(plural(d[key], one), slot(d.day), { x: L + i * step, y: T, width: step, height: H - T - B },
       d[key] ? el("path", { d: topRound(x, y(d[key]), w, H - B - y(d[key])), class: "mark" }) : null));
     if (i === peak && most) svg.append(el("text", { x: Math.max(L + 8, Math.min(W - 8, x + w / 2)), y: y(most) - 5, "text-anchor": "middle", class: "strong" }, num(most)));
   });
-  svg.append(el("line", { x1: L, x2: W, y1: H - B, y2: H - B, class: "axis" }), el("text", { x: L, y: H - 6 }, day(series[0].day)),
-    el("text", { x: W, y: H - 6, "text-anchor": "end" }, day(series[series.length - 1].day)));
+  svg.append(el("line", { x1: L, x2: W, y1: H - B, y2: H - B, class: "axis" }));
+  const last = series.length - 1, marks = last < 8 ? series.map((_, i) => i) : hours ? [0, 6, 12, 18, last] : [0, 1, 2, 3, 4].map((i) => Math.round(i * last / 4));
+  const wide = series.length < 8 && step < 50;   // seven days on a small phone: every other name
+  for (const i of marks) if (!wide || i % 2 === 0) { const end = last >= 8 && i === last, start = last >= 8 && !i;
+    svg.append(el("text", { x: start ? L : end ? W : L + (i + .5) * step, y: H - 6, "text-anchor": start ? "start" : end ? "end" : "middle" }, hours ? (end ? "Now" : clock(series[i].day)) : day(series[i].day))); }
   return svg;
 }
 
@@ -115,12 +124,26 @@ function table(heads, rows) {   // heads starting with # are numbers, set right
   return el("div", { class: "scroll" }, el("table", {}, el("thead", {}, el("tr", {}, heads.map((h) => el("th", { class: h[0] === "#" ? "n" : null, scope: "col" }, h.replace("#", ""))))),
     el("tbody", {}, rows.map((r) => el("tr", {}, r.map((c, i) => el("td", { class: heads[i][0] === "#" ? (c === "0" || c === "$0" ? "n zero" : "n") : null }, c)))))));
 }
+// A wide table without the columns that hold nothing but zeros, and their names in a line below.
+function lean(heads, rows) {
+  if (!rows.length) return hint("Nobody yet.");
+  const empty = heads.map((h, i) => h[0] === "#" && i > 1 && rows.every((r) => r[i] === "0" || r[i] === "$0"));
+  const names = heads.filter((_, i) => empty[i]).map((h) => h.slice(1).toLowerCase());
+  return [table(heads.filter((_, i) => !empty[i]), rows.map((r) => r.filter((_, i) => !empty[i]))), names.length ? hint(`Nobody yet: ${names.join(", ")}.`) : null];
+}
+const more = (name, ...kids) => el("details", {}, el("summary", {}, name), kids);
 const asTable = (t) => el("details", {}, el("summary", {}, "Show as a table"), t);
 const box = (title, sub, ...kids) => el("section", { class: "box" }, el("h3", {}, title), sub ? el("p", { class: "sub" }, sub) : null, kids);
-const tile = (label, value, ...more) => el("div", { class: "tile" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), more);
+const tile = (label, value, ...rest) => el("div", { class: "tile" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), rest);
 const hint = (t) => el("div", { class: "aside" }, t);   // not "hint": that is the yellow note on the shop's pages (styles.css)
 const of = (n, all) => [num(n), el("small", {}, ` of ${num(all)}`)];
-const part = (id, name, d) => el("div", { class: "part", id }, el("h2", {}, name), el("span", { class: "aside" }, `Last ${d.days} days`));
+const part = (id, name, d) => el("div", { class: "part", id }, el("h2", {}, name), el("span", { class: "aside" }, `Last ${span(d.days)}`));
+// how a number compares with the same number of days before: words and an arrow, and no color, because more isn't always better
+function than(d, now, was, show) {
+  if (!d.before) return null;
+  const then = { 1: "the day before", 7: "the week before" }[d.days] || `the ${span(d.days)} before`;
+  return el("div", { class: "than" }, now === was ? "Same as " + then : [el("b", {}, `${now > was ? "▲" : "▼"} ${show(Math.abs(now - was))}`), ` ${now > was ? "more" : show === usd ? "less" : "fewer"} than ${then}`]);
+}
 const state = (ok, t) => el("div", { class: "state " + (ok ? "good" : "bad") }, (ok ? "✓ " : "! ") + t);
 
 // ---- the page ----
@@ -141,43 +164,49 @@ function drawNow(d) {
 }
 
 const NOTE = { question: "Someone had a question", import_ok: "Phone import worked", import_failed: "Phone import failed",
-  windows_blocked: "The computer blocked the app", refund_ask: "Asked for a refund", other: "Something else", ads: "Spent on ads", aws: "AWS bill" };
+  own_press: "Your own press, left out", windows_blocked: "The computer blocked the app", refund_ask: "Asked for a refund", other: "Something else", ads: "Spent on ads", aws: "AWS bill" };
 
 function drawSlice(d) {
   const t = d.totals, s = d.sales, out = [];
-  const opened = t.buy + t.waitbox;
+  const opened = t.buy + t.waitbox, was = d.before || {}, hourly = d.days === 1;
+  out.push(part("visits", "Visits and orders", d));
+  if (d.hours_since) out.push(el("div", { class: "box soft" }, hint(`Visits are counted by the hour since ${slot(d.hours_since)}, so this isn't a full 24 hours yet. Orders and sign-ups are all here.`)));
   const steps = [["Visits", t.visit], ["Saw the prices", t.pricing], ["Pressed download", t.download], ["Made a free account", t.accounts], ["Pressed a buy or waitlist button", opened], ["Joined the waitlist", t.waitlist], ["Went to pay", t.checkouts], ["Paid", s.orders]];
   const share = (n) => t.visit >= d.few ? pct(n / t.visit) : "too few to judge";
   out.push(el("div", { class: "row fifths" },
-    tile("Visits", num(t.visit), hint("Someone who comes back counts again")),
-    tile("Free app downloads", num(t.download), hint(`Presses of the button. ${plural(t.accounts, "person", "people")} signed in with a new account`)),
-    tile("Joined the waitlist", of(t.waitlist, t.visit), hint(rate(t.waitlist, t.visit, d.few))),
-    tile("Ordered", of(s.orders, t.visit), hint(rate(s.orders, t.visit, d.few))),
-    tile("Money in", usd(s.revenue), hint(`${plural(s.orders, "order")}${s.upgrades ? ` and ${plural(s.upgrades, "move")} to Family` : ""}, without sales tax`))));
+    tile("Visits", num(t.visit), than(d, t.visit, was.visit, num) || hint("Someone who comes back counts again")),
+    tile("Free app downloads", num(t.download), than(d, t.download, was.download, num) || hint("Presses of the button"), hint(`${plural(t.accounts, "person", "people")} signed in with a new account`)),
+    tile("Joined the waitlist", of(t.waitlist, t.visit), than(d, t.waitlist, was.waitlist, num) || hint(rate(t.waitlist, t.visit, d.few))),
+    tile("Ordered", of(s.orders, t.visit), than(d, s.orders, was.orders, num) || hint(rate(s.orders, t.visit, d.few))),
+    tile("Money in", usd(s.revenue), hint(`${plural(s.orders, "order")}${s.upgrades ? ` and ${plural(s.upgrades, "move")} to Family` : ""}, without sales tax`), s.revenue === was.revenue ? null : than(d, s.revenue, was.revenue, usd))));
   out.push(el("section", { class: "box" }, el("h3", {}, "From visit to order"),
-    el("p", { class: "sub" }, `People whose browser asks not to be tracked aren't counted as visits, so the shares can look a little high. Your own visits are left out, see the end of this page. Shares show from ${d.few} visits.`),
+    el("p", { class: "sub" }, t.visit >= d.few ? "The share beside each step is of all visits." : `Shares show from ${d.few} visits.`),
     bars(steps.map(([name, value]) => ({ name, value, label: num(value), share: name !== "Visits" && t.visit >= d.few ? share(value) : null, tip: name === "Visits" ? num(value) : `${num(value)} · ${share(value)}` })), { max: Math.max(...steps.map((x) => x[1])), what: "Steps from visit to order" }),
-    asTable(table(["Step", "#Count", "#Of visits"], steps.map(([n, v], i) => [n, num(v), i ? share(v) : ""])))));
-  const daily = asTable(table(["Day", "#Visits", "#Sign-ups", "#Downloads", "#New accounts", "#Went to pay", "#Orders"], d.series.slice().reverse().map((x) => [day(x.day), num(x.visit), num(x.waitlist), num(x.download), num(x.accounts), num(x.checkouts), num(x.orders)])));
-  daily.querySelector("summary").textContent = "Show every day as a table";
-  out.push(el("section", { class: "box" }, el("div", { class: "pair" }, el("div", {}, el("h3", {}, "Visits per day"), columns(d.series, "visit", "visit")),
-    el("div", {}, el("h3", {}, "Waitlist sign-ups per day"), columns(d.series, "waitlist", "sign-up"))), daily));
+    asTable(table(["Step", "#Count", "#Of visits"], steps.map(([n, v], i) => [n, num(v), i ? share(v) : ""]))),
+    more("About these counts", hint("Visits are counted, not people: someone who comes back counts again. People whose browser asks not to be tracked aren't counted as visits, so the shares can look a little high. A download is a press of the button: we can't see whether the app was opened. Your own visits are left out, see the end of this page."))));
+  out.push(pressed(d));
+  const daily = asTable(table([hourly ? "Hour" : "Day", "#Visits", "#Sign-ups", "#Downloads", "#New accounts", "#Went to pay", "#Orders"], d.series.slice().reverse().map((x) => [slot(x.day), num(x.visit), num(x.waitlist), num(x.download), num(x.accounts), num(x.checkouts), num(x.orders)])));
+  daily.querySelector("summary").textContent = `Show every ${hourly ? "hour" : "day"} as a table`;
+  out.push(el("section", { class: "box" }, el("div", { class: "pair" }, el("div", {}, el("h3", {}, hourly ? "Visits per hour" : "Visits per day"), columns(d.series, "visit", "visit")),
+    el("div", {}, el("h3", {}, hourly ? "Downloads per hour" : "Downloads per day"), columns(d.series, "download", "download"))), daily));
   out.push(el("section", { class: "box links" }, el("h3", {}, "Where people came from"),
     el("p", { class: "sub" }, "The ?ref= name in each link you post, and how far people from it got. The app needs a computer, so compare links on that column. A phone visitor may still have one at home."),
-    d.refs.length ? table(["Link", "#Visits", "#On a computer", "#On a phone", "#Sent to a computer", "#Watched a video", "#Saw the prices", "#Opened the box", "#Pressed download", "#Joined", "#Joined for opening day", "#Orders", "#Money in"],
+    d.refs.length ? lean(["Link", "#Visits", "#On a computer", "#On a phone", "#Sent to a computer", "#Watched a video", "#Saw the prices", "#Opened the box", "#Pressed download", "#Joined", "#Joined for opening day", "#Orders", "#Money in"],
       d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.computer), num(r.phone), num(r.sent), num(r.video), num(r.pricing), num(r.opened), num(r.download), num(r.waitlist), num(r.waitlist_windows), num(r.orders), usd(r.revenue)])) : hint("Nobody yet."),
-    hint("\"The box\" is the waitlist box, and until January 1, 2027 the order box. Since then one press on a buy button goes straight to the payment page, so more people \"went to pay\" than before. Devices, videos and boxes are counted by link from December 24, 2026, and \"Sent to a computer\" from December 25. Until January 1, 2027 that was the phone's own share menu; since then it is the download link we email. When they open it there, that is one more visit from the same link. Since then \"Download it free\" also starts the download by itself, so more people \"pressed download\" than before.")));
+    more("About these counts", hint("\"The box\" is the waitlist box, and until January 1, 2027 the order box. Since then one press on a buy button goes straight to the payment page, so more people \"went to pay\" than before. Devices, videos and boxes are counted by link from December 24, 2026, and \"Sent to a computer\" from December 25. Until January 1, 2027 that was the phone's own share menu; since then it is the download link we email. When they open it there, that is one more visit from the same link. Since then \"Download it free\" also starts the download by itself, so more people \"pressed download\" than before."))));
   out.push(el("div", { class: "row thirds" },
-    box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Mac or iPad", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)], ["Asked for the download link on a phone", num(t.sent)]])),
+    box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Mac or iPad", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)], ["Asked for the download link on a phone", num(t.sent)]].filter((r) => r[1] !== "0"))),
     box("What the waitlist wants", "Everyone waiting, whenever they joined. One person can select several.", d.waitlist.wants.length ? table(["Selected", "#People"], d.waitlist.wants.map((w) => [w.name, num(w.count)])) : hint("Nobody has selected anything yet.")),
     box("The app out there", "Rough counts. None says who.", table(["What", "#Count"], [["Download pressed on the site", num(t.download)], ["Weekly check-ins from computers with a key", num(t.app)], ["Downloads from GitHub, all time", el("span", { id: "gh" }, "…")]]),
       hint("GitHub's count also includes updates and our own tests."))));
 
   // money: the 20% floor each drive has to keep, and the 30% rule once ads are paid for
+  const any = s.orders || s.upgrades || s.upgrades_back || s.refunded || s.disputed;
   const after = s.left - d.ads, margin = s.revenue ? after / s.revenue : null, ok = margin !== null && margin >= d.rules.after_ads;
   out.push(part("pages", "How each page did", d), ...drawPages(d.pages || []));
   out.push(part("money", "Money", d));
-  out.push(el("section", { class: "box" }, el("h3", {}, "What's left after costs"),
+  if (!any && !d.ads) out.push(box("What's left after costs", null, hint("No orders and no ad costs in these days. Once there are, this shows what is left of the money."), s.test_orders ? hint(`${plural(s.test_orders, "test order")} not counted.`) : null));
+  else out.push(el("section", { class: "box" }, el("h3", {}, "What's left after costs"),
     el("p", { class: "sub" }, "After the drive, postage, packing, Stripe's fee, a reserve for returns, and ads you logged. Before your taxes and your time."),
     el("div", { class: "row flat" },
       tile("Left before ads", usd(s.left), hint(`${plural(s.refunded, "refund")}, ${plural(s.disputed, "lost dispute")} taken off`)),
@@ -195,7 +224,7 @@ function drawSlice(d) {
       return [k.name, usd(k.price), usd(k.left), room > 0 ? usd(room) : "none", num(k.sold), usd(k.sold_left)]; })))));
 
   const fact = (name, n) => el("div", { class: "fact" }, el("b", { class: n ? null : "zero" }, num(n)), el("span", {}, name));
-  out.push(box("Orders", "Real ones only, in these days. Part refunds made in Stripe don't show here.", el("div", { class: "facts-row" }, fact("With a key", s.with_key), fact("With a drive", s.with_drive),
+  if (any) out.push(box("Orders", "Real ones only, in these days. Part refunds made in Stripe don't show here.", el("div", { class: "facts-row" }, fact("With a key", s.with_key), fact("With a drive", s.with_drive),
     fact("Moved from Personal to Family (same customer)", s.upgrades), fact("Moves to Family paid back", s.upgrades_back), fact("Refunded in full", s.refunded), fact("Disputes lost", s.disputed))));
 
   out.push(part("log", "Your log", d));
@@ -203,7 +232,7 @@ function drawSlice(d) {
     box("What people tell you", !token ? null : "Press a button when it happens. The app reports nothing back, so this is the only way to know if phone imports work. Don't type names anywhere here.",
       el("div", { class: "log" }, Object.keys(d.log).map((k) => el("button", { type: "button", disabled: !token, onclick: () => add(k) }, el("span", {}, (token ? "+ " : "") + NOTE[k]), el("b", {}, num(d.log[k]))))),
       hint(importLine(d.log)), token ? el("div", { class: "spent" }, money("ads", "Spent on ads, $"), money("aws", "AWS bill this month, $")) : null),
-    box("Latest in the log", null, d.notes.length ? el("ul", { class: "notes" }, d.notes.slice(0, 8).map((n) => el("li", {}, el("span", { class: "line" }, el("span", { class: "when" }, day(n.day)), `${NOTE[n.kind]}${n.cents === null ? "" : " " + usd(n.cents)}`),
+    box("Latest in the log", null, d.notes.length ? el("ul", { class: "notes" }, d.notes.slice(0, 8).map((n) => el("li", {}, el("span", { class: "line" }, el("span", { class: "when" }, day(n.day)), `${NOTE[n.kind]}${n.cents === null ? "" : " " + usd(n.cents)}${n.press ? ` (${slot(n.press)})` : ""}`),
       !token ? null : el("button", { type: "button", "aria-label": `Undo ${NOTE[n.kind]}`, onclick: () => act(() => api("numbers/undo", { id: n.id })) }, "Undo")))) : hint("Nothing logged yet."))));
   $("#slice").replaceChildren(...out);
   $("#yours").replaceChildren(yours(d));
@@ -221,7 +250,7 @@ function drawPages(rows) {
   if (!pcs.length) return [box("How each page did", "Counted from January 1, 2027.", hint("Nothing yet."))];
   for (const r of pcs.filter((x) => x.ref === null && ORDER[x.page])) {
     const n = (k) => r.steps[k] || 0, of = (k) => n("open") ? `${num(n(k))} · ${Math.round(100 * n(k) / n("open"))}%` : num(n(k));
-    const line = (name, k) => ({ name, value: n(k), label: num(n(k)), share: k !== "open" && n("open") ? `${Math.round(100 * n(k) / n("open"))}%` : null, tip: of(k) }), named = (start) => Object.keys(r.steps).filter((k) => k.startsWith(start)).sort((a, b) => n(b) - n(a));
+    const line = (name, k) => ({ name, value: n(k), label: num(n(k)), share: k !== "open" && n(k) && n("open") ? `${Math.round(100 * n(k) / n("open"))}%` : null, tip: of(k) }), named = (start) => Object.keys(r.steps).filter((k) => k.startsWith(start)).sort((a, b) => n(b) - n(a));
     const far = [line("Opened it", "open"), line("Moved or scrolled", "did"), ...ORDER[r.page].map((p) => line("Saw: " + PART[p], "at-" + p)), line("Stayed 10 seconds", "t10"), line("Stayed 30 seconds", "t30"), line("Stayed 1 minute", "t60"), line("Stayed 3 minutes", "t180")];
     out.push(el("section", { class: "box" }, el("h3", {}, PAGE[r.page] + ", on computers"), bars(far, { max: n("open"), what: "How far people got on this page" }),
       el("div", { class: "pair" }, el("div", {}, named("b-").length ? table(["Button pressed", "#Times opened"], named("b-").map((k) => [words(k.slice(2)), of(k)])) : hint("No button pressed yet.")),
@@ -230,10 +259,22 @@ function drawPages(rows) {
   const all = rows.filter((r) => r.ref !== null), v = (r, k) => num(r.steps[k] || 0);
   out.push(el("section", { class: "box links" }, el("h3", {}, "Each link, page by page"),
     el("p", { class: "sub" }, "Counted from January 1, 2027. \"Moved or scrolled\" shows that somebody was there: programs that check links open a page and do nothing. \"Pressed download\" on any page but Download means they went on to that page."),
-    table(["Link", "Page", "On", "#Opened", "#Moved or scrolled", "#Half way down", "#To the end", "#30 seconds", "#Pressed download"],
+    lean(["Link", "Page", "On", "#Opened", "#Moved or scrolled", "#Half way down", "#To the end", "#30 seconds", "#Pressed download"],
       all.map((r) => [r.ref, PAGE[r.page], r.device === "pc" ? "Computer" : "Phone", v(r, "open"), v(r, "did"), v(r, "s50"), v(r, "s100"), v(r, "t30"),
-        num(r.page === "download" ? r.steps["b-download"] || 0 : ["hero-download", "price-download", "end-download", "page-download", "try-first", "try-first-order"].reduce((s, k) => s + (r.steps["b-" + k] || 0), 0))]))));
+        num(r.page === "download" ? r.steps["b-download"] || 0 : ["hero-download", "price-download", "end-download", "page-download", "try-first", "try-first-order"].reduce((s, k) => s + (r.steps["b-" + k] || 0), 0))]))));   // every link here was opened
   return out;
+}
+
+// Each press of a buy or waitlist button by itself, so the owner can tell their own from a visitor's.
+const PRESSED = { buy: "Buy button", waitbox: "Waitlist button" }, ON = { windows: "a Windows computer", phone: "a phone", mac: "a Mac", other: "another computer" };
+function pressed(d) {
+  const row = (p) => el("li", {}, el("span", { class: "line" }, el("span", { class: "when" }, p.at ? slot(p.at) : day(p.day)),
+      el("span", {}, el("b", {}, PRESSED[p.event] + (p.count > 1 ? `, ${num(p.count)} times` : "")), " ", el("span", { class: "aside" }, [p.device ? `on ${ON[p.device]}, ${(PAGE[p.page] || PAGE.other).toLowerCase()}` : "hour and device not kept then", p.ref ? `link "${p.ref}"` : "no name in the link"].join(", ")))),
+    token ? el("button", { type: "button", onclick: () => act(() => api("numbers/press", { id: p.id })) }, "That was me") : null);
+  return box("Who pressed a buy or waitlist button", d.days < 7 ? "The last 7 days, newest first." : "Newest first.",
+    d.presses.length ? el("ul", { class: "notes presses" }, d.presses.slice(0, 5).map(row)) : hint("Nobody in these days."),
+    d.presses.length > 5 ? more(`Show ${num(d.presses.length - 5)} more`, el("ul", { class: "notes presses" }, d.presses.slice(5).map(row))) : null,
+    token && d.presses.length ? hint("\"That was me\" takes one out of every count on this page. You can undo it under Your log.") : null);
 }
 
 function yours(d) {
@@ -241,12 +282,12 @@ function yours(d) {
   const row = (name, text, label, onclick) => el("li", {}, el("span", {}, el("b", {}, name + ": "), text), el("button", { type: "button", onclick }, label));
   if (d.own.waitlist) own.push(plural(d.own.waitlist, "sign-up"));
   if (d.own.orders) own.push(plural(d.own.orders, "order"));
-  return box("Your own visits", "Left out here and in PostHog. Signing in here leaves this browser out. For your other phones and computers, open handdowndrive.com/?internal=1 on each, once in every browser.",
+  return box("Your own visits", "Left out here and in PostHog. Opening this page leaves this browser out. Do the same on your phone and other computers, once in every browser: open your link to this page, or handdowndrive.com/?internal=1. Facebook and Instagram open links in a browser of their own, so send yourself that address in a message there and press it once.",
     el("ul", { class: "notes" },
-      row("This device", here ? "left out" : "counted", here ? "Count it" : "Leave it out", () => { ownDevice(here ? "0" : "1"); draw(); }),
+      row("This device", here ? "left out" : "counted", here ? "Count it" : "Leave it out", () => { ownDevice(here ? "0" : "1"); tellDevice(!here); draw(); }),
       token && n.known ? row("This network", n.out ? "left out, with everyone on it" : "counted", n.out ? "Count it" : "Leave it out", () => act(() => api("numbers/network", { out: !n.out }))) : null,
       token && n.others ? row("Other networks", `${num(n.others)} left out`, "Count them", () => act(() => api("numbers/network", { others: true }))) : null),
-    token && hint("Leave a network out only at home. Its address can change, so look here now and then; changes take a minute."),
+    token && hint("Leave a network out only at home. A home can have two addresses and they can change, so leaving each browser out is what counts. Changes take a minute."),
     own.length ? hint(`Of yours, not counted: ${own.join(" and ")}.`) : null);
 }
 
@@ -266,6 +307,9 @@ async function act(fn) {
   try { await fn(); await load(); } catch (e) { if (token || view) say("#msg", e.message, true); }
 }
 
+// The server's own mark on this browser: it outlives what a page can keep, and works on every network.
+const tellDevice = (mine) => api("numbers/device", { mine }).catch(() => {});
+
 let downloads = null;
 async function github(url) {
   const m = /github\.com\/([^/]+\/[^/]+)\//.exec(url || "");
@@ -280,6 +324,7 @@ async function github(url) {
   } catch (e) { show("GitHub didn't answer"); }
 }
 
+let told = false;
 async function load() {
   const mine = ++asked;
   $("#slice").classList.add("stale");
@@ -290,6 +335,7 @@ async function load() {
     data = got;
     if (got.view) keepView(got.view);
     if (ownDevice() === null) ownDevice("1");   // whoever may read this page is the owner
+    if (ownDevice() !== "0" && !told) { told = true; tellDevice(true); }
     say("#msg", "");
     draw();
   } catch (e) { if (token || view) say("#msg", e.message, true); }
@@ -299,13 +345,22 @@ function draw() {
   document.body.classList.toggle("viewing", !token);
   $("#in").classList.toggle("hidden", !!token);
   $("#buy-how").textContent = data.payments === "live" ? "You pay $0." : "Payments are in test mode, so no money moves. Pay with card 4242 4242 4242 4242, any later date and any 3 digits.";
+  $("#fresh").textContent = `Updated ${new Date(data.made_at * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
   drawNow(data); drawSlice(data);
   $("#ask").classList.add("hidden"); $("#page").classList.remove("hidden"); $("#out").classList.remove("hidden");
 }
 
-document.querySelectorAll("[data-days]").forEach((b) => b.addEventListener("click", () => { days = Number(b.dataset.days); load(); }));
+document.querySelectorAll("[data-days]").forEach((b) => b.addEventListener("click", () => { days = Number(b.dataset.days);
+  try { localStorage.setItem(RANGE, days); } catch (e) { /* this visit only */ }
+  load(); }));
+$("#fresh").addEventListener("click", () => load());
+// back to this tab after a while: look again, unless something is being typed
+document.addEventListener("visibilitychange", () => {
+  const typing = [...document.querySelectorAll("#slice input")].some((i) => i.value);
+  if (document.visibilityState === "visible" && data && !typing && Date.now() - data.made_at * 1000 > 120000) load();
+});
 $("#out").addEventListener("click", () => signOut());
-document.querySelectorAll(".top nav a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); $(a.getAttribute("href")).scrollIntoView(); }));   // the address keeps the lasting link
+document.querySelectorAll(".stick nav a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); $(a.getAttribute("href")).scrollIntoView(); }));   // the address keeps the lasting link
 $("#in").addEventListener("click", () => { $("#ask").classList.remove("hidden"); $("#ask-email").focus(); });
 async function copyLink(done) {
   const box = $("#lasting-link");

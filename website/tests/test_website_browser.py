@@ -227,7 +227,7 @@ def test_a_page_tells_how_far_somebody_got(shop):
         page.evaluate("scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'})")
         page.click("[data-ask=warning] summary")
     page.wait_for_timeout(200)
-    page.route("https://github.com/**", lambda r: r.fulfill(body="x", headers={"Content-Disposition": "attachment; filename=HandDownDrive.exe"}))
+    page.route("https://github.com/**", a_file)
     page.click("[data-track-cta=end_download]")
     page.wait_for_selector("text=Your download has started.")   # by itself
     assert page.url == url + "/download?ref=ad-story-2"   # without #start, so a reload doesn't download it again
@@ -246,6 +246,11 @@ def test_a_page_tells_how_far_somebody_got(shop):
 
 WINDOWS, MAC, LINUX = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "Mozilla/5.0 (X11; Linux x86_64)")
 PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 [FBAN/FBIOS;FBAV/540]"
+
+
+def a_file(route):
+    """GitHub's answer to a download, so no test fetches the real app."""
+    route.fulfill(body="x", headers={"Content-Disposition": "attachment; filename=HandDownDrive.exe"})
 
 
 def on_a_phone(page):
@@ -281,9 +286,11 @@ def test_a_phone_gets_the_download_link_by_email(shop, path):
 
 def test_a_computer_has_no_email_box(shop):
     _, page, url = shop
+    page.route("https://github.com/**", a_file)
     page.goto(url)
     page.click(".hero >> text=Download it free")
-    page.wait_for_url(url + "/download")
+    page.wait_for_selector("#get", state="visible")
+    assert page.url.startswith(url + "/download")
     assert not page.query_selector("#topc")
 
 
