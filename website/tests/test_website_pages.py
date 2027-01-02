@@ -119,7 +119,7 @@ def test_the_pages_say_which_pcs_cant_open_the_app_before_people_pay():
     assert hint.start() < page.index('id="pricing"') < page.index('id="drives"') and "can't open it" in hint.group()
     warning = re.search(r"<summary>Why does Windows say.*?</details>", page, re.S)
     assert "S mode" in warning.group() and "Smart App Control" in warning.group()
-    assert 'href="download"' in hint.group()
+    assert 'href="download#start"' in hint.group()
 
 
 @pytest.mark.parametrize("page", ["index.html", "phone-photos.html", "prices.html", "download.html", "thanks.html", "account.html", "404.html"])

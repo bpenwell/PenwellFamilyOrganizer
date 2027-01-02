@@ -223,3 +223,32 @@ def test_tips_are_saved_with_a_yes_and_never_counted_as_waiting(app):
     assert app.mail.sent == [] and waitlist.TIPS not in waitlist.open_lists(app.s)
     page = (HERE / "site" / "download.html").read_text("utf-8")
     assert f'id="tips-consent">{waitlist.TIPS_CONSENT}</p>' in page and 'class="panel hidden" id="tips"' in page
+
+
+def ask_link(app, ip="9.9.9.9", **body):
+    st, _, out = app.handle(Request("POST", "/api/download-link", {}, {"x-viewer-ip": ip}, json.dumps({"email": "ann@example.com", **body}).encode()))
+    return st, json.loads(out)
+
+
+def test_a_phone_is_emailed_the_download_link_and_nothing_else(app):
+    app.s.tiers["sales_open"] = True
+    assert ask_link(app, website="bot") == (200, {"ok": True}) and app.mail.sent == []
+    assert ask_link(app, email="nope")[0] == 400 and ask_link(app, ref="ad-names") == (200, {"ok": True})
+    (mail,), (row,) = app.mail.sent, app.store.waitlist()
+    assert "/download?ref=ad-names#start" in mail["text"] and row["platform"] == waitlist.LINK and row["consent"] == waitlist.LINK_CONSENT
+    assert waitlist.LINK_CONSENT in (HERE / "site" / "topc.js").read_text("utf-8") and waitlist.LINK not in waitlist.open_lists(app.s)
+
+
+def test_the_download_link_cannot_be_used_to_flood_anybody(app, monkeypatch):
+    app.s.tiers["sales_open"] = True
+    got = [ask_link(app, ip=f"9.9.9.{n}")[0] for n in range(waitlist.LINKS_EACH + 1)]
+    assert got == [200] * waitlist.LINKS_EACH + [429] and len(app.mail.sent) == waitlist.LINKS_EACH
+    monkeypatch.setattr(waitlist, "LINKS_ALL", waitlist.LINKS_EACH)
+    assert ask_link(app, email="bo@example.com", ip="8.8.8.8")[0] == 429 and len(app.mail.sent) == waitlist.LINKS_EACH
+
+
+def test_a_download_link_that_did_not_go_out_says_so(app, monkeypatch):
+    app.s.tiers["sales_open"] = True
+    monkeypatch.setattr(app.mail, "send", lambda *a, **k: 1 / 0)
+    st, d = ask_link(app)
+    assert st == 502 and "didn't go out" in d["error"] and app.store.waitlist() == []

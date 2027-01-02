@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>An App to Search Your Family's Photos by Person | Hand-Down Drive</title>
-<meta name="description" content="Put a name on a face, and the app looks for that person in the other photos on your computer or hard drive. Your photos stay on your own drive. Free to try, no monthly bill. For Windows, Mac and Linux.">
+<meta name="description" content="See Grandma through the years, and the kids when they were small. Your photos stay on your own drive. Free to try, no monthly bill. For Windows, Mac and Linux.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Enjoy your family's photos again, without putting them in the cloud.">
-<meta property="og:description" content="Put a name on a face, and it looks for that person in your other photos. Free to try on your own photos. For Windows, Mac and Linux.">
+<meta property="og:description" content="See Grandma through the years, and the kids when they were small. Free to try on your own photos. For Windows, Mac and Linux.">
 <meta property="og:site_name" content="Hand-Down Drive">
 <meta property="og:image" content="/assets/og.png">
 <meta property="og:image:width" content="1200">
@@ -38,12 +38,10 @@ else if (location.hash === "#guides") location.replace("/blog" + location.search
     <div>
       <span class="kicker">From Ben. My dad and I built this.</span>
       <h1>Enjoy your family's photos again, <em>without putting them in the cloud.</em></h1>
-      <p class="lead">Search by person, year or place, on your own computer. Your photos aren't uploaded unless you choose an extra that needs it.</p>
-      <p id="hero-story"><span id="hero-whose">We had</span> about 40,000 photos of us growing up, and I never went through them. Now you put a name on a face, and the app looks for that person in the rest. It gets some wrong, so you check them.</p>
-      <p class="phone-only send-why"><b>On your phone?</b> The app runs on a computer. Text or email yourself the link, and open it there.</p>
+      <p class="lead">See Grandma through the years, and the kids when they were small. Then gather the family and enjoy them together.</p>
+      <p id="hero-story"><span id="hero-whose">We had</span> about 40,000 photos of us growing up, and I never went through them. Now it's easy, and it has brought us together, smiling and laughing over the memories.</p>
       <div class="cta">
-        <button class="btn phone-only" type="button" data-topc="hero">Send myself the link</button>
-        <a class="btn big" data-second href="download" data-track="cta_clicked" data-track-cta="hero_download">Download it free</a>
+        <a class="btn big" data-dl="hero" href="download#start" data-track="cta_clicked" data-track-cta="hero_download">Download it free</a>
       </div>
       <p class="under-cta"><b>Free to try</b>, no account needed. <span id="hero-needs">The full app is</span> <b><span data-price>$39</span>, with no monthly bill</b>.</p>
       <p class="under-cta">For photos already on a Windows, Mac or Linux computer, or on a hard drive.</p>
@@ -92,7 +90,7 @@ else if (location.hash === "#guides") location.replace("/blog" + location.search
       <h2>Your photos stay with you</h2>
       <ul class="plain">
         <li>Looking through them doesn't change them.</li>
-        <li>They stay on your own drive. Nothing is uploaded unless you turn on AI tags, or have us email the names you gave to a relative.</li>
+        <li>They're your family's, not ours. They stay on your own drive, and none are sent anywhere unless you say yes.</li>
         <li>Prints and tapes need to be files on a computer first. We don't digitize them.</li>
       </ul>
     </div>
@@ -117,7 +115,7 @@ else if (location.hash === "#guides") location.replace("/blog" + location.search
           <li>Name three people</li>
           <li>Copy the drive for family</li>
         </ul>
-        <a class="btn" href="download" data-track="cta_clicked" data-track-cta="price_download">Download it free</a>
+        <a class="btn" data-dl="price" href="download#start" data-track="cta_clicked" data-track-cta="price_download">Download it free</a>
       </div>
       <div class="side paid">
         <h3>The full app</h3>
@@ -152,8 +150,7 @@ else if (location.hash === "#guides") location.replace("/blog" + location.search
     <details data-ask="phone"><summary>Does it work on a phone or tablet?</summary><p>No, it runs on a Windows, Mac or Linux computer. With a key, it can <a href="phone-photos">copy photos from your phone</a> to your drive.</p></details>
     <details data-ask="family"><summary>Does everyone in the family need a key?</summary><p>No. Usually one person adds the names and stories. Everyone else opens their copy of the drive free and sees them.</p></details>
     <div class="cta last">
-      <button class="btn phone-only" type="button" data-topc="end">Send myself the link</button>
-      <a class="btn big" data-second href="download" data-track="cta_clicked" data-track-cta="end_download">Download it free</a>
+      <a class="btn big" data-dl="end" href="download#start" data-track="cta_clicked" data-track-cta="end_download">Download it free</a>
     </div>
     <p class="elsewhere"><b>Is it your phone that's full?</b> <a href="phone-photos" data-track="cta_clicked" data-track-cta="to_phone">Copy its photos to your own drive</a></p>
   </div>

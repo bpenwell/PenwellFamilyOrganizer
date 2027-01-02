@@ -202,8 +202,8 @@ def test_an_ad_opens_the_page_with_its_own_words(shop):
         page.goto(f"{url}/?ref={ref}")
         page.wait_for_function("(i => i.complete && i.naturalWidth)(document.querySelector('.heropic img'))")   # its picture is there
         assert " ".join(page.inner_text(".hero h1").split()) == head and page.url == f"{url}{where}?ref={ref}"
-        main = page.locator(".hero .cta [data-second]")
-        assert (main.inner_text(), main.get_attribute("href")) == (("Download it free", "download") if where == "/" else ("Get the full app, $39", "prices#pricing"))
+        main = page.locator(".hero .cta .btn.big")
+        assert (main.inner_text(), main.get_attribute("href")) == (("Download it free", "download#start") if where == "/" else ("Get the full app, $39", "prices#pricing"))
 
 
 def test_old_links_to_the_prices_lead_to_their_page(shop):
@@ -227,12 +227,10 @@ def test_a_page_tells_how_far_somebody_got(shop):
         page.evaluate("scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'})")
         page.click("[data-ask=warning] summary")
     page.wait_for_timeout(200)
-    with page.expect_navigation():
-        page.click("[data-track-cta=end_download]")
-    page.wait_for_selector("[data-file][href]:visible")
-    page.evaluate("document.querySelector('[data-file=windows]').addEventListener('click', (e) => e.preventDefault())")
-    page.click("[data-file=windows]")
-    assert page.is_visible("text=Your download has started.")
+    page.route("https://github.com/**", lambda r: r.fulfill(body="x", headers={"Content-Disposition": "attachment; filename=HandDownDrive.exe"}))
+    page.click("[data-track-cta=end_download]")
+    page.wait_for_selector("text=Your download has started.")   # by itself
+    assert page.url == url + "/download?ref=ad-story-2"   # without #start, so a reload doesn't download it again
     page.click("[data-file=windows]")
     page.goto("about:blank")
     page.wait_for_timeout(500)
@@ -248,14 +246,12 @@ def test_a_page_tells_how_far_somebody_got(shop):
 
 WINDOWS, MAC, LINUX = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "Mozilla/5.0 (X11; Linux x86_64)")
 PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 [FBAN/FBIOS;FBAV/540]"
-SEND = '[data-topc]:visible'
 
 
-def on_a_phone(page, share):
-    """A customer's phone, whose share menu does what `share` says (a program's browser would be counted as ours)."""
+def on_a_phone(page):
+    """A customer's phone (a program's browser would be counted as ours)."""
     phone = page.context.browser.new_page(user_agent=PHONE, viewport={"width": 390, "height": 844})
-    phone.add_init_script("Object.defineProperty(Navigator.prototype, 'webdriver', {get: () => false});"
-                          f"Object.defineProperty(navigator, 'share', {{value: {share}, configurable: true}});")
+    phone.add_init_script("Object.defineProperty(Navigator.prototype, 'webdriver', {get: () => false});")
     return phone
 
 
@@ -263,48 +259,46 @@ def sent_count(app):
     return sum(day.get("sent", 0) for day in app.store.stats("2000-01-01").values())
 
 
-@pytest.mark.parametrize("path", ["/", "/download"])
-def test_a_phone_sends_the_download_page_to_the_pc(shop, path):
+@pytest.mark.parametrize("path", ["/", "/phone-photos", "/download"])
+def test_a_phone_gets_the_download_link_by_email(shop, path):
     app, page, url = shop
-    phone = on_a_phone(page, "async (what) => { window.shared = what; }")
+    phone = on_a_phone(page)
     phone.goto(url + path + "?ref=ad-tapes")
+    if path != "/download":   # there the box is open already
+        phone.click(".hero >> text=Download it free")
+    phone.fill("#topc-email", "ann@gmial.com")
+    phone.click("#topc >> text=Email me the download")
+    phone.wait_for_selector("text=Did you mean ann@gmail.com?")
+    phone.fill("#topc-email", "ann@example.com")
     with phone.expect_response("**/api/hit"):
-        phone.click(SEND)
-    assert phone.evaluate("shared.url") == url + "/download?ref=ad-tapes"
-    assert sent_count(app) == 1 and not phone.query_selector("#topc")
+        phone.click("#topc >> text=Email me the download")
+    phone.wait_for_selector("text=Sent to ann@example.com.")
+    (mail,) = app.mail.sent
+    assert mail["to"] == "ann@example.com" and "/download?ref=ad-tapes#start" in mail["text"]
+    assert sent_count(app) == 1 and not phone.query_selector("[data-file]:visible") and phone.url == url + path + "?ref=ad-tapes"
     assert phone.evaluate("document.documentElement.scrollWidth") == 390
 
 
-def test_closing_the_share_menu_counts_nothing(shop):
-    app, page, url = shop
-    phone = on_a_phone(page, "async () => { throw new DOMException('closed', 'AbortError'); }")
-    phone.goto(url)
-    phone.click(SEND)
-    phone.wait_for_timeout(300)
-    assert sent_count(app) == 0 and not phone.query_selector("#topc")
-
-
-def test_a_phone_browser_without_a_share_menu_offers_email_and_the_address(shop):
-    app, page, url = shop
-    phone = on_a_phone(page, "undefined")
-    phone.goto(url + "/?ref=ad-full")
-    phone.click(SEND)
-    assert "ref%3Dad-full" in phone.get_attribute("#topc a", "href") and phone.is_visible("#topc >> text=/download")
-    assert phone.evaluate("document.documentElement.scrollWidth") == 390
-
-
-def test_a_computer_has_no_send_button(shop):
+def test_a_computer_has_no_email_box(shop):
     _, page, url = shop
     page.goto(url)
-    page.wait_for_selector(".hero >> text=Download it free")
-    assert not page.query_selector(SEND)
+    page.click(".hero >> text=Download it free")
+    page.wait_for_url(url + "/download")
+    assert not page.query_selector("#topc")
 
 
+def test_a_mac_picks_its_chip_before_anything_downloads(shop):
+    _, page, url = shop
+    page = page.context.browser.new_page(user_agent=MAC)
+    page.route("https://api.github.com/**", lambda r: r.abort())
+    page.goto(url + "/download#start")
+    page.wait_for_selector("text=Mac with an Apple chip")
+    assert page.url == url + "/download" and not page.is_visible("#started")
 
 
 @pytest.mark.parametrize("agent,where,files,says", [
     (WINDOWS, "", ["HandDownDrive.exe"], "Run anyway"), (MAC, "", ["HandDownDrive-mac-apple.dmg", "HandDownDrive-mac-intel.dmg"], "Open Anyway"),
-    (LINUX, "", ["HandDownDrive-linux.AppImage"], "Allow the file to run"), (PHONE, "#windows", ["HandDownDrive.exe"], "Run anyway")])
+    (LINUX, "", ["HandDownDrive-linux.AppImage"], "Allow the file to run"), (LINUX, "#windows", ["HandDownDrive.exe"], "Run anyway")])
 def test_the_download_page_shows_the_files_for_this_computer(shop, agent, where, files, says):
     app, page, url = shop
     page = page.context.browser.new_page(user_agent=agent)
@@ -313,7 +307,7 @@ def test_the_download_page_shows_the_files_for_this_computer(shop, agent, where,
     page.wait_for_selector("[data-file][href]:visible")
     shown = lambda: [a.get_attribute("href").rsplit("/", 1)[1] for a in page.locator("[data-file]:visible").all()]  # noqa: E731
     assert shown() == files and page.is_visible(f"text={says}")
-    if agent != LINUX:   # the one shown isn't offered
+    if agent != LINUX or where:   # the one shown isn't offered
         page.click(".systems [data-os=linux]")
     assert shown() == ["HandDownDrive-linux.AppImage"]
 
