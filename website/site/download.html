@@ -15,7 +15,7 @@
 <body class="landing">
 <a class="skip" href="#main">Skip to content</a>
 <header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Hand-Down Drive</a>
-<nav><a class="keep" href="prices">Prices</a><a href="account">Your keys</a></nav></div></header>
+<nav><a class="keep" href="prices">Prices</a><a href="account">Sign in</a></nav></div></header>
 <main id="main" class="page get">
   <div class="narrow" style="width:min(760px,100% - 40px)">
     <div class="panel when-wait">
@@ -30,7 +30,7 @@
 
     <div class="panel when-sale" id="get" data-part="top">
       <h1 id="start">Download it free</h1>
-      <p class="lead">Look through your photos, search them and name three family members or friends, for as long as you like.</p>
+      <p class="lead">Look through your photos, search them and name three family members or friends, for as long as you like. The app asks for your email the first time. There's no password and nothing to pay.</p>
       <div class="phone-only" id="dl-phone"></div>
       <p class="phone-only fine">No computer? <a href="prices#platforms">Ask us to email you</a> when there is a phone version.</p>
 
@@ -62,7 +62,7 @@
     <!-- optional, and hidden until tiers.json says "tips_emails": true. The server keeps #tips-consent with the sign-up (waitlist.py TIPS_CONSENT): change both together -->
     <form class="panel hidden" id="tips">
       <h2>Want the link by email?</h2>
-      <p>You don't need this to download or use the app.</p>
+      <p>You don't need this to download the app.</p>
       <label for="tips-email">Your email</label>
       <div class="files"><input id="tips-email" type="email" autocomplete="email" required maxlength="254"><button class="btn ghost" id="tips-go" type="submit">Email me the link</button></div>
       <div class="hp" aria-hidden="true"><label for="tips-website">Leave this empty</label><input id="tips-website" type="text" tabindex="-1" autocomplete="off"></div>
@@ -85,8 +85,8 @@
             <div class="bluebox"><b>Windows protected your PC</b><span>App: HandDownDrive.exe</span><span>Publisher: Unknown publisher</span><em><i class="ring">Run anyway</i><i>Don't run</i></em></div>
           </div>
           <span class="fine">A drawing. Yours may look a little different.</span></li>
+        <li><b>Sign in with your email.</b> Type it and press <b>Email me a link</b>. Open the email, click the link and press <b>Yes, sign me in</b>. It's free. Bought a key? Use the email you paid with, and the app unlocks too.</li>
         <li><b>Select where your photos are and press Look for photos here.</b> Your Pictures folder is usually on drive C. A big drive takes a while, so you can start with one folder: untick "Everything on the drive" and tick that folder.</li>
-        <li><b>The app asks for a key.</b> No key yet? Press <b>Use the free version</b>. Bought one? Type the email you paid with and press <b>Email me a link</b>.</li>
         <li><b>Say yes to looking for faces.</b> It starts after your photos are read, so it can take a while. When it has found them, open <b>Manage</b>, <b>People and tags</b>, then <b>People</b>, and name someone.</li>
       </ol>
 
@@ -97,8 +97,8 @@
         <li><b>Open System Settings</b> from the Apple menu and click <b>Privacy &amp; Security</b>. Scroll down to the line about Hand-Down Drive and click <b>Open Anyway</b>.
           The button stays there for about an hour. If it's gone, open the app again first.</li>
         <li><b>Click Open Anyway once more</b> and type your Mac's password. After that it opens like any other app.</li>
+        <li><b>Sign in with your email.</b> Type it and press <b>Email me a link</b>. Open the email, click the link and press <b>Yes, sign me in</b>. It's free. Bought a key? Use the email you paid with, and the app unlocks too.</li>
         <li><b>Select your drive and press Look for photos here.</b> If the Mac asks whether the app may open files on the drive, click <b>Allow</b>. A big drive takes a while, so you can start with one folder: untick "Everything on the drive" and tick that folder.</li>
-        <li><b>The app asks for a key.</b> No key yet? Press <b>Use the free version</b>. Bought one? Type the email you paid with and press <b>Email me a link</b>.</li>
         <li><b>Say yes to looking for faces.</b> It starts after your photos are read, so it can take a while. When it has found them, open <b>Manage</b>, <b>People and tags</b>, then <b>People</b>, and name someone.</li>
       </ol>
       </div>
@@ -108,8 +108,8 @@
         <li><b>Allow the file to run.</b> Right-click it, open <b>Properties</b>, and turn on the setting that lets it run as a program. Its name depends on your
           Linux: "Executable as Program" or "Allow executing file as program", often under Permissions.</li>
         <li><b>Double-click it.</b> It opens in a window of its own if you have Chrome, Chromium, Edge or Brave, and otherwise as a tab in your browser.</li>
+        <li><b>Sign in with your email.</b> Type it and press <b>Email me a link</b>. Open the email, click the link and press <b>Yes, sign me in</b>. It's free. Bought a key? Use the email you paid with, and the app unlocks too.</li>
         <li><b>Select your drive and press Look for photos here.</b> A big drive takes a while, so you can start with one folder: untick "Everything on the drive" and tick that folder.</li>
-        <li><b>The app asks for a key.</b> No key yet? Press <b>Use the free version</b>. Bought one? Type the email you paid with and press <b>Email me a link</b>.</li>
         <li><b>Say yes to looking for faces.</b> It starts after your photos are read, so it can take a while. When it has found them, open <b>Manage</b>, <b>People and tags</b>, then <b>People</b>, and name someone.</li>
       </ol>
       </div>
@@ -118,6 +118,7 @@
     <div class="when-sale" data-part="trouble">
       <details class="system" data-for="windows" data-ask="blocked"><summary>No "Run anyway" button?</summary><p>Click <b>More info</b> first. If the button still isn't there, your PC is probably in Windows S mode or has Smart App Control on. Then it can't open this app, and we can't change that. Please don't buy a key for it. Another computer may work.</p></details>
       <details class="system hidden" data-for="mac" data-ask="ntfs"><summary>The app can't open your drive?</summary><p>The drive may be in Windows' own format, called NTFS. A Mac can't add anything to it, and the app needs to keep its album there. A drive in the <b>exFAT</b> format works on both. Changing the format erases the drive, so copy your photos to a new exFAT drive instead.</p></details>
+      <details data-ask="account"><summary>Why do I need an account?</summary><p>So we can find your key if you ever lose it, and write to you about the app if you say that's fine. It's free, and there's no password. We keep your email address. Your photos stay on your computer or drive. <a href="privacy">What we keep</a></p></details>
       <details data-ask="warning"><summary>Why does my computer warn me?</summary><p>The app is new and isn't signed yet, so your computer can't tell who made it. It's right to be careful: only open it if you downloaded it from handdowndrive.com. If it opens on your computer, a key will work there too.</p></details>
     </div>
 

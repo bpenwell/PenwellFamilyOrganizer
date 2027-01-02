@@ -19,7 +19,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import (__version__, agent_prompt, ahead, ai_tags, atlas, bestshot, blur, broken, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, downloads, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
+from . import (__version__, account, agent_prompt, ahead, ai_tags, atlas, bestshot, blur, broken, changelog, claude_tags, copycheck, crop, datefix, desktop, desktopicon, diag, doclook, docread, documents, downloads, drives, dupes, faces, filedates, filing, foldernames, importclock, inventory, jobs, knownsums, labels, licensing, livephotos, longtasks, merge,
                metadata, onecopy, paths, people, pets, photomap, platforms, playable, portable, posters, printed, rescue, safety, screenshots, secondcheck, sharefile, search, sharpen, snapshots, speechoffer, splitevents, tagkinds, thumbcache, together, tones, tooearly, toolpics, transcribe, updater, vault, videos)
 from . import foldertree, progress, ready
 from .catalog import Library, now
@@ -3436,6 +3436,12 @@ class Handler(BaseHTTPRequestHandler):
                 "support_email": diag.SUPPORT_EMAIL,
                 "last_volume_id": paths.settings().get("last_volume_id"),
             })
+        if path == "/api/account":  # signing in with an email (account.py)
+            return self._json(account.status())
+        if path == "/api/account/ask":
+            return self._json(account.ask_status())
+        if path == "/api/account/reach":
+            return self._json(account.reach())
         if path == "/api/licence":
             licensing.refresh_revoked(background=True)
             licensing.recount_full()
@@ -3962,6 +3968,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(updater.UPDATER.start_install(restart_into, must_finish))
             except RuntimeError as e:
                 raise ApiError(409, str(e))
+        if path.startswith("/api/account/"):
+            try:
+                if path == "/api/account/ask":
+                    return self._json(account.ask(str(body.get("email") or ""), body.get("tips") is True))
+                if path == "/api/account/cancel":
+                    return self._json(account.cancel())
+                if path == "/api/account/later":
+                    return self._json(account.later())
+                if path == "/api/account/out":
+                    return self._json(account.sign_out())
+            except ValueError as e:
+                raise ApiError(400, str(e))
         if path.startswith("/api/licence/"):
             try:
                 if path == "/api/licence/key":

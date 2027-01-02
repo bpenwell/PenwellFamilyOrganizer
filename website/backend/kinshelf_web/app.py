@@ -18,7 +18,8 @@ Routes (all JSON):
   POST /api/stripe/webhook              Stripe: paid -> keys by email; refunded / dispute lost -> key revoked
   POST /api/mock/complete               {session} local testing only: "pay" a mock checkout
   POST /api/mock/refund                 {session} local testing only: refund it (its key is revoked)
-  POST /api/link                        {email} -> emails a link to that person's keys page
+  POST /api/link                        {email} -> emails a link to that person's keys page, or one that makes a free account
+  GET  /api/signin, POST /api/signin/...  signing in to the app with a free account: see accounts.py
   POST /api/session                     {link} -> {token, account}: open the keys page from the emailed link
   GET  /api/account                     your plan, your keys, your invites  (session)
   POST /api/upgrade                     a Personal key becomes a Family key for the difference in price -> {url}, or {moved} while there is none (upgrades.py)  (session)
@@ -60,6 +61,7 @@ import traceback
 import urllib.parse
 
 from . import auth, emails, licence, numbers, waitlist
+from .accounts import Accounts
 from .analytics import make_analytics
 from .cloud_tags import CloudTags
 from .config import apply_deal
@@ -160,11 +162,14 @@ class App:
         }
         self.waitlist_limit = waitlist.RateLimit()
         self.unlock_limit = waitlist.RateLimit()
+        self.link_limit = waitlist.RateLimit(limit=20)
         self.gift_limit = waitlist.RateLimit(limit=30)
         self.order_limit = waitlist.RateLimit(limit=30)
         self.numbers = numbers.Numbers(self)
         self.upgrades = Upgrades(self)
         self.routes.update(self.numbers.routes())
+        self.accounts = Accounts(self)
+        self.routes.update(self.accounts.routes())
         self.cloud = CloudTags(self)
         self.routes.update(self.cloud.routes())
 
@@ -506,7 +511,7 @@ class App:
             mu = self.store.get_user(m)
             if mu and mu.get("owner") == owner["email"]:
                 self._revoke_all(mu, by=owner["email"])
-                self.store.delete_user(m)
+                self.accounts.drop_key(mu)
         owner.update(tier=max(plans, key=lambda t: t["invites"])["id"] if plans else None, invites_allowed=seats)
 
     def mock_complete(self, req):
@@ -583,7 +588,9 @@ class App:
         user = self.store.get_user(email)
         if any(lic.get("order") == order["id"] for lic in (user or {}).get("licences", [])):
             return False
-        had = bool(user)
+        had = bool(user) and user["role"] != "free"
+        if user and user["role"] == "free":
+            user.update(role="owner", tier=None, invites_allowed=0, members=[])
         if user and user["role"] == "member":
             # a family member with a key of their own: leave the old family (its key goes back to that family)
             self._detach(user)
@@ -671,7 +678,7 @@ class App:
         user = self.store.get_user(email)
         if user and any(not lic.get("revoked") for lic in user.get("licences", [])):
             raise ApiError(409, "That address already has a working key. Its keys page shows it, and the app can unlock with that email.")
-        if user and user["role"] == "member":
+        if user and user["role"] != "owner":
             self._detach(user)
             user.update(role="owner", tier=None, invites_allowed=0, members=[])
             user.pop("owner", None)
@@ -764,16 +771,26 @@ class App:
             email = auth.normalize_email(req.json().get("email"))
         except ValueError:
             return {"ok": True}
+        if not self.link_limit.allow(waitlist.client_ip(req.headers)):
+            raise ApiError(429, "That's a lot of tries. Wait 10 minutes, then try again.")
         user = self.store.get_user(email)
         now = time.time()
-        # same answer whether or not the email has keys; at most one email per 10 minutes
+        # same answer whether or not we know the email; at most one email per 10 minutes (a few a day to a new one)
+        if not user:   # the account is made when the link opens, so a made-up address leaves nothing behind
+            if not self.accounts.may_mail(email):
+                self.mail.send(email, *emails.new_account(self.s, auth.make_token(self.s.session_key, email, 1, kind="new", seconds=auth.LINK_DAYS * 86400)))
+            return {"ok": True}
         if user and user.get("link_sent", 0) + LINK_GAP < now:
             self.mail.send(email, *emails.sign_in_link(self.s, email, self._link(user)))
             self.store.set_link_sent(email, int(now))   # after sending, so a failed email can be asked for again right away
         return {"ok": True}
 
     def open_session(self, req):
-        got = auth.read_token(self.s.session_key, str(req.json().get("link") or ""), kind="link")
+        link = str(req.json().get("link") or "")
+        new = auth.read_token(self.s.session_key, link, kind="new")
+        if new and not self.store.get_user(new[0]):
+            self.accounts.join(req, new[0])
+        got = new or auth.read_token(self.s.session_key, link, kind="link")
         user = self.store.get_user(got[0]) if got else None
         if not user or user.get("link_version", 1) != got[1]:
             raise ApiError(401, "That link doesn't work any more. Ask for a new one below.")
@@ -813,9 +830,9 @@ class App:
         if sent["n"] > INVITES_A_DAY:
             raise ApiError(429, "That's a lot of keys for one day. Try again tomorrow.")
         member = self.store.get_user(email)
-        if member and (member["role"] != "owner" or any(not lic.get("revoked") for lic in member.get("licences", []))):
+        if member and (member["role"] == "member" or any(not lic.get("revoked") for lic in member.get("licences", []))):
             raise ApiError(409, "That email already has its own Hand-Down Drive key")
-        if member:   # they were refunded earlier, so no key works any more: they may join a family
+        if member:   # a free account, or refunded earlier, so no key works any more: they may join a family
             member.update(role="member", owner=owner["email"])
             for k in ("tier", "invites_allowed", "members"):
                 member.pop(k, None)
@@ -871,7 +888,7 @@ class App:
         self._revoke_all(member, by=owner["email"])
         owner["members"].remove(member["email"])
         self.store.put_user(owner)
-        self.store.delete_user(member["email"])
+        self.accounts.drop_key(member)
         self._change_shares(member["email"], lambda rows: rows.clear())
         return self._summary(owner)
 

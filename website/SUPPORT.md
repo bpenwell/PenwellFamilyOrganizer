@@ -146,12 +146,13 @@ If photos seem to be missing: say to **stop using the drive**, and answer the sa
 
 ### A family member was sent a key and doesn't know why
 
-> Someone in your family bought Hand-Down Drive and sent you a key with your email address. There's nothing to pay and nothing to sign up for. If you don't want it,
+> Someone in your family bought Hand-Down Drive and sent you a key with your email address. There's nothing to pay. If you don't want it,
 > just ignore it.
 
 ### "Delete my details"
 
-Waitlist: delete their row in DynamoDB (Explore items › the waitlist table). A buyer: their name, address and email can go when they ask, but keep what the tax
+Waitlist or free account: delete their rows in DynamoDB (Explore items › the waitlist table, platform `account` for a free account, and in the main table
+`USER#<email>` when it says role `free`). A buyer: their name, address and email can go when they ask, but keep what the tax
 records need (Stripe keeps its own). Answer within 30 days.
 
 ## Every day (10 minutes)

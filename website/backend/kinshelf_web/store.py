@@ -1,9 +1,11 @@
 """Accounts and orders. In memory (tests), a JSON file (local testing) or DynamoDB (AWS).
 
 One DynamoDB table, keys pk/sk:
-  USER#<email>  / ACCOUNT   an owner (bought a licence) or a member (invited by an owner)
+  USER#<email>  / ACCOUNT   an owner (bought a licence), a member (invited by an owner) or free (signed in, no key)
   ORDER#<id>    / ORDER     a checkout: pending, then fulfilled once (the webhook can arrive twice)
   ORDER#gift_<code> / ORDER a gift card's code: which order it is for, and who opened it (`to`)
+  SIGNIN#<hash> / ASK       somebody signing in to the app, until they used the link (accounts.py): gone after a day (`expires`)
+  SIGNINMAIL#<hash> / <day> how many sign-in emails an address got that day, and SIGNINMAIL / <day> everybody: gone after two days
   LICENCES      / REVOKED   ids of licence keys the family took back (a string set)
   AIUSE#<email> / TOTAL     cloud tagging (cloud_tags.py): what the plan this person bought has used: `photos`, `micros` (millionths of
                             a dollar) and `extra`, photos the owner added by hand
@@ -60,6 +62,7 @@ class Store:
     def add_revoked(self, licence_id): raise NotImplementedError
     def revoked(self): raise NotImplementedError                 # sorted list of licence ids
     def join_waitlist(self, entry): raise NotImplementedError    # {platform, email, wants, ...}: False if already on it (new wants are added)
+    def set_tips(self, platform, email, tips, consent): raise NotImplementedError   # a later answer about other emails
     def waitlist(self, platform=None): raise NotImplementedError  # entries, oldest first
     # numbers that only ever get added to (cloud_tags.py)
     def counters(self, name, sk): raise NotImplementedError      # {} when there are none
@@ -225,6 +228,13 @@ class MemoryStore(Store):
             self._waitlist[k] = copy.deepcopy(entry)
             self._saved()
             return True
+
+    def set_tips(self, platform, email, tips, consent):
+        with self._lock:
+            row = self._waitlist.get(f"{platform} {email}")
+            if row:
+                row.update(tips=tips, consent=consent)
+                self._saved()
 
     def waitlist(self, platform=None):
         with self._lock:
@@ -482,6 +492,10 @@ class DynamoStore(Store):
             table.update_item(Key={"platform": entry["platform"], "email": entry["email"]},
                               UpdateExpression="ADD wants :w", ExpressionAttributeValues={":w": wants})
         return False
+
+    def set_tips(self, platform, email, tips, consent):
+        self._waitlist_table().update_item(Key={"platform": platform, "email": email}, UpdateExpression="SET tips = :t, consent = :c",
+                                           ExpressionAttributeValues={":t": tips, ":c": consent})
 
     def waitlist(self, platform=None):
         table, rows, kw = self._waitlist_table(), [], {}

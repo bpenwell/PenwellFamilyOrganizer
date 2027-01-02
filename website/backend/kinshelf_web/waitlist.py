@@ -33,6 +33,12 @@ LINK_CONSENT = "We'll email you the link, and nothing else."
 LINKS_EACH, LINKS_ALL = 3, 300   # emails a day to one address, and to everybody: anyone can type any address here
 
 
+# Free accounts (accounts.py), in the same table so one export has everybody. `tips` on a row says whether they ticked this (web/account.js in the app:
+# change both together). Without it they get the emails they ask for and nothing else.
+ACCOUNT = "account"
+ACCOUNT_CONSENT = "Also email me tips and news about the app. Every email has a link to stop them."
+
+
 def open_lists(settings):
     """The lists people can join now. Once sales open, the launch list is closed: it's for sale instead."""
     return {k: v for k, v in PLATFORMS.items() if k in COMING or (k == LAUNCH and not settings.sales_open)}
