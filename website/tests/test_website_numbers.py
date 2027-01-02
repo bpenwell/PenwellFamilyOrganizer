@@ -75,7 +75,7 @@ def test_a_helpers_code_reads_the_numbers_and_nothing_else(app):
     assert st == 200 and out["days"] == 90
     assert call(app, "GET", "/api/numbers", headers=h)[1]["totals"] == page(app)["totals"]
     for (method, path), _ in app.numbers.routes().items():
-        if path not in ("/api/hit", "/api/numbers/link", "/api/numbers/session", "/api/numbers"):
+        if path not in ("/api/hit", "/api/numbers/link", "/api/numbers/session", "/api/numbers", "/api/numbers/device"):
             assert call(app, method, path, {"kind": "question", "tier": "family", "pcs": 1, "email": "a@example.com"}, h)[0] == 401, path
     assert call(app, "POST", "/api/numbers/session", {"link": out["token"]})[0] == 401
     assert call(app, "GET", "/api/account", headers=h)[0] == 401
@@ -92,7 +92,7 @@ def test_the_lasting_link_shows_the_numbers_until_it_is_replaced(app, monkeypatc
     st, out = see(first)
     assert st == 200 and out["totals"] == page(app)["totals"] and "view" not in out
     for method, path in app.numbers.routes():
-        if path not in ("/api/hit", "/api/numbers/link", "/api/numbers/session", "/api/numbers"):
+        if path not in ("/api/hit", "/api/numbers/link", "/api/numbers/session", "/api/numbers", "/api/numbers/device"):
             assert call(app, method, path, {"kind": "question", "tier": "family", "pcs": 1, "email": "a@example.com"},
                         {"Authorization": "Bearer " + first})[0] == 401, path
     assert call(app, "POST", "/api/numbers/session", {"link": first})[0] == 401
@@ -323,6 +323,94 @@ def test_the_apps_check_is_counted(app):
     call(app, "GET", "/api/licences/revoked", headers={"User-Agent": "HandDownDrive"})
     call(app, "GET", "/api/licences/revoked", headers=BROWSER)
     assert page(app)["totals"]["app"] == 1
+
+
+# ---- the last 24 hours, and one press at a time ----
+def at(monkeypatch, t):
+    monkeypatch.setattr(numbers.time, "time", lambda: t)
+
+
+def test_the_last_24_hours_are_counted_by_the_hour(app, monkeypatch):
+    now = 1_798_862_400   # January 2, 2027, 04:00 UTC: still January 1 in Seattle
+    for ago, event in ((50, "visit"), (30, "visit"), (30, "visit"), (23, "visit"), (5, "download"), (0, "visit")):
+        at(monkeypatch, now - ago * 3600)
+        call(app, "POST", "/api/hit", {"event": event, "ref": "fb"}, BROWSER)
+        call(app, "POST", "/api/hit", {"page": "home", "steps": ["open"]}, BROWSER)
+    d = page(app, 1)
+    assert d["days"] == 1 and len(d["series"]) == 24 and d["from"] == numbers.hour_of(now - 23 * 3600) and d["series"][-1]["day"] == numbers.hour_of(now)
+    assert d["totals"]["visit"] == 2 and d["totals"]["download"] == 1 and d["refs"][0]["visits"] == 2
+    assert next(r for r in d["pages"] if r["ref"] is None)["steps"] == {"open": 3}
+    assert d["before"]["visit"] == 2 and d["hours_since"] is None   # the day before, whole
+    week = page(app, 7)
+    assert week["totals"]["visit"] == 5 and week["before"] is None and week["hours_since"] is None
+
+
+def test_a_day_not_yet_counted_whole_by_the_hour_says_since_when(app, monkeypatch):
+    now = time.time()
+    app.store.add_stats(numbers.day_of(now), ["visit"], "", 40)   # from before there were hours
+    at(monkeypatch, now - 2 * 3600)
+    call(app, "POST", "/api/hit", {"event": "visit"}, BROWSER)
+    at(monkeypatch, now)
+    d = page(app, 1)
+    assert d["totals"]["visit"] == 1 and d["hours_since"] == numbers.hour_of(now - 2 * 3600) and d["before"] is None
+
+
+def test_orders_and_sign_ups_of_the_last_24_hours(app):
+    now = int(time.time())
+    for i, ago in enumerate((3600, 30 * 3600)):
+        app.store.orders[f"o{i}"] = {"id": f"o{i}", "tier": "personal", "amount": 3900, "status": "fulfilled", "live": True, "created_at": now - ago, "paid_at": now - ago}
+        app.store._waitlist[f"ios {i}"] = {"platform": "ios", "email": f"{i}@example.com", "joined_at": now - ago}
+    d = page(app, 1)
+    assert (d["sales"]["orders"], d["totals"]["orders"], d["totals"]["waitlist"], d["waitlist"]["total"]) == (1, 1, 1, 2)
+
+
+def test_the_owner_can_take_a_press_of_their_own_out_and_put_it_back(app):
+    old = numbers.day_of(time.time() - 2 * 86400)
+    app.store.add_stats(old, ["buy"], "", 40)   # from before the hour was kept
+    call(app, "POST", "/api/hit", {"event": "buy", "page": "prices", "ref": "fb"}, {**BROWSER, "User-Agent": PHONE})
+    d, h = page(app, 7), signed_in(app)
+    new, before = d["presses"]
+    assert (new["page"], new["device"], new["ref"], new["count"]) == ("prices", "phone", "fb", 1) and new["at"]
+    assert (before["day"], before["at"], before["device"]) == (old, None, "") and d["totals"]["buy"] == 2
+    assert call(app, "POST", "/api/numbers/press", {"id": before["id"]})[0] == 401
+    for one in (before, new):
+        assert call(app, "POST", "/api/numbers/press", {"id": one["id"]}, h)[0] == 200
+        assert call(app, "POST", "/api/numbers/press", {"id": one["id"]}, h)[0] == 400   # only once
+    assert call(app, "POST", "/api/numbers/press", {"id": ["x"]}, h)[0] == 400
+    for days in (1, 7):
+        d = page(app, days)
+        assert d["totals"]["buy"] == 0 and d["presses"] == [] and not any(r["opened"] for r in d["refs"])
+    assert {n["press"] for n in d["notes"]} == {before["id"].split("|")[0], new["at"]}
+    call(app, "POST", "/api/numbers/undo", {"id": d["notes"][0]["id"]}, h)
+    assert page(app, 7)["totals"]["buy"] == 1
+
+
+def test_the_owners_browser_is_known_by_its_cookie(app):
+    def device(mine):
+        st, headers, _ = app.handle(Request("POST", "/api/numbers/device", None, BROWSER, json.dumps({"mine": mine}).encode()))
+        assert st == 200
+        return headers["Set-Cookie"]
+    assert device(True).startswith("handdowndrive_mine=1; Path=/; Max-Age=34560000; SameSite=Lax") and "Max-Age=0" in device(False)
+    mine = {**BROWSER, "Cookie": "a=b; handdowndrive_mine=1"}
+    for body in ({"event": "buy"}, {"page": "home", "steps": ["open"]}):
+        call(app, "POST", "/api/hit", body, mine)
+    assert app.store.stats("2000") == app.store.stats("2000", "PAGES") == app.store.stats("2000", "HOURS") == {}
+    call(app, "POST", "/api/waitlist", {"platform": "ios", "email": "me@example.com", "consent": True, "ref": "fb"}, mine)
+    assert app.store.waitlist()[0]["ref"] == numbers.OWN
+    call(app, "POST", "/api/hit", {"event": "visit"}, {**BROWSER, "Cookie": "handdowndrive_mine="})
+    assert len(app.store.stats("2000")) == 1
+    assert "Set-Cookie" not in app.handle(Request("POST", "/api/hit", None, BROWSER, b'{"event": "visit"}'))[1]   # nobody else gets one
+
+
+def test_cookies_on_aws(app, monkeypatch):
+    from kinshelf_web import lambda_entry
+    monkeypatch.setattr(lambda_entry, "_app", app)
+    def ask(path, body, **more):
+        return lambda_entry.handler({"requestContext": {"http": {"method": "POST"}}, "rawPath": path, "body": json.dumps(body), "headers": {"user-agent": BROWSER["User-Agent"]}, **more}, None)
+    out = ask("/api/numbers/device", {"mine": True})
+    assert out["cookies"][0].startswith("handdowndrive_mine=1") and "Set-Cookie" not in out["headers"]
+    ask("/api/hit", {"event": "visit"}, cookies=["x=y", "handdowndrive_mine=1"])
+    assert app.store.stats("2000") == {} and "cookies" not in ask("/api/hit", {"event": "visit"})
 
 
 # ---- the ref name follows a sign-up and an order ----
@@ -584,6 +672,18 @@ def test_dynamo_counts_with_one_write():
     s.add_stats("2026-12-24", ["visit"], "one-too-many", 40)    # over the day's limit: still a visit, without its name
     assert t.calls[-1]["ExpressionAttributeNames"] == {"#n0": "visit"}
     assert s.once_every("numbers-link", 600) is False
+
+
+def test_dynamo_counts_by_the_hour_go_by_themselves():
+    t = Table()
+    s = dynamo(t)
+    s.add_stats("2026-12-24T05", ["visit"], "fb", 40, "HOURS", 1234)
+    t.fail = True
+    s.add_stats("2026-12-24T05", ["visit"], "one-too-many", 40, "HOURS", 1234)
+    for c in (t.calls[0], t.calls[-1]):
+        assert c["UpdateExpression"].endswith(" SET expires = :gone") and c["ExpressionAttributeValues"][":gone"] == 1234 and c["Key"]["pk"] == "HOURS"
+    t = Table([{"pk": "HOURS", "sk": "2026-12-24T05", "visit": 2, "expires": 1234}])
+    assert dynamo(t).stats("2026", "HOURS") == {"2026-12-24T05": {"visit": 2}}
 
 
 def test_dynamo_reads_page_through_and_ask_for_no_emails():
