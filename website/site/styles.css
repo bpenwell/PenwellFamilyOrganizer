@@ -76,6 +76,7 @@ html.on-phone .pc-only { display: none !important; }
 
 /* the hero picture (the full phone), and the line for people with only a phone */
 .heropic { margin: 0; }
+@media (min-width: 901px) { .hero .heropic:has(.demo) { align-self: start; margin-top: 34px; } }   /* the video beside the heading, all of it on a small laptop */
 .heropic img { display: block; width: 100%; height: auto; border-radius: 10px; }
 .heropic figcaption { margin-top: 12px; text-align: center; font-size: 17px; color: var(--ink-soft); }
 .elsewhere { margin: 0 0 6px; font-size: 17px; }
