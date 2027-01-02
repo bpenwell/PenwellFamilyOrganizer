@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try It Here: Name Somebody, See Their Photos | Hand-Down Drive</title>
+<meta name="description" content="Put a name on a face and see that person's other photos. Try it on this page, with nothing to install or upload.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#fffaf0">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/roboto-slab-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="try.css">
+<script src="analytics.js"></script>
+</head>
+<body class="landing">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Hand-Down Drive</a>
+<nav><a class="keep" href="prices" data-track="cta_clicked" data-track-cta="nav_prices">Prices</a></nav></div></header>
+<main id="main">
+<section class="try" data-part="top">
+  <div class="wrap">
+    <div id="left">
+      <div id="start">
+        <span class="kicker">From Ben. My dad and I built this.</span>
+        <h1>I made an app to search <em>my dad's photos.</em> Try it here.</h1>
+        <p class="say">Put a name on a face, and it looks for that person in the other photos.</p>
+        <form class="ask" id="ask">
+          <img class="face" src="assets/try/who.jpg" width="172" height="172" alt="A drawn older man with white hair and a cap, by a lake.">
+          <div><label for="who">Who is this?</label>
+          <input id="who" maxlength="30" autocomplete="off" placeholder="Grandpa Walt">
+          <button class="btn" type="submit">Find his photos</button></div>
+        </form>
+        <p class="fine">A drawn sample family. We prepared this part, because we don't show anyone's private photos. Next, you can try it with yours.</p>
+      </div>
+
+      <div id="next" class="hidden">
+        <h2 tabindex="-1">There he is. <span>Now try it with your photos.</span></h2>
+        <p class="say">Choose up to 60 photos with people in them. This page groups them by person, and you put a name on somebody.</p>
+        <div class="acts" id="offer">
+          <button class="btn big" type="button" id="mine" data-track="cta_clicked" data-track-cta="try_own">Try it with my photos</button>
+          <a class="btn ghost" data-dl="try" href="download#start" data-track="cta_clicked" data-track-cta="try_download">Download it free</a>
+        </div>
+        <p class="fine" id="stay"><b>Nothing is uploaded.</b> Your photos stay on this device.</p>
+        <div class="agree hidden" id="agree">
+          <p><b>This looks for faces in the photos you choose.</b> It happens on your own device. Your photos and what it finds are never sent to us, and they're gone when you close the page.</p>
+          <p>Choose photos of people who would be fine with that.</p>
+          <div class="acts"><button class="btn" type="button" id="yes" data-track="cta_clicked" data-track-cta="try_yes">OK, choose photos</button>
+          <button class="btn ghost" type="button" id="no">Not now</button></div>
+        </div>
+        <input class="hidden" type="file" id="files" accept="image/*" multiple aria-label="Your photos">
+      </div>
+
+      <div id="work" class="hidden" role="status">
+        <h2>Looking for the people in your photos</h2>
+        <div class="track"><i></i></div>
+        <p class="say" id="step"></p>
+        <p class="fine">All of this happens on your own device.</p>
+      </div>
+
+      <div id="yours" class="hidden">
+        <form class="ask" id="ask2">
+          <canvas class="face" id="face" width="172" height="172" role="img" aria-label="A face from your photos"></canvas>
+          <div><label for="who2">Who is this?</label>
+          <input id="who2" maxlength="30" autocomplete="off" required>
+          <button class="btn" type="submit">See their photos</button></div>
+        </form>
+        <div id="rest"><p class="fine">Or start with somebody else:</p><div class="others" id="others"></div></div>
+      </div>
+
+      <div id="end" class="hidden">
+        <h2 tabindex="-1" id="endsays"></h2>
+        <p class="say" id="endmore"></p>
+        <div class="acts"><a class="btn big" data-dl="try" href="download#start" data-track="cta_clicked" data-track-cta="try_download">Download it free</a>
+        <button class="btn ghost" type="button" id="again">Name somebody else</button></div>
+        <p class="fine"><b>Free to try</b> with a free account: just your email, no password. The full app is <b><span data-price>$39</span>, with no monthly bill</b>.</p>
+      </div>
+    </div>
+    <div class="album" id="album"><h3 id="count">One family's photos, 1957 to 2008</h3><ul></ul></div>
+  </div>
+</section>
+<script src="try.js"></script>
+<script src="topc.js"></script>
+
+<section class="band mint" data-part="safe">
+  <div class="wrap facts">
+    <div><h3>Your photos stay with you</h3><p>The app runs on your Windows, Mac or Linux computer. The photos stay on it, or on your own hard drive.</p></div>
+    <div><h3><span data-price>$39</span>, and no monthly bill</h3><p>Name three people free, for as long as you like. The full app is <span data-price>$39</span> once, with a full refund within 30 days.</p></div>
+    <div><h3>Made by my dad and me</h3><p>I'm Ben, in Seattle. It's new, so there are no reviews yet. If you get stuck, write to me at <a href="mailto:ben@handdowndrive.com">ben@handdowndrive.com</a>.</p></div>
+  </div>
+</section>
+</main>
+
+<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="phone-photos">Phone photos</a> · <a href="prices">Prices</a> · <a href="account">Sign in</a> · <a href="/#faq">Help</a> · <a href="blog">Blog and guides</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
+<script src="buy.js"></script>
+</body>
+</html>

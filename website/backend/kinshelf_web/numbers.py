@@ -65,7 +65,8 @@ PAGES = tuple(dict.fromkeys(("home", "phone-photos", "prices", "download", "blog
                              *(experiments.page_name(v["page"]) for e in EXPERIMENTS for v in e["versions"]), "other")))
 BUTTONS = ("hero-download", "price-download", "end-download", "hero-key", "end-key", "price-key", "nav-prices", "nav-questions", "price-prices", "download-prices",
            "price-gift", "to-phone", "to-home", "to-drive", "try-first", "try-first-order", "download", "send-link", "order", "pay", "page-download", "page-how",
-           "gift-download", "keys-viewer", "thanks-viewer")
+           "gift-download", "keys-viewer", "thanks-viewer",
+           "try-name", "try-own", "try-yes", "try-done", "try-found", "try-download", "letter-download", "letter-prices")
 PARTS = ("top", "how", "what", "safe", "price", "questions", "keys", "drives", "steps", "trouble", "end")   # data-part on a page, in the order of the page there
 QUESTIONS = ("why", "change", "warning", "upload", "phone", "family", "space", "auto", "icloud", "tried", "see", "account", "family-keys", "gift", "mac", "offline", "drive", "blocked", "ntfs")
 PAGE_STEPS = frozenset(["open", "did", "s25", "s50", "s75", "s100", "t10", "t30", "t60", "t180", "video",

@@ -576,3 +576,53 @@ def test_the_email_box_on_the_download_page_is_optional_and_hidden_until_switche
     page.click("#tips-go")
     page.wait_for_selector("text=The link is on its way to ann@example.com.")
     assert [r["platform"] for r in app.store.waitlist()] == ["tips"]
+
+
+def test_somebody_tries_it_on_the_page_and_nothing_leaves_it(shop, tmp_path):
+    """The drawn family first, then photos of their own. The faces part is stood in for: there are no real photos of people in this repo."""
+    app, page, url = shop
+    page.add_init_script("Object.defineProperty(Navigator.prototype, 'webdriver', {get: () => false})")
+    sent = []
+    page.on("request", lambda r: r.method == "POST" and sent.append(r.post_data or ""))
+    page.goto(url + "/try?ref=ad-story-3-x1b")
+    page.fill("#who", "Opa")
+    page.press("#who", "Enter")
+    page.wait_for_selector("#next:not(.hidden)")
+    assert "9 photos of Opa" in page.inner_text("#count") and page.locator("#album li:visible").count() == 9
+    page.click("#mine")
+    assert "never sent to us" in page.inner_text("#agree") and page.evaluate("!window.TryFaces")   # nothing is fetched before the yes
+    page.evaluate("""() => { window.TryFaces = { load: async () => {}, look: async (f) => ({ pic: Object.assign(document.createElement('canvas'), { width: 640, height: 480 }), faces: [{ x: 10, y: 10, w: 90, h: 90 }] }),
+      group: (ps) => [[0, 1].map((n) => ({ n, f: ps[n].faces[0] }))] } }""")
+    photos = [str(dev_server.SITE / "assets" / "try" / f"{n}.jpg") for n in ("1957-wedding", "1994-lake", "1997-school")]
+    with page.expect_file_chooser() as chooser:
+        page.click("#yes")
+    chooser.value.set_files(photos)
+    page.wait_for_selector("#yours:not(.hidden)")
+    page.fill("#who2", "Secret Name")
+    page.click("#ask2 button")
+    page.wait_for_selector("#end:not(.hidden)")
+    assert "Secret Name, in 2 photos out of 3" in page.inner_text("#endsays") and page.locator("#album li:visible").count() == 2
+    page.evaluate("dispatchEvent(new Event('pagehide'))")   # leaving the page sends its counts
+    page.wait_for_timeout(200)
+    assert sent and all(len(s) < 400 and "Secret" not in s and "Opa" not in s and "wedding" not in s for s in sent)
+    assert any("b-try-found" in s and "ad-story-3-x1b" in s for s in sent)
+
+
+def test_the_faces_part_of_the_try_page_finds_the_same_person_twice(shop):
+    """For real, in the browser: the drawn faces are good enough for it."""
+    app, page, url = shop
+    asked = []
+    page.on("request", lambda r: asked.append((r.method, r.url)))
+    page.goto(url + "/try")
+    page.click("#ask button")
+    page.wait_for_selector("#next:not(.hidden)")
+    page.click("#mine")
+    with page.expect_file_chooser() as chooser:
+        page.click("#yes")
+    chooser.value.set_files([str(dev_server.SITE / "assets" / "try" / "1994-lake.jpg"), str(dev_server.SITE / "assets" / "try" / "2000-sofa.jpg")])
+    page.wait_for_selector("#yours:not(.hidden)", timeout=60000)
+    page.fill("#who2", "Walt")
+    page.click("#ask2 button")
+    page.wait_for_selector("#end:not(.hidden)")
+    assert page.inner_text("#endsays") == "That's Walt, in 2 photos out of 2."
+    assert all(u.startswith((url, "blob:")) for _, u in asked) and not [u for m, u in asked if m == "POST" and "/api/" not in u]

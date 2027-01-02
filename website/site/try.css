@@ -1,0 +1,42 @@
+/* The page where a visitor tries the app instead of reading about it (try.html) */
+.try { padding: 22px 0 30px; }
+.try .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 40px; align-items: start; }
+.try h1 { font-size: clamp(30px, 3.3vw, 44px); margin-bottom: .3em; }
+.try h1 em { font-style: normal; color: var(--rust); }
+.try h2 { font-size: clamp(27px, 2.7vw, 36px); }
+.try .kicker { margin-bottom: 8px; }
+.try .say { font-size: 18px; margin: 0 0 14px; }
+.try .hidden { display: none !important; }
+.ask { background: var(--sun); border: 3px solid var(--ink); border-radius: 6px; box-shadow: 6px 6px 0 var(--ink); padding: 16px; display: grid; grid-template-columns: 172px 1fr; gap: 16px; align-items: center; }
+.ask .face { width: 172px; height: 172px; border-radius: 50%; border: 4px solid var(--milk); outline: 3px solid var(--ink); object-fit: cover; background: var(--paper-2); display: block; }
+.ask label { font: 900 26px/1.1 var(--display); display: block; margin-bottom: 10px; }
+.ask input { width: 100%; font: 18px var(--body); padding: 11px 12px; border: 3px solid var(--ink); border-radius: 4px; background: var(--milk); color: var(--ink); margin-bottom: 12px; }
+.try .fine { margin: 14px 0 0; }
+.acts { display: flex; flex-wrap: wrap; gap: 14px; margin: 18px 0 10px; }
+.agree { background: var(--mint); border: 3px solid var(--ink); border-radius: 6px; padding: 16px 18px; }
+.agree p { margin: 0 0 10px; }
+.agree .acts { margin: 14px 0 2px; }
+.track { height: 18px; border: 3px solid var(--ink); border-radius: 10px; overflow: hidden; background: var(--milk); margin: 16px 0 10px; }
+.track i { display: block; height: 100%; width: 0; background: var(--rust); transition: width .2s; }
+.others { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 0; }
+.others button { padding: 0; border: 3px solid var(--ink); border-radius: 50%; width: 66px; height: 66px; overflow: hidden; cursor: pointer; background: var(--paper-2); }
+.others canvas { width: 100%; height: 100%; display: block; }
+/* the album on the right */
+.album h3 { font-size: 21px; min-height: 1.1em; margin: 4px 0 12px; }
+.album ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.album.found ul { grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.album.found.many ul { grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.album li { background: #fff; border: 1px solid #d8c7a8; padding: 6px 6px 0; box-shadow: 0 3px 8px rgba(42,26,16,.22); transition: opacity .6s, transform .6s, filter .6s; }
+.album li:nth-child(odd) { transform: rotate(-1deg); } .album li:nth-child(3n) { transform: rotate(1.2deg); }
+.album img, .album li canvas { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; background: var(--paper-2); }
+.album li span { display: block; text-align: center; font: 700 15px/1 var(--display); padding: 6px 0 7px; min-height: 28px; }
+.album.looking li.no { opacity: .16; filter: grayscale(1); }
+.album.looking li.yes { transform: scale(1.06); box-shadow: 0 0 0 4px var(--rust); z-index: 1; }
+.album.found li.no { display: none; }
+@media (min-width: 901px) { .album.found:not(.many) ul { max-width: 620px; } }
+@media (max-width: 900px) { .try .wrap { grid-template-columns: 1fr; gap: 24px; } .ask { grid-template-columns: 112px 1fr; } .ask .face { width: 112px; height: 112px; }
+  .album ul { gap: 7px; } .album.found ul { gap: 8px; } .album li { padding: 4px 4px 0; } .album li span { font-size: 13px; } }
+@media (prefers-reduced-motion: no-preference) { .album.found li { animation: come .5s both; } @keyframes come { from { opacity: 0; translate: 0 14px; } } }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+.facts h3 { margin-bottom: 6px; } .facts p { margin: 0; }
+@media (max-width: 760px) { .facts { grid-template-columns: 1fr; } }
