@@ -2824,7 +2824,7 @@ body.busy > :not(.brand):not(#lost):not(#waiting):not(#progress):not(#copies):no
   <h1 id="ls-title" tabindex="-1">Send your photos</h1>
   <ul class="checks" role="list">
     <li class="ok">Connected to the computer</li>
-    <li id="ls-check" role="status">LocalSend app <span class="muted" id="ls-note">Free, made by other people. Needed once.</span></li>
+    <li id="ls-check" role="status">LocalSend app <span class="muted" id="ls-note">Free, not made by us. Needed once.</span></li>
   </ul>
   <div id="ls-stores" role="group" aria-labelledby="ls-ask">
     <p id="ls-ask">Is LocalSend on this phone already?</p>
@@ -2904,7 +2904,7 @@ $('ls-again').addEventListener('click', () => {
   $('ls-again').hidden = true;
   $('ls-check').className = '';
   $('ls-title').textContent = 'Send your photos';
-  $('ls-note').textContent = 'Free, made by other people. Needed once.';
+  $('ls-note').textContent = 'Free, not made by us. Needed once.';
   $('ls-get').focus();
 });
 async function lookForApp() {

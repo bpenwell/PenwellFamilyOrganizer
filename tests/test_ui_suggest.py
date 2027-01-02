@@ -21,7 +21,7 @@ else:
 def test_suggest_terms(lib):  # noqa: F811
     lib.set_person("Alex", None, "Lexi")
     s = srv_mod.suggest_terms
-    assert [(x["label"], x["kind"], x["query"]) for x in s(lib, "al")] == [("Alex", "Person", "Alex")]
+    assert [(x["label"], x["kind"], x["query"]) for x in s(lib, "al")] == [("Alex", "Name", "Alex")]
     assert s(lib, "lex")[0]["label"] == "Alex"  # by nickname
     # completes the word being typed, keeps the rest
     beach = next(x for x in s(lib, "Alex bea") if x["label"] == "beach")

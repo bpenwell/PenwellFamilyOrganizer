@@ -13,7 +13,7 @@
       [['g', 'v'], 'Go to Videos'],
       [['g', 'd'], 'Go to Documents'],
       [['g', 'e'], 'Go to Events'],
-      [['g', 'o'], 'Go to People'],
+      [['g', 'o'], 'Go to Family and friends'],
       [['g', 'r'], 'Go to AI suggestions'],
       [['g', 'm'], 'Go to Manage'],
       [['g', 'a'], 'Go to Archive'],

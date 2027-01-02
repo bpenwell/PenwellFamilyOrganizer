@@ -57,11 +57,11 @@ const STEPS = [
     tip: 'You can also make a sharpened copy. "It\'s fine" takes a photo off the list.',
     left: (m) => m.blurry ?? null },
   // while faces aren't turned on in this library, the step says so: "Look for faces" on its page starts it
-  { key: 'naming', page: 'people', title: 'People',
-    why: 'Type a name once, and the app looks for that person in your other photos.',
-    tip: 'Nothing is uploaded. A guess is a face waiting for your yes or no.',
+  { key: 'naming', page: 'people', title: 'Family and friends',
+    why: 'Name someone once, and the app looks for them in your other photos. Then search by name.',
+    tip: 'Nothing is uploaded. A guess is waiting for your yes or no.',
     left: (m) => (!('dupes' in m) ? null : m.faces_off ? 1 : m.faces_groups == null ? undefined : m.faces_groups + (m.faces_guesses || 0)),
-    line: (n, m) => m.faces_off ? 'Faces aren\'t turned on yet' : [m.faces_groups ? plural(m.faces_groups, 'group') + ' to name' : '', m.faces_guesses ? plural(m.faces_guesses, 'guess', 'guesses') + ' to check' : ''].filter(Boolean).join(' · '),
+    line: (n, m) => m.faces_off ? 'Not turned on yet' : [m.faces_groups ? plural(m.faces_groups, 'group') + ' to name' : '', m.faces_guesses ? plural(m.faces_guesses, 'guess', 'guesses') + ' to check' : ''].filter(Boolean).join(' · '),
     open: () => { S.sub = null; openTab('people'); } },
   { key: 'events', page: 'events', title: 'Events',
     idle: 'Nothing yet. AI tags find these.',
@@ -121,7 +121,7 @@ const STILL_WORDS = {
   looks: ['Getting your photos ready to compare', ''],
   shots: ['Finding screenshots', 'They show up here as they\'re found.'],
   sharp: ['Finding blurry photos', 'They show up here as they\'re found.'],
-  faces: ['Finding faces', 'They show up here as they\'re found.'],
+  faces: ['Finding family and friends', 'They show up here as they\'re found.'],
 };
 const stillWhat = (x) => (STILL_WORDS[x.what] || ['Counting'])[0];
 // "45,000 of 140,000 · 32% · about 2 min left"
@@ -276,7 +276,7 @@ function nextUpCard(m, prog, redraw) {
         h('span', { class: 'next-icon', 'aria-hidden': 'true' }, counting ? '…' : icon('check')),
         h('div', { class: 'next-text' },
           h('h3', {}, counting ? 'One moment' : 'Time to enjoy the photos'),
-          h('p', { class: 'muted' }, counting ? 'Looking for duplicates, blurry photos and faces.'
+          h('p', { class: 'muted' }, counting ? 'Looking for duplicates, blurry photos, family and friends.'
             : finalAvailable() ? 'A good moment to hand a copy to the family.'
               : 'New photos bring new steps here.'))),
       counting ? null : h('div', { class: 'next-actions' },
@@ -302,7 +302,7 @@ function nextUpCard(m, prog, redraw) {
     h('div', { class: 'next-actions' },
       h('button', { class: 'primary next-go', onclick: () => goStep(st) }, resume ? 'Keep going ›' : `Start ›`),
       others ? h('button', { class: 'link', onclick: () => { manageSkipped.add(st.key); PREF.set(`manageLast.${(S.lib && S.lib.id) || 'lib'}`, null); redraw(); } }, 'Skip for now') : null,
-      faces ? h('button', { class: 'link next-faces', title: faces.tip, onclick: () => goStep(faces) }, 'Look for faces meanwhile') : null,
+      faces ? h('button', { class: 'link next-faces', title: faces.tip, onclick: () => goStep(faces) }, 'Find family and friends meanwhile') : null,
       soFar));
 }
 

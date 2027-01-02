@@ -83,7 +83,7 @@ function tagTogether(g, { hide, back, stay }) {
     if (notDup.checked) hide(); else stay();
     refreshLib();
     toastAction(`Saved for ${plural(r.photos, 'photo')}.`
-      + (r.split_into.length ? ` Added ${r.split_into.join(', ')} as separate people.` : '')
+      + (r.split_into.length ? ` Added ${r.split_into.join(', ')} as separate names.` : '')
       + (r.moving ? ' They\'re moving to the right folder.' : '')
       + (r.waits ? ' The files stay where they are until you move them in Manage › Folders › Sort photos.' : ''), 'Undo', async () => {
       if (!await guard(() => api('/api/together/undo', { run: r.run }))) return;

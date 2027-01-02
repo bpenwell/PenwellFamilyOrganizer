@@ -115,8 +115,8 @@
     if (!d) { put(v, h('main', { class: 'content growing' }, h('p', {}, 'This page needs someone who is named in your photos.'), h('button', { onclick: () => openTab('photos') }, 'Go to Photos'))); return; }
     const rows = d.rows;
     const empty = !d.birth_date ? askBirth(d, v)
-      : !d.tagged ? h('div', { class: 'panel' }, h('p', {}, `No photos have ${d.name}'s name on them yet. Name their face in a few, and they show up here by age.`),
-        h('button', { class: 'primary', onclick: () => namePeople() }, 'Go to People'))
+      : !d.tagged ? h('div', { class: 'panel' }, h('p', {}, `No photos have ${d.name}'s name on them yet. Name them in a few, and they show up here by age.`),
+        h('button', { class: 'primary', onclick: () => namePeople() }, 'Go to Family and friends'))
       : !rows.length ? h('div', { class: 'panel' }, h('p', {}, `None of ${d.name}'s photos has a sure date after they were born.`)) : null;
     put(v, h('main', { class: 'content growing' },
       h('header', { class: 'grow-top' },

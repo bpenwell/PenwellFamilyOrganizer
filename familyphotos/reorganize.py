@@ -65,8 +65,8 @@ LAYOUTS = {
                     "blurb": "A folder for each year. Photos keep the name of the folder they were in."},
     "year": {"title": "Year only", "example": "2009/IMG_1234.jpg",
              "blurb": "Just one folder for each year."},
-    "person": {"title": "Person, then year", "example": "Alex/2009/IMG_1234.jpg",
-               "blurb": "Photos of more than one person go to "
+    "person": {"title": "Name, then year", "example": "Alex/2009/IMG_1234.jpg",
+               "blurb": "Photos with more than one name go to "
                         "\"Several people\", photos of no one named to \"No one named\"."},
     "place": {"title": "Place, then year", "example": "USA/Maine/Bar Harbor/2009/IMG_1234.jpg",
               "blurb": "Photos with no place go to \"Place unknown\"."},
@@ -74,7 +74,7 @@ LAYOUTS = {
                "blurb": "Select what the folders are named after, and what goes inside what."},
 }
 # what "Your own order" is made of, from the outside in
-LEVELS = {"year": "Year", "month": "Month", "event": "Event", "person": "Person", "people": "With or without people", "place": "Place", "folder": "Folder it was in"}
+LEVELS = {"year": "Year", "month": "Month", "event": "Event", "person": "Name", "people": "Someone in it or not", "place": "Place", "folder": "Folder it was in"}
 
 # how month and day folders are named ("legacy" is how it named them at first; families who filed that way keep it)
 MONTH_STYLES = {

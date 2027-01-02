@@ -26,15 +26,15 @@
     ['Put photos on the drive', 'Open the drive on your computer and copy your photo folders onto it. Then press Import at the top, then Drive photos, and select This drive.'],
     ['Find a photo', 'Type what you remember in the search box: a name, a place, a year, or all of them, like Alex Maine 1996. Put "double quotes" around words to find exactly those words. '
       + 'Photos › Gallery shows everything month by month.'],
-    ['See your photos on a map', 'Go to Manage › People and tags › People, then Places. Each picture on the map stands for the photos taken around there. Zoom in to split them up, or press one to see them. '
+    ['See your photos on a map', 'Go to Manage › Family, events and tags › Family and friends, then Places. Each picture on the map stands for the photos taken around there. Zoom in to split them up, or press one to see them. '
       + 'Photos without a location can go on the map too: select them, press "This is…" and type the place. The map is in the app, so nothing is sent over the internet.'],
     ['Find a letter or a PDF', 'Open Documents at the top. Select a kind of file or a year, or type part of the name in the search box. '
       + 'No Documents at the top? Press Import, then Drive photos, select This drive, and tick Include documents.'],
-    ['Tell the app who is who', 'Go to Manage › People and tags › People, press Look for faces, and type a name under a group of faces. The app then looks for that person in your other photos.'],
-    ['Stop asking about people in the crowd', 'Point at the face in the list beside the photo and press Stranger, or press Strangers under a group of faces on the People page. The app won\'t ask about them again, and sets the same face aside in other photos. '
-      + 'Did you know them after all? They are under Strangers at the bottom of the People page.'],
-    ['Send names to someone in your family', 'Go to Manage › People and tags › People and press Share people. The app makes a locked file and a code. It opens an email with the steps for them: add the file to it, and give them the code by phone or text. '
-      + 'They press Open shared people in their app. Names they set themselves stay.'],
+    ['Tell the app who is who', 'Go to Manage › Family, events and tags › Family and friends, press Find family and friends, and type a name under a group of pictures. The app then looks for them in your other photos.'],
+    ['Stop asking about strangers in the crowd', 'Point at the picture in the list beside the photo and press Stranger, or press Strangers under a group of pictures on the Family and friends page. The app won\'t ask about them again, and sets the same stranger aside in other photos. '
+      + 'Did you know them after all? They are under Strangers at the bottom of the Family and friends page.'],
+    ['Send names to someone in your family', 'Go to Manage › Family, events and tags › Family and friends and press Share names. The app makes a locked file and a code. It opens an email with the steps for them: add the file to it, and give them the code by phone or text. '
+      + 'They press Open shared names in their app. Names they set themselves stay.'],
     ['See the drive on another computer', 'Close the app, unplug the drive, and plug it in there. Open the drive and double-click HandDownDrive. If it isn\'t there, or on a Mac, get the app at handdowndrive.com and select the drive in it.'],
     ['Give someone a copy', 'Plug in a second drive and go to Manage › Share and back up › Copy drive. They get your photos, names and stories, and need no key to look, search and play videos. It can be a second copy for you, too.'],
     ['Unplug the drive safely', 'Everything saves by itself. Wait until the line at the bottom left says "All changes saved", and close the app. Then eject the drive on your computer, and unplug it when the computer says it\'s safe.'],

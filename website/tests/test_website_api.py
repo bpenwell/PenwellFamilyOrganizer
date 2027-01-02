@@ -1272,8 +1272,8 @@ def test_a_shared_file_is_emailed_to_the_family_plan_and_not_kept(app, monkeypat
     assert st == 200 and d == {"sent": ["mia@example.com", "dad@example.com"], "failed": []}
     mails = app.mail.sent[before:]
     assert [m["to"] for m in mails] == ["mia@example.com", "dad@example.com"]   # one each, once
-    assert all(m["attached"] == "Shared people.hdpeople" and m["bytes"] == len(shared_file()) and m["reply_to"] == "owner@example.com" for m in mails)
-    assert mails[0]["subject"] == "Ann shared family names with you" and "3 people" in mails[0]["text"] and "by phone or text" in mails[0]["text"]
+    assert all(m["attached"] == "Shared names.hdpeople" and m["bytes"] == len(shared_file()) and m["reply_to"] == "owner@example.com" for m in mails)
+    assert mails[0]["subject"] == "Ann shared family names with you" and "3 names" in mails[0]["text"] and "by phone or text" in mails[0]["text"]
     assert call(app, "POST", "/api/shares/waiting", {"key": dad})[1]["shares"][0]["from"] == "Ann"   # their app says so too
     assert "c2FsdA" not in json.dumps([app.store.shares, app.store.users, app.store._counters, app.store._once])
     st, d = send_shared(app, owner, ["mia@example.com"])   # pressed twice
@@ -1323,11 +1323,11 @@ def test_an_email_with_a_file_goes_to_ses_whole():
     ses = Ses.__new__(Ses)
     ses.client = type("C", (), {"send_email": lambda self, **kw: calls.append(kw)})()
     ses.sender, ses.reply_to = "Hand-Down Drive <keys@example.com>", "help@example.com"
-    ses.send("dad@example.com", "Zoë shared", "Hello Zoë", attach=("Shared people.hdpeople", bytes(range(256))), reply_to="ann@example.com")
+    ses.send("dad@example.com", "Zoë shared", "Hello Zoë", attach=("Shared names.hdpeople", bytes(range(256))), reply_to="ann@example.com")
     m = message_from_bytes(calls[0]["Content"]["Raw"]["Data"], policy=policy.default)
     (file,) = m.iter_attachments()
     assert m["Subject"] == "Zoë shared" and m["Reply-To"] == "ann@example.com" and "Hello Zoë" in m.get_body().get_content()
-    assert file.get_filename() == "Shared people.hdpeople" and file.get_content() == bytes(range(256))
+    assert file.get_filename() == "Shared names.hdpeople" and file.get_content() == bytes(range(256))
 
 
 def test_the_site_knows_the_files_the_app_makes():

@@ -300,18 +300,18 @@ def test_copies_and_blurry_come_before_faces_which_can_run_meanwhile(page, monke
     steps = page.locator(".step").evaluate_all("cs => cs.map(c => c.dataset.tool || c.dataset.place || c.dataset.step)")
     assert steps[:4] == ["screenshots", "dupes", "blurry", "naming"] and steps.count("naming") == 1  # one People step, not two
     step = page.locator(".step[data-step=naming]")
-    assert "People" in step.text_content() and "Faces aren't turned on yet" in step.text_content()
+    assert "Family and friends" in step.text_content() and "Not turned on yet" in step.text_content()
     page.click(".box-page > .back")
     page.click(".next-faces")
-    page.wait_for_selector(".manage-guide .guide-title:text-is('People')")
-    page.wait_for_selector(".face-status button:text-is('Look for faces')")  # the People page starts it
+    page.wait_for_selector(".manage-guide .guide-title:text-is('Family and friends')")
+    page.wait_for_selector(".face-status button:text-is('Find family and friends')")  # the People page starts it
     assert "#/people" in page.url
     srv_mod.STATE.require_lib().meta_set("faces_enabled", "1")
     page.click(".manage-guide .back")
     page.wait_for_selector(".next-up:not(.counting) h3:has-text('Duplicates')")
     open_checklist(page)
     assert page.locator(".step[data-tool=faces]").count() == 0 and page.locator(".step[data-step=naming]").count() == 1
-    assert "Faces aren't turned on yet" not in page.locator(".step[data-step=naming]").text_content()
+    assert "Not turned on yet" not in page.locator(".step[data-step=naming]").text_content()
     assert not page.errors
 
 

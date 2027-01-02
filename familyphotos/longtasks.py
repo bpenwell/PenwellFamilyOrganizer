@@ -139,7 +139,7 @@ BY_ITSELF = (
     ("bestshot", "bestshot", "Selecting the Best Shots", "photos"),
 )
 ASKED_FOR = {
-    "faces": "Finding Faces",
+    "faces": "Finding Family and Friends",
     "pets": "Finding Pets",
     "filedates": "Identifying Incorrect Dates",
     "printed": "Finding Printed Dates",

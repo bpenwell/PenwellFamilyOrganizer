@@ -177,7 +177,7 @@ def invite(s, owner_email, key, link):
     return (f"{owner_email} sent you a Hand-Down Drive key", f"""{owner_email} bought Hand-Down Drive for the family and sent you a key of your own.
 It's already paid for. You don't need to buy anything or sign up.
 
-Hand-Down Drive shows the photos on the family drive by year, by person and by place, with search.
+Hand-Down Drive shows the photos on the family drive by year, by name and by place, with search.
 It runs on your own computer: Windows, Mac or Linux. Anyone can look through the photos free, without a key. With your key
 you can also name everyone, add stories and tags, fix dates and clean up duplicates, on your own copy.
 
@@ -191,21 +191,21 @@ Your keys page, if you need the key again:
 Don't know {owner_email}? Then ignore this email; nothing happens.
 """, _html(s, tier, key, link, "Hand-Down Drive is ready for you", [
         f"{owner_email} bought Hand-Down Drive for the family and is sharing it with you. It's already paid for.",
-        "It shows the photos on the family drive by year, person and place. Looking is free for anyone. Your key also lets you "
+        "It shows the photos on the family drive by year, name and place. Looking is free for anyone. Your key also lets you "
         "name everyone, add stories and tags, fix dates and clean up duplicates, on your own copy.",
         f"The photos aren't included. Ask {owner_email} for a copy of the family drive."],
         paid=False, invited_by=owner_email))
 
 
 def shared_people(s, name, people, sender, file):
-    """The locked file from Share people, for somebody on the same family plan. The code is never known here, so it can't be in it."""
-    who = f"{people} people" if people != 1 else "1 person"
-    return (f"{name} shared family names with you", f"""{name} ({sender}) shared the names of {who} in your family photos with you.
+    """The locked file from Share names, for somebody on the same family plan. The code is never known here, so it can't be in it."""
+    who = f"{people} names" if people != 1 else "1 name"
+    return (f"{name} shared family names with you", f"""{name} ({sender}) shared {who} from your family photos with you.
 They're in the file attached to this email. {name} sent it with Hand-Down Drive.
 
 HOW TO ADD THEM
 1. On your computer, save the attached file ({file}) to your Downloads folder.
-2. Open Hand-Down Drive and go to Manage, People and tags, People. Press "Open shared people".
+2. Open Hand-Down Drive and go to Manage › Family, events and tags › Family and friends. Press "Open shared names".
 3. Select the file and type the code. {name} gives you the code by phone or text.
 
 You'll see who is in it before anything is added.
@@ -391,7 +391,7 @@ def drive_ordered(s, drive, tier, order):
     key = (f"\nYour Hand-Down Drive {tier['name']} key comes in its own email. Keep that email. You can look\n"
            "through your photos without the key, and you need it to bring in phone photos, name everyone and add stories.\n") if tier else \
         ("\nHand-Down Drive is on it. Without a key you can look through your photos, search, play\n"
-         f"videos and name three people. To name everyone, add stories or fix dates, buy a key: {s.site_url}/prices#pricing\n")
+         f"videos and name three family members or friends. To name everyone, add stories or fix dates, buy a key: {s.site_url}/prices#pricing\n")
     if tier and order.get("gift"):
         key = (f"\nThe gift card for the Hand-Down Drive {tier['name']} key comes in its own email, for you to print. We don't write to\n"
                "the person it's for. If the drive goes straight to them, the steps below are for them.\n")

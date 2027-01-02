@@ -75,7 +75,7 @@ LINK_GAP = 10 * 60        # at most one keys-page link email per 10 minutes per 
 RESEND_GAP = 10 * 60
 SHARE_DAYS = 30           # "Mia shared 12 people with you" waits this long for an answer
 SHARE_FILE = 4_000_000    # bytes of a shared file we pass on: AWS takes requests up to 6 MB, and text makes it a third bigger
-SHARE_NAME = "Shared people.hdpeople"
+SHARE_NAME = "Shared names.hdpeople"
 SHARE_APP = "hand-down-drive-people"   # how the app marks the file (sharefile.APP); a test keeps them the same
 SHARES_A_DAY = 20         # emails with a shared file, for each sender
 SHARE_GAP = 60            # seconds: at least this long between two to the same person
@@ -1057,7 +1057,7 @@ class App:
     def share(self, req):
         body = req.json()
         user = self._key_holder(body)
-        to = auth.careful_email(body.get("to"), "They see in their app that you shared people.")
+        to = auth.careful_email(body.get("to"), "They see in their app that you shared names.")
         if to not in self._family_of(user):
             raise ApiError(400, "That email isn't on your family plan, so their app can't tell them. The email you send is enough.")
         self._note_share(user, to, *self._share_words(user, body))
@@ -1091,11 +1091,11 @@ class App:
     @staticmethod
     def _shared_file(text):
         """The bytes, if it is a locked file our app made: this never emails anything else."""
-        bad = ApiError(400, "That isn't a file from Share people. Make it again.")
+        bad = ApiError(400, "That isn't a file from Share names. Make it again.")
         if not isinstance(text, str):
             raise bad
         if len(text) > SHARE_FILE * 4 // 3 + 4:
-            raise ApiError(400, "This file is too big for us to send. Share fewer people at a time, or leave out the face pictures.")
+            raise ApiError(400, "This file is too big for us to send. Share fewer names at a time, or leave out the face pictures.")
         try:
             raw = base64.b64decode(text, validate=True)
             first, _, locked = raw.partition(b"\n")

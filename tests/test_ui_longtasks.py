@@ -40,7 +40,7 @@ def paused_faces(app_url, monkeypatch):  # noqa: F811
 
 
 def test_a_paused_task_is_found_after_a_restart_and_goes_on(paused_faces, page, speech_works):  # noqa: F811
-    page.wait_for_selector("#workbar.on:has-text('Paused: Finding Faces')")
+    page.wait_for_selector("#workbar.on:has-text('Paused: Finding Family and Friends')")
     page.click("#tabs button[data-tab=manage]")
     page.wait_for_selector(".lt-note:has-text('1 task paused')")
     shot(page, "manage")

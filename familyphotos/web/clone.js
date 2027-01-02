@@ -316,7 +316,7 @@ function cloneIntro(est) {
   return h('div', { class: 'clone-intro' },
     h('h2', {}, 'Copy drive'),
     h('ul', { class: 'clone-how muted' },
-      h('li', {}, 'Copies your photos, names, tags and stories, and the app ', infoTip('What the app learned about faces goes along, so it knows them there too. So does what you wrote about people, such as birthdays, where they live and notes.')),
+      h('li', {}, 'Copies your photos, names, tags and stories, and the app ', infoTip('What the app learned about faces goes along, so it knows them there too. So does what you wrote about family and friends, such as birthdays, where they live and notes.')),
       h('li', {}, 'Hidden photos never go'),
       stay.length ? h('li', { class: 'clone-private' }, `Private and left-out folders stay here: ${cloneNames(stay.map((p) => p.replace(/\//g, ' › ')))}`) : null));
 }
@@ -440,7 +440,7 @@ function cloneResult(j, info, reload) {
     return h('div', { class: 'panel clone-done' },
       h('div', { class: 'clone-done-head' }, h('span', { class: 'clone-check', 'aria-hidden': 'true' }, icon('check')),
         h('b', {}, `The copy on ${j.label || j.target} is ready to hand down.`)),
-      h('div', { class: 'clone-tally' }, [[j.photos, j.photos === 1 ? 'photo' : 'photos'], [j.people, j.people === 1 ? 'person named' : 'people named']].filter(([n]) => n)
+      h('div', { class: 'clone-tally' }, [[j.photos, j.photos === 1 ? 'photo' : 'photos'], [j.people, j.people === 1 ? 'name' : 'names']].filter(([n]) => n)
         .map(([n, what]) => h('div', {}, h('b', {}, n.toLocaleString()), h('span', {}, what)))),
       h('p', { class: 'small clone-checked' }, j.checked ? `${plural(j.checked, 'file')} copied and checked${j.recopied ? `, ${j.recopied.toLocaleString()} of them copied twice to get right` : ''}.` : `${plural(j.copied, 'file')} copied.`,
         j.app ? ' The app is on it too.' : ''),

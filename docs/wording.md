@@ -29,12 +29,12 @@ Write one sentence that works for both of these people. If it only works for one
 
 | Piece | How to write it | Example |
 |---|---|---|
-| Name of a page | One or two words, the same in the menu, on the checklist, on the page and in every path | People |
-| Line under a name | One sentence: what you do or get there, so a short name can't be misread | Put a name to a face, and the app looks for that person in your other photos. |
+| Name of a page | One or two words, the same in the menu, on the checklist, on the page and in every path | Family and friends |
+| Line under a name | One sentence: what you do or get there, so a short name can't be misread | Name someone once, and the app looks for them in your other photos. Then search by name. |
 | Status | A fact, with the number first. Two facts go on two lines | 12 groups to name |
-| Button | A verb and its thing. It says what happens next | Look for faces |
+| Button | A verb and its thing. It says what happens next | Find family and friends |
 | ⓘ hover | One or two sentences. Starts with the answer, never repeats the line beside it | Faces are found on this computer. Nothing is uploaded. |
-| Progress | What is happening, how far, what you may do meanwhile | Finding faces: 1,200 of 8,000 photos. You can keep using the app. |
+| Progress | What is happening, how far, what you may do meanwhile | Finding family and friends: 1,200 of 8,000 photos. You can keep using the app. |
 | Finished | What you have now, then one button. A finish screen has about 40 words at most | 240 photos saved to your drive |
 | Error | What didn't work, what is safe, what to do | The drive didn't answer. Your photos are fine. Check that it's plugged in, then try again. |
 | Are you sure? | Name the thing and the number. Say if it can be undone. The button repeats the verb | Delete 3 photos for good? This can't be undone. |
@@ -46,12 +46,12 @@ Write one sentence that works for both of these people. If it only works for one
 |---|---|
 | the full app (what a key unlocks, on the website); the full app for 5 people | "$39 to name everyone", paid once (say "no monthly bill"), a key on its own where nobody has read yet what it does |
 | Refresh (the page and its button); looking for new photos (while it runs) | scan, rescan (people scan paper photos) |
-| People (the page); look for faces (its button) | a page or step called Name faces, Find faces or Look for faces |
-| look for faces, check the other faces again | detect, re-match, run |
-| name a face | tag a person, identify |
+| Family and friends (the page); Find family and friends (its button) | People, Name faces, Look for faces. "Face" is only for privacy: the permission question, what the app saves about a face, what goes in a shared file, and deleting it |
+| find family and friends, check everyone again | detect, re-match, run |
+| name someone; a picture (one small picture of somebody, to name) | name a face, tag a person, identify |
 | event: what was going on (a birthday, Christmas, a trip) | occasion |
-| activity: what people are doing (swimming, opening presents) | event, for something people do |
-| faces without a name | unsorted, unmatched faces |
+| activity: what was being done (swimming, opening presents) | event, for something people do |
+| not named yet; the ones without a name | faces without a name, unsorted, unmatched faces |
 | AI tags; tags the AI suggested | tagging run, batch |
 | select photos, faces, a drive or a folder; unselect; tick a box | pick, unpick, picked, mark, check ("pick up where you left off" is fine) |
 | photos that look alike | near-duplicates |
@@ -81,12 +81,12 @@ One or two words, and the same everywhere: the menu, the checklist, the heading 
 | Import | Phone photos, Drive photos, Names and tags |
 | Long tasks | Opens straight away. Also the last row of Clean up and Your checklist |
 | Clean up | Screenshots, Duplicates, Blurry, Thumbnails, Dates, Archive, Deleted folder |
-| People and tags | People, Events, AI tags, AI suggestions, Speech |
-| Share and back up | Copy drive, Share people, Check copy, App on drive, Hidden photos |
+| Family, events and tags | Family and friends, Events, AI tags, AI suggestions, Speech |
+| Share and back up | Copy drive, Share names, Check copy, App on drive, Hidden photos |
 | Folders | Your folders, Sort photos, Original folders, Duplicate folders |
 | Settings and help | Progress, Help, Updates, Refresh, Product key, Switch drive, Desktop icon, Activity, Report problem, Library details, Video thumbnails, Old AI tags, File list, Open-source parts |
 
-A button keeps its verb: "Look for faces", "Save dates". A sentence can still say "name faces" or "make a second copy", as long as it isn't the name of a page.
+A button keeps its verb: "Find family and friends", "Save dates". A sentence can still say "name someone" or "make a second copy", as long as it isn't the name of a page.
 
 ## Counting photos
 
@@ -108,7 +108,7 @@ One line, the same on every screen (`phTally` in `phones.js`, `tally` in `phones
 
 ## The Progress page
 
-Headings and labels are short titles with capitals, one to four words, because each stands beside a big number: "Photos at Start", "Photos Now", "Faces You Named", "Photos by Year", "Done", "To Do".
+Headings and labels are short titles with capitals, one to four words, because each stands beside a big number: "Photos at Start", "Photos Now", "Pictures You Named", "Photos by Year", "Done", "To Do".
 
 * The line on top always adds up: Photos at Start, then "+1,036 Added" and "−1,325 Removed", then Photos Now. Never "added since" or "cleared".
 * "Removed" is deleted for good and moved to the Archive together. Its ⓘ says how many of each.
@@ -134,16 +134,16 @@ Headings and labels are short titles with capitals, one to four words, because e
 | Write fixed dates into files | Save fixed dates in the files | 3 |
 | Lock it away in the hidden vault, out of every copy of this drive | Lock this photo so only you can open it | 2, 3 |
 | Scan for new photos | Refresh, with the line "Find photos you put on the drive yourself." | 3, 4 |
-| Look for faces, then Name faces (two steps) | People (one step) | 4 |
+| Look for faces, then Name faces (two steps) | Family and friends (one step) | 4 |
 | 292 photos and videos checked | 292 photos checked | 3 |
 | 340 transcribed, 12 part way | 340 videos done, 12 part way | 3 |
 | Couldn't follow the job here. Activity at the top shows how it went. | This page lost track of the task. Open Activity at the top to see how it went. | 1 |
 
 ## Tasks in Activity
 
-A task's name is a short title, two to four words with capitals: "Finding Faces", "Finding Blurry Photos", "Identifying Incorrect Dates", "Video Transcription". No "your", no "looking for",
+A task's name is a short title, two to four words with capitals: "Finding Family and Friends", "Finding Blurry Photos", "Identifying Incorrect Dates", "Video Transcription". No "your", no "looking for",
 and no second half that explains it: that goes in the ⓘ. The name is the same on Long tasks, in Activity and in the bar at the bottom. On a page of its own it is part of a sentence, without the capitals:
-"Finding faces: 1,200 of 8,000 photos". Long tasks sorts them under In Progress, Paused, To Do and Done. A task that asks something first, such as which drive, is on the same list with a button in place of a box.
+"Finding family and friends: 1,200 of 8,000 photos". Long tasks sorts them under In Progress, Paused, To Do and Done. A task that asks something first, such as which drive, is on the same list with a button in place of a box.
 
 A task that starts by itself has an ⓘ (`JOB_TIPS` in `app.js`): what it is for, and that the photos stay as they are.
 

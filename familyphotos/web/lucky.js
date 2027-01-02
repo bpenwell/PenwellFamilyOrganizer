@@ -279,7 +279,7 @@
     const theme = h('select', { class: 'lk-theme', 'aria-label': 'Theme', title: 'Which photos to show' },
       themes.map(([v, label]) => h('option', { value: v, selected: v === (only ? 'only' : L.filt.theme || '') }, label)));
     theme.addEventListener('change', () => narrow({ theme: theme.value, event: undefined }));
-    const who = h('select', { 'aria-label': 'Who should be in it', title: 'Only photos with this person in them (people named in tags or faces)' },
+    const who = h('select', { 'aria-label': 'Who should be in it', title: 'Only photos they are in' },
       h('option', { value: '' }, 'Anyone'),
       o.people.map((p) => h('option', { value: p.name, selected: L.filt.who === p.name }, p.name)));
     const dec = h('select', { 'aria-label': 'When', title: 'Only photos from this decade (photos with a sure date)' },
@@ -345,7 +345,7 @@
           h('button', { class: 'lk-btn lk-go primary', title: 'Another random photo (Space)', onclick: (e) => { e.currentTarget.blur(); another(); } }, h('span', { class: 'lucky-die', 'aria-hidden': 'true' }, icon('dice')), ' Another one'),
           btn('lk-play', 'Play or pause', '', () => setPlaying(!L.playing), icon('play')),
           btn('lk-fav', 'Favorite', '', toggleFav, icon('starline')),
-          btn('lk-open', 'Details', 'Open the photo\'s own page: tags, date, people, map (I)', openHere, icon('info')),
+          btn('lk-open', 'Details', 'Open the photo\'s own page: tags, date, names, map (I)', openHere, icon('info')),
           btn('lk-del', 'Archive or delete', 'Archive or delete this photo (Delete)', remove, icon('deleted')))));
     document.body.append(L.el);
     setPlaying(false);

@@ -60,7 +60,7 @@ window.viewThumbs = async function viewThumbs(v, again) {
     if (!got || !got.ids.length) return;
     const wait = TH.printed ? 0 : r.printed, stay = r.sure - got.ids.length - wait, unused = got.dates.filter((d) => got.ids.includes(d.thumb)).length;
     remove(got.ids, { page: true, intro: [`This takes the thumbnails on every page, not only this one.`,
-      stay > 0 ? `${plural(stay, 'picture stays', 'pictures stay')}, because you used ${stay === 1 ? 'it' : 'them'}, for example to name a person or a pet.` : '',
+      stay > 0 ? `${plural(stay, 'picture stays', 'pictures stay')}, because you used ${stay === 1 ? 'it' : 'them'}, for example to name someone or a pet.` : '',
       wait ? `${plural(wait, 'more stays', 'more stay')} for now, because a date may be printed in the picture.` : mayShow(r.printed),
       unused ? `${plural(unused, 'thumbnail knows', 'thumbnails know')} a date that the full-size photo is missing. Press Cancel, then "Use these dates", to save ${unused === 1 ? 'it' : 'them'} first.` : ''].filter(Boolean).join(' ') });
   };

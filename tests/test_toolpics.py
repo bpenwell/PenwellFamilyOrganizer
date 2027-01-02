@@ -130,7 +130,7 @@ def test_used_ones_stay_out_of_clear_all(thumbs):
     c.commit()
     assert before - set(_all(thumbs)["ids"]) == {p[0], p[2], p[3], p[4], p[5], p[6]}
     held = toolpics.held(thumbs, p)
-    assert held[p[0]] == "Used for a person" and held[p[2]] == "Used for a pet" and p[1] not in held
+    assert held[p[0]] == "Used for a name" and held[p[2]] == "Used for a pet" and p[1] not in held
     kept = toolpics.listing(thumbs, toolpics.look(thumbs), {"kept": ["1"]})
     assert [x["id"] for x in kept["items"]] == [p[6]] and kept["kept"] == 1
 
@@ -292,7 +292,7 @@ def test_the_page_use_dates_and_clear_all(page, env):  # noqa: F811
     page.reload()
     open_tool(page, "thumbs")
     page.wait_for_selector(".thumbs-view .blur-tile")
-    assert page.locator(".blur-tile").count() == 19 and page.locator(".badge:has-text('Used for a person')").count() == 1
+    assert page.locator(".blur-tile").count() == 19 and page.locator(".badge:has-text('Used for a name')").count() == 1
     _shot(page, "thumbs-page")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.click("button:has-text('Look at these first')")

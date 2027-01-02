@@ -315,7 +315,7 @@ class Library:
         if not os.path.exists(readme):
             with open(readme, "w", encoding="utf-8") as f:
                 f.write(
-                    "This folder holds the Hand-Down Drive catalog for this drive: tags, people,\n"
+                    "This folder holds the Hand-Down Drive catalog for this drive: tags, names,\n"
                     "events and small previews. Keep it with the photos. Copying the whole drive\n"
                     "(including this folder) to a new drive keeps every tag.\n\n"
                     "To browse on Windows, double-click 'HandDownDrive.exe' at the top of the drive\n"

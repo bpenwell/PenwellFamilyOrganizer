@@ -49,7 +49,7 @@ function clearVideoFilters() { VID.year = null; VID.tape = null; VID.tag = null;
 const videoFilters = () => [
   VID.year ? [yearsChip(VID.year), 'year'] : null,
   VID.tape != null ? [`Tape ${VID.tape}`, 'tape'] : null,
-  VID.tag ? [VID.tagName[String(VID.tag)] || 'Person', 'tag'] : null].filter(Boolean);
+  VID.tag ? [VID.tagName[String(VID.tag)] || 'Name', 'tag'] : null].filter(Boolean);
 // "12 videos match too" on the Photos tab: the same search here
 function openVideosFor(q, year) {
   clearVideoFilters();
@@ -124,7 +124,7 @@ function videoSide(r) {
   // only what the years change is loaded again, so the list stays where it is
   section('Year', [yearPicker(f.years, f.undated, VID.year, (years) => { VID.takenOff = null; VID.year = years; loadVideos(true); })].filter(Boolean));
   section('Tapes', f.tapes.map((t) => row(`Tape ${t.tape}`, t.n, String(VID.tape) === String(t.tape), () => setVid('tape', t.tape))));
-  section('People', f.people.map((p) => row(p.name, p.n, String(VID.tag) === String(p.id), () => setVid('tag', p.id))));
+  section('Family and friends', f.people.map((p) => row(p.name, p.n, String(VID.tag) === String(p.id), () => setVid('tag', p.id))));
 }
 
 function videoChips(r) {

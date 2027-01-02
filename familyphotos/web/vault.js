@@ -194,7 +194,7 @@ function vaultFilters(items, changed) {
   return h('div', { class: 'row small vault-filters' }, search,
     pick('kind', 'Type', 'Every type', [['photo', 'Photos'], ['video', 'Videos'], ['document', 'Documents']].filter(([k]) => kinds.has(k)).map(([k, t]) => [k, t, kinds.get(k)])),
     pick('year', 'Year', 'Every year', [...years].sort(([a], [b]) => (a === 'none') - (b === 'none') || b.localeCompare(a)).map(([k, n]) => [k, k === 'none' ? 'No date' : k, n])),
-    pick('tag', 'Person or tag', 'Everyone and every tag', [...tags].sort(([a], [b]) => (b.startsWith('People/') - a.startsWith('People/')) || a.localeCompare(b))
+    pick('tag', 'Name or tag', 'Everyone and every tag', [...tags].sort(([a], [b]) => (b.startsWith('People/') - a.startsWith('People/')) || a.localeCompare(b))
       .map(([k, n]) => [k, k.slice(k.indexOf('/') + 1).split('/').join(' › '), n])),
     h('span', { class: 'spacer' }), sort);
 }

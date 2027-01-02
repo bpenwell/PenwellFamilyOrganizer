@@ -125,7 +125,7 @@ def test_maybe_people_has_a_place_of_its_own_on_the_page(page):  # noqa: F811
             said(c, i, (0.9, 0.4, 0.1)[min(k, 2)])
     c.commit()
     page.evaluate("loadDuplicates().then(DUP.reload)")
-    page.wait_for_selector(".dup .badge:text-is('Maybe people')")
+    page.wait_for_selector(".dup .badge:text-is('Maybe someone')")
     n = {}
     for show in ("people", "maybe", "nopeople"):
         page.select_option(".tier-side select", show)
@@ -133,5 +133,5 @@ def test_maybe_people_has_a_place_of_its_own_on_the_page(page):  # noqa: F811
         n[show] = page.locator(".dup").count()
     assert n == {"people": 1 + named, "maybe": 1, "nopeople": len(sets) - 2}
     page.select_option(".tier-side select", "maybe")
-    page.wait_for_selector(".dup-tile:has-text('Maybe a person')")
+    page.wait_for_selector(".dup-tile:has-text('Maybe someone')")
     assert not page.errors

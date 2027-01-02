@@ -4,7 +4,7 @@
 
 const TAG_SOURCE = { claude: 'Suggested by AI', file: 'From the file', user: 'Added by family', pet: 'Pet found by the app' };
 function tagSourceText(t) {
-  const who = t.source === 'face' ? (t.confidence < 1 ? 'Recognized face' : 'Face named by family') : (TAG_SOURCE[t.source] || t.source);
+  const who = t.source === 'face' ? (t.confidence < 1 ? 'Recognized by the app' : 'Named by family') : (TAG_SOURCE[t.source] || t.source);
   return `${who}${t.confidence < 1 ? `, ${Math.round(t.confidence * 100)}% sure` : ''}${t.status === 'review' ? ' (needs a check)' : ''}`;
 }
 
@@ -42,7 +42,7 @@ function tagNameInput(grp, value) {
   let tags = S.tagsCache || [];  // the box shows at once; the tags to pick from arrive a moment later if need be
   const id = 'tl' + Math.random().toString(36).slice(2, 8);
   const dl = h('datalist', { id });
-  const fill = () => put(dl, ...tags.map((t) => h('option', { value: t.name, label: t.grp })));
+  const fill = () => put(dl, ...tags.map((t) => h('option', { value: t.name, label: groupName(t.grp) })));
   fill();
   if (!S.tagsCache) tagOptions().then((t) => { tags = t; fill(); }).catch(() => null);
   const name = h('input', { type: 'text', list: id, value: value || '', autocomplete: 'off',
@@ -172,7 +172,7 @@ function photoEditPanel(it, d, after) {
       const nm = box.resolve();
       if (!nm) return toast('Type a tag.');
       const r = await guard(() => api('/api/tags', { ids: [it.id], add: [{ group: grp.value, name: nm }] }));
-      if (r) { S.tagsCache = null; toast(r.split_into && r.split_into.length ? `Added ${r.split_into.join(', ')} as separate people.` : `Added ${nm.split('/').pop()}.`); after(); }
+      if (r) { S.tagsCache = null; toast(r.split_into && r.split_into.length ? `Added ${r.split_into.join(', ')} as separate names.` : `Added ${nm.split('/').pop()}.`); after(); }
     };
     box.name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { e.stopPropagation(); put(addRow, addBtn); } });
     put(addRow, grp, box.name, box.dl, h('button', { class: 'primary', onclick: save }, 'Add'), h('button', { class: 'link', onclick: () => put(addRow, addBtn) }, 'Cancel'));
@@ -196,7 +196,7 @@ function photoEditPanel(it, d, after) {
       canEdit ? h('button', { class: 'link', onclick: () => changeEventDialog([it.id], d, after) }, ev ? 'Change event…' : 'Add to an event…') : null),
     h('div', { class: 'pe-sec' },
       h('div', { class: 'small muted' }, 'Tags', canEdit && d.tags.length ? h('span', {}, ' · click one to rename it') : null),
-      GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { class: 'pe-grp' }, h('span', { class: 'small muted pe-glabel', title: GROUP_HINTS[g] }, g), byGroup[g].map((t) => photoTagChip(it, t, after, canEdit)))),
+      GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { class: 'pe-grp' }, h('span', { class: 'small muted pe-glabel', title: GROUP_HINTS[g] }, groupName(g)), byGroup[g].map((t) => photoTagChip(it, t, after, canEdit)))),
       Object.keys(byGroup).length ? null : h('div', { class: 'small muted' }, 'No tags yet.'),
       canEdit ? addRow : null,
       canEdit ? h('div', { class: 'row pe-btns' },

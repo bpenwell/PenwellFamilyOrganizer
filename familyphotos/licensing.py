@@ -90,7 +90,7 @@ LOOKS_ONLY = {
 # The free Viewer may name this many people, so a family sees it find someone in their own photos before paying.
 FREE_NAMES = 3
 FREE_NAMES_KEY = "free_names"  # the library's meta: who was named without a key
-FREE_NAMES_USED = ("You've named three people. A key lets you name everyone else, add their stories and bring in "
+FREE_NAMES_USED = ("You've given three names. A key lets you name everyone else, add their stories and bring in "
                    "your phone photos.")
 
 _lock = threading.Lock()
@@ -228,7 +228,7 @@ def read_key(key: str, public_hex: str | None = None) -> dict | None:
     return claims if isinstance(claims, dict) and claims.get("v") == 1 else None
 
 
-REVOKED = ("This key no longer works: it was refunded, or the person who sent it took it back. "
+REVOKED = ("This key no longer works: it was refunded, or whoever sent it took it back. "
            "Your photos and every name, story and date you've added are still here.")
 
 
@@ -432,7 +432,7 @@ def status() -> dict:
     elif mode == "auto" and not required:
         level, why = "admin", "Everything is unlocked: this version works without a product key."
     else:
-        level, why = "viewer", "Without a key you can look, search, play videos, name three people and copy the drive."
+        level, why = "viewer", "Without a key you can look, search, play videos, name three family members or friends and copy the drive."
     lib = _drive_library()
     on_drive = bool(key) and drive_key() == key
     # what to ask when the app opens: for a key, or whether to keep this computer's key on the drive too.

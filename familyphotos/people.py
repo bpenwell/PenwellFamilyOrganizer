@@ -116,9 +116,9 @@ def merge(lib: Library, old: str, into: str) -> dict:
     old_name = find(lib, old) or old.strip()
     into = re.sub(r"\s+", " ", into.strip())
     if not old_name or not into:
-        raise ValueError("Select two people.")
+        raise ValueError("Select two names.")
     if several_people(into):
-        raise ValueError(f'"{into}" looks like several people. Use one name per person.')
+        raise ValueError(f'"{into}" looks like several names. Give each one its own.')
     target = find(lib, into)
     same = _key(old_name) == _key(into)
     final = into if same or not target else target  # an existing person keeps their spelling
@@ -180,7 +180,7 @@ def split(lib: Library, name: str, parts: list[str] | None = None) -> dict:
     stored = find(lib, name) or name.strip()
     parts = [p.strip() for p in (parts or several_people(stored)) if p and p.strip()]
     if len(parts) < 2:
-        raise ValueError(f'"{stored}" looks like one person.')
+        raise ValueError(f'"{stored}" looks like one name.')
     names = [find(lib, p) or p for p in parts]
     old_id = lib.tag_id("People", stored, create=False)
     photos = 0
@@ -270,7 +270,7 @@ def suggestions(lib: Library) -> list[dict]:
         parts = several_people(n)
         if parts:
             combined.add(n)
-            out.append({"kind": "split", "why": "several people in one name", "name": n, "parts": parts,
+            out.append({"kind": "split", "why": "several names in one", "name": n, "parts": parts,
                         "photos": counts[n]})
     singles = [n for n in names if n not in combined]
     by_key: dict[str, list[str]] = {}
@@ -351,7 +351,7 @@ def save_details(lib: Library, name: str, fields: dict, links: list[dict] | None
             if kind not in LINK_KINDS:
                 raise ValueError(f'"{kind}" is not a kind of relationship Hand-Down Drive knows.')
             if several_people(other):
-                raise ValueError(f'"{other}" looks like several people. Add one link per person.')
+                raise ValueError(f'"{other}" looks like several names. Add one link for each.')
             o = find(lib, other)
             if not o:
                 lib.tag_id("People", other)

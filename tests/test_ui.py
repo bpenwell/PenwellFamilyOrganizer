@@ -225,7 +225,7 @@ def test_name_a_face_group(page):
     assert "off" in card.locator(".face").nth(1).get_attribute("class")
     card.locator("input").fill("Alex")
     card.locator("button.primary").click()
-    page.wait_for_function("document.querySelector('#toast').textContent.includes('Named 3 faces Alex')")
+    page.wait_for_function("document.querySelector('#toast').textContent.includes('Named 3 pictures Alex')")
     fresh = Library(lib.drive_root, lib.lib_dir)
     assert search.find_photos(fresh, {"q": ["Alex"]})["total"] == 4
     assert fresh.conn().execute("SELECT COUNT(*) FROM faces WHERE rejected LIKE '%Alex%'").fetchone()[0] == 1
@@ -507,7 +507,7 @@ def test_manage_shows_speech_to_text(page):
     page.click("#tabs button:has-text('Manage')")
     open_tool(page, "transcribe")
     page.wait_for_selector("h2:has-text('Speech')")
-    page.click(".back:text-is('People and tags')")
+    page.click(".back:text-is('Family, events and tags')")
     page.click(".back:text-is('Manage')")
     open_tool(page, "jobs")
     page.wait_for_selector(".panel.jobs .meter")

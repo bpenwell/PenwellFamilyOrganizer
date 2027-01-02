@@ -36,10 +36,10 @@ def test_removals_in_a_row_save_first_and_check_once(page):
     page.route("**/api/faces/match", lambda r: (checks.append(1), r.continue_()))
     _off(page, 0)
     _off(page, 1)
-    page.wait_for_selector("#workbar .wb-text:has-text('1/2 · Taking Alex off a face')")
+    page.wait_for_selector("#workbar .wb-text:has-text('1/2 · Taking Alex off a picture')")
     page.wait_for_selector("#workbar .wb-slow:has-text('seconds')", timeout=9000)  # slow, and it says so
     held.pop(0).continue_()
-    page.wait_for_selector("#workbar .wb-text:has-text('2/2 · Taking Robin off a face')")
+    page.wait_for_selector("#workbar .wb-text:has-text('2/2 · Taking Robin off a picture')")
     assert not checks
     held.pop(0).continue_()
     page.wait_for_function("!savesOn() && !SAVES.match")
@@ -54,10 +54,10 @@ def test_the_page_answers_while_the_other_faces_are_checked(page):
     held = []
     page.route("**/api/faces/match", lambda r: r.continue_() if held else held.append(r))  # only the first waits
     _off(page, 0)
-    page.wait_for_selector("#workbar .wb-text:has-text('Checking the other faces')")
+    page.wait_for_selector("#workbar .wb-text:has-text('Checking everyone else')")
     page.wait_for_function("document.querySelector('.vface b').textContent !== 'Alex'")  # already off on the page
     page.locator(".vface button:has-text('Not Robin')").click()  # saved now, not after the check
-    _toast(page, "Took Robin off this face.")
+    _toast(page, "Took Robin off this picture.")
     assert lib.conn().execute("SELECT person FROM faces WHERE id=?", (ids[1],)).fetchone()[0] is None
     held[0].continue_()
     page.wait_for_function("!savesOn() && !SAVES.match")
@@ -81,7 +81,7 @@ def test_a_change_that_failed_can_be_tried_again(page):
     _off(page, 1)
     page.wait_for_function("!savesOn() && !SAVES.match")
     # the second one went through; the first stays in the bar
-    page.wait_for_selector("#workbar.on .wb-failed:has-text('Not saved: Taking Alex off a face')")
+    page.wait_for_selector("#workbar.on .wb-failed:has-text('Not saved: Taking Alex off a picture')")
     person = lambda i: lib.conn().execute("SELECT person FROM faces WHERE id=?", (ids[i],)).fetchone()[0]  # noqa: E731
     assert person(0) == "Alex" and person(1) is None
     page.click("#workbar .wb-retry")

@@ -354,7 +354,7 @@ class CantRun(Exception):
 def check_ready(p: str) -> str:
     """The key the way needs, or CantRun with what to do."""
     if p == "files":
-        raise CantRun("Your own AI agent does this. Copy the prompt under Manage › People and tags › AI tags and paste it into your agent.")
+        raise CantRun("Your own AI agent does this. Copy the prompt under Manage › Family, events and tags › AI tags and paste it into your agent.")
     if p == "own_key":
         if not api_key():
             raise CantRun("Paste an Anthropic API key first.")
@@ -682,7 +682,7 @@ def start(lib: Library, busy=lambda: False, paused: bool = False, seed: dict | N
     way = provider()
     key = _ready(way)
     if not checked(lib, way):
-        raise CantRun("Try one event first, under Manage › People and tags › AI tags. Then you can tag the rest.")
+        raise CantRun("Try one event first, under Manage › Family, events and tags › AI tags. Then you can tag the rest.")
     with _lock:
         if RUNNER and RUNNER.running():
             return RUNNER.status()

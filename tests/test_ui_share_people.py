@@ -46,7 +46,7 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
     page.fill(".share-from", "Theo")
     page.check(".share-agreed")
     page.screenshot(path=shots + "/s1-share.png")
-    assert page.inner_text(".share-make") == "Share 1 person" and not page.is_visible(".share-why")
+    assert page.inner_text(".share-make") == "Share 1 name" and not page.is_visible(".share-why")
     page.click(".share-make")
     page.wait_for_selector(".share-code")
     code = page.inner_text(".share-code")
@@ -58,7 +58,7 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
         mail = page.get_attribute(f".share-via-{via}", "href")
         words = unquote(mail)
         assert mail.startswith(start) and code not in words and "Grandma" not in words and len(mail) < 2000  # (Windows opens no longer ones)
-        assert "Manage, People and tags, People" in words and "Shared people.hdpeople" in words
+        assert "Manage › Family, events and tags › Family and friends" in words and "Shared names.hdpeople" in words
         assert "https://handdowndrive.com/download" in words and "needs a product key" in words
     assert page.locator(".share-too-big").count() == 0
     assert "product key" in page.inner_text(".share-needs")
@@ -105,7 +105,7 @@ def test_share_people_and_open_what_somebody_sent(page, env, tmp_path, monkeypat
         return {"ok": True}
     monkeypatch.setattr(licensing, "_site_post", site)
     page.click(".logo-btn")
-    page.wait_for_selector(".share-note:has-text('Mia shared 2 people with you')")
+    page.wait_for_selector(".share-note:has-text('Mia shared 2 names with you')")
     page.screenshot(path=shots + "/s6-home.png")
     page.click(".share-accept")
     page.fill(".share-email", "x@example.com")
@@ -174,7 +174,7 @@ def test_a_file_that_fits_nothing_here_says_what_to_do(page, env, tmp_path, monk
     os.makedirs(tmp_path / "Downloads")
     code = "ABCD-EFGH-JKLM"
     nobody_here = {"v": 1, "id": "other", "from": "Mia", "people": [{"name": "Nora", "pictures": []}], "photos": [["f" * 32, None, [[0]]]]}
-    (tmp_path / "Downloads" / "Shared people.hdpeople").write_bytes(sharefile.seal(nobody_here, code))
+    (tmp_path / "Downloads" / "Shared names.hdpeople").write_bytes(sharefile.seal(nobody_here, code))
     page.evaluate("openShared()")
     page.fill(".share-code-in", code)
     page.click(".share-go")
@@ -234,12 +234,12 @@ def test_send_it_to_the_family_plan_with_one_button(page, env, tmp_path, monkeyp
     assert page.is_visible(".share-code") and not page.is_visible(".share-via")
     page.check(".share-family input[value='dad@example.com']")
     page.check(".share-family input[value='mia@example.com']")
-    assert page.inner_text(".share-send") == "Send to 2 people" and page.inner_text(".share-goes") == "Goes to dad@example.com, mia@example.com."
+    assert page.inner_text(".share-send") == "Send to 2 relatives" and page.inner_text(".share-goes") == "Goes to dad@example.com, mia@example.com."
     page.screenshot(path=shots + "/s9-send.png")
     page.click(".share-send")
     page.wait_for_selector(".share-family label:has-text('dad@') :text('Sent')")
     assert asked[0][1:] == (["dad@example.com", "mia@example.com"], 1, "Theo") and page.is_visible(".share-family .bad:has-text('go out')")
-    assert page.inner_text(".share-send") == "Send to 1 person"  # only the one that failed is tried again
+    assert page.inner_text(".share-send") == "Send to 1 relative"  # only the one that failed is tried again
     page.screenshot(path=shots + "/s10-sent.png")
     page.click(".share-send")
     page.wait_for_selector(".share-family label:has-text('mia@') :text('Sent')")

@@ -42,7 +42,7 @@ and it arrives by email right after paying.
 * **Never changes your photos.** Scanning only reads files. For an original you never want touched,
   choose *Keep the catalog on this computer* and the drive is not written to at all.
 * **Search in plain words.** `bonfire in Maine`, `Alex and Sam Christmas reunion`,
-  `Alex when he was 10` (uses birth dates from the People page), `1990s beach`. The chips under the
+  `Alex when he was 10` (uses birth dates from the Family and friends page), `1990s beach`. The chips under the
   search box show how it was understood.
   Double quotes find exactly those words, in that order: `"lake house" 1994`.
   Dates and folder names work after the first scan, people once you've named them, and places and things once photos are tagged.
@@ -53,7 +53,7 @@ and it arrives by email right after paying.
   searching any word in them finds the photos.
 * **Documents too, if you tick them.** PDFs, Word files, spreadsheets and slide shows get a tab of their own, with a picture of the
   first page, and open right in the app.
-* **Name faces once.** The app asks before it looks for faces, does it on this computer only, and groups
+* **Name family and friends once.** The app asks before it looks for faces, does it on this computer only, and groups
   the ones that look alike. Click away any face that doesn't
   belong, type a name, and that person is found in the rest of your photos and tagged, so searching
   their name finds them. Close calls wait under *Check faces* for a yes or no; anything you correct
@@ -88,7 +88,7 @@ Video previews are made with the ffmpeg that ships inside the app. Videos scanne
 
 **Wrong dates:** "Wrong date?" in the photo viewer offers the dates of the same photo's copies and its neighbours in the folder, or a typed date. Fixes are saved in the catalog straight away. Manage › Clean up › Dates puts them into the files too (the EXIF date of JPEGs and any date in the file name), after a preview, with backups and an undo.
 
-**Speech to text:** Manage › People and tags › Speech turns what is said in every video into timed text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer. The program comes with the app. The `small.en` speech model is downloaded once on request, checked against whisper.cpp's published SHA-1 and kept on the photo drive (`_PhotoLibrary/Tools`), so other computers need no download. It also reuses a copy in `Documents\PhotoCatalog\tools\whisper`. Videos are done in 5-minute pieces, so it can be stopped and continued any time; the words become searchable and show in the viewer.
+**Speech to text:** Manage › Family, events and tags › Speech turns what is said in every video into timed text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), on this computer. The program comes with the app. The `small.en` speech model is downloaded once on request, checked against whisper.cpp's published SHA-1 and kept on the photo drive (`_PhotoLibrary/Tools`), so other computers need no download. It also reuses a copy in `Documents\PhotoCatalog\tools\whisper`. Videos are done in 5-minute pieces, so it can be stopped and continued any time; the words become searchable and show in the viewer.
 
 **Activity:** long tasks (scan, previews, faces, speech to text) can be paused, resumed and stopped from Manage › Settings and help › Activity or the bar at the bottom, and show time left. The panel shows Hand-Down Drive's live processor and memory use against its limits, with Quiet, Balanced and Fast presets. There is no processor or memory limit until you set one; on Windows, programs like whisper run in a job object with a hard CPU cap, the same mechanism Opera GX's limiter uses.
 

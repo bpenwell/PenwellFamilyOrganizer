@@ -112,9 +112,9 @@ def test_listing_shows_in_the_bottom_bar_and_stop_goes_back(page, copy, monkeypa
 
 
 def test_a_waiting_task_says_what_it_waits_for(page):  # noqa: F811
-    faces = jobs.register(jobs.Job("faces", "Finding Faces", unit="photos"))
+    faces = jobs.register(jobs.Job("faces", "Finding Family and Friends", unit="photos"))
     faces.progress(1000, 1000)
-    faces.note = "Almost done: putting faces that look alike together"
+    faces.note = "Almost done: putting the ones that look alike together"
     going = [True]
     best = jobs.register(jobs.Job("bestshot", "Selecting the Best Shots", busy=lambda: going[0] and faces.label))
     best.progress(1, 1000)
@@ -123,8 +123,8 @@ def test_a_waiting_task_says_what_it_waits_for(page):  # noqa: F811
     try:
         page.evaluate("() => openJobs()")
         row = page.locator(".modal .job:has-text('best shot')")
-        row.get_by_text("Waiting for: Finding Faces").wait_for()
-        assert "putting faces that look alike together" in page.inner_text(".modal .tasks")
+        row.get_by_text("Waiting for: Finding Family and Friends").wait_for()
+        assert "putting the ones that look alike together" in page.inner_text(".modal .tasks")
         shot(page, "waiting-for-faces")
         going[0] = False
         page.wait_for_function("() => ![...document.querySelectorAll('.modal .job')].some((x) => /Waiting/.test(x.innerText))")

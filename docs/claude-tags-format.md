@@ -1,7 +1,7 @@
 # AI tag files: work list in, tag files out
 
 The format for **any AI agent** that tags a Hand-Down Drive library on a schedule (Claude Code, Cowork or any
-other agent). Most people never need this page: Manage › People and tags › AI tags › "Your own AI agent" copies a prompt that says all of it. The app's built-in ways (Hand-Down Drive cloud and your own
+other agent). Most people never need this page: Manage › Family, events and tags › AI tags › "Your own AI agent" copies a prompt that says all of it. The app's built-in ways (Hand-Down Drive cloud and your own
 API key, [ai-tags.md](ai-tags.md)) write the same tag files, so everything below applies to them too. The folder
 names (`claude-work`, `claude-tags`) are kept from the first version so older drives keep working.
 

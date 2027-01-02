@@ -289,8 +289,8 @@ def test_people_places_switch(page):
     assert page.locator(".seg.sub button.on").inner_text() == "Places"
     page.reload()
     page.wait_for_selector("h2:has-text('Known places')")
-    page.click(".seg.sub button:has-text('People')")
-    page.wait_for_selector("h2:has-text('People')")
+    page.click(".seg.sub button:has-text('Family and friends')")
+    page.wait_for_selector("h2:has-text('Family and friends')")
     assert "sub=" not in page.url
     page.go_back()
     page.wait_for_selector("h2:has-text('Known places')")
@@ -326,20 +326,20 @@ def test_add_a_person_confirms_and_shows_them(page):
     """'Add' on the People tab says it worked, shows the new person, and won't wipe someone already there."""
     open_people(page)
     page.wait_for_selector(".add-person")
-    page.get_by_label("Name of the person to add").fill("Robin Testperson")
-    page.get_by_label("Birth date of the person to add").fill("1990-05-04")
+    page.get_by_label("Name to add").fill("Robin Testperson")
+    page.get_by_label("Their birth date").fill("1990-05-04")
     page.locator(".add-person button", has_text="Add").click()
     page.wait_for_selector("tr[data-person='Robin Testperson'].just-added")
     page.wait_for_selector("text=Added Robin Testperson.")
     row = page.locator("tr[data-person='Robin Testperson']")
     assert row.locator("input[aria-label^='Birth date']").input_value() == "1990-05-04"
     # the same name again: told it's there, and the birth date is kept
-    page.get_by_label("Name of the person to add").fill("robin testperson")
-    page.get_by_label("Name of the person to add").press("Enter")
+    page.get_by_label("Name to add").fill("robin testperson")
+    page.get_by_label("Name to add").press("Enter")
     page.wait_for_selector("text=Robin Testperson is already in the list below.")
     assert page.locator("tr[data-person='Robin Testperson'] input[aria-label^='Birth date']").input_value() == "1990-05-04"
     # nothing typed: says what to do
-    page.get_by_label("Name of the person to add").fill("")
+    page.get_by_label("Name to add").fill("")
     page.locator(".add-person button", has_text="Add").click()
     page.wait_for_selector("text=Type a name first.")
     assert not page.errors
@@ -378,7 +378,7 @@ def test_people_tidy_merge_split_delete(page):
     # a name with two people in it is refused
     row.locator("td").nth(1).locator("input").fill("Pat, Kim")
     row.locator("td").nth(1).locator("input").press("Enter")
-    page.wait_for_selector("text=looks like 2 people")
+    page.wait_for_selector("text=looks like 2 names")
     # delete
     page.locator("tr[data-person='Lee'] button", has_text="Delete").click()
     page.locator(".modal button", has_text="Delete Lee").click()

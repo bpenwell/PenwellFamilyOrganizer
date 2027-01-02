@@ -32,7 +32,7 @@ function add(el, ...kids) { el.append(...norm(kids)); return el; }
 // glowing bar while something loads and a filling bar with time left while a background job runs. It floats
 // over the page (nothing moves when it comes and goes) and only shows after a short moment.
 const LOAD_WORDS = [[/^\/api\/photos/, 'Loading photos'], [/^\/api\/facets/, 'Loading filters'], [/^\/api\/duplicates/, 'Looking for duplicates'],
-  [/^\/api\/screenshots/, 'Loading screenshots'], [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading people'],
+  [/^\/api\/screenshots/, 'Loading screenshots'], [/^\/api\/blurry/, 'Loading blurry photos'], [/^\/api\/events/, 'Loading events'], [/^\/api\/(people|faces)/, 'Loading family and friends'],
   [/^\/api\/review/, 'Loading things to review'], [/^\/api\/search|^\/api\/suggest/, 'Searching'], [/^\/api\/similar/, 'Finding similar photos'],
   [/^\/api\/photo\//, 'Loading photo details'], [/^\/api\/manage/, 'Counting what there is to tidy'],
   [/^\/api\/videos/, 'Loading videos'], [/^\/api\/archive/, 'Opening the Archive'], [/^\/api\/places/, 'Loading places'], [/^\/api\/map/, 'Loading the map'], [/^\/api\/progress/, 'Counting what was done'], [/^\/api\/(growing|lucky|onthisday)/, 'Selecting photos'],
@@ -145,7 +145,7 @@ async function savesRedraw() {
         SAVES.after.clear();
         now.forEach(([k, r]) => drawn.set(k, r));
         await draw(now.map(([, r]) => r));
-        if (!found) savesNow('Checking the other faces');
+        if (!found) savesNow('Checking everyone else');
       }
       await check;
       if (found.r) await draw(drawn.values());
@@ -165,12 +165,12 @@ function matchFacesSoon() {
 }
 async function matchFaces() {
   SAVES.match = false;
-  savesNow('Checking the other faces');
+  savesNow('Checking everyone else');
   renderWorkbar();
   const t = $('#toast'), said = t.classList.contains('on') ? t.textContent : '';
   let r;
   try { r = await apiRaw('/api/faces/match', {}); } catch (e) {
-    if (e.status !== 402) toast('Your changes are saved. The other faces will be checked after your next change.', e);
+    if (e.status !== 402) toast('Your changes are saved. Everyone else will be checked after your next change.', e);
     return false;
   }
   if (r.superseded) { SAVES.match = true; return false; }
@@ -492,7 +492,9 @@ const SOURCE_LABEL = {
 };
 const GROUPS = ['People', 'Pets', 'Places', 'Events', 'Activities', 'Things', 'Setting', 'Keywords'];
 // the two kinds that are easy to mix up, wherever a kind of tag is shown or picked
-const GROUP_HINTS = { Events: 'What was going on: a birthday, Christmas, a trip', Activities: 'What people are doing: swimming, opening presents' };
+// The group is still called People in the library; on the page it's Family and friends
+const groupName = (g) => (g === 'People' ? 'Family and friends' : g);
+const GROUP_HINTS = { Events: 'What was going on: a birthday, Christmas, a trip', Activities: 'What was being done: swimming, opening presents' };
 const UNCERTAIN = new Set(['folder', 'suspect', 'file']);
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
@@ -1103,7 +1105,7 @@ const JOB_TIPS = {
   filedates: 'Finds photos that are in the wrong year. You see the new dates before anything changes, in Manage › Clean up › Dates.',
   phonesums: 'Your phone has photos that are on your drive already. This looks at the ones it would send next, so it can skip them.',
   pets: 'Looks for dogs and cats, so you can name them. It happens on this computer.',
-  transcribe: 'Writes down what people say, so you can search for it. It happens on this computer.',
+  transcribe: 'Writes down what was said, so you can search for it. It happens on this computer.',
 };
 function jobRow(j, after, noted) {  // noted: the page says already that memory is short
   const pct = j.total ? Math.min(100, Math.round((j.done / j.total) * 100)) : 0;
@@ -1337,7 +1339,7 @@ async function transcribePanel(box) {
   const s = st.summary, setup = st.setup, job = st.job;
   const again = () => transcribePanel(box);
   const live = job && ['working', 'paused', 'waiting', 'stopping'].includes(job.state);
-  const intro = h('p', { class: 'muted' }, 'Writes down what people say in your videos. Then you can search for "happy birthday" and go to that moment. ', infoTip('Nothing is uploaded. Old tapes can take many hours. You can stop, and what is finished is kept.'));
+  const intro = h('p', { class: 'muted' }, 'Writes down what was said in your videos. Then you can search for "happy birthday" and go to that moment. ', infoTip('Nothing is uploaded. Old tapes can take many hours. You can stop, and what is finished is kept.'));
   const facts = h('div', { class: 'small', style: { margin: '6px 0' } },
     `${s.done.toLocaleString()} of ${plural(s.videos, 'video')} done`,
     s.partial ? `, ${s.partial} part way` : '', s.hours_done ? ` · ${s.hours_done} hours of video so far` : '',
@@ -1421,7 +1423,7 @@ async function transcriptBox(it, video) {
 const TABS = [['photos', 'Photos'], ['videos', 'Videos'], ['documents', 'Documents'], ['manage', 'Manage']];
 const shownTabs = () => TABS.filter(([k]) => k !== 'videos' || typeof window.viewVideos === 'function');
 // Events, People and Review were tabs before 2.1: they still have their own address, but open from Manage
-const UNDER_MANAGE = { events: 'Events', people: 'People', review: 'AI suggestions', archive: 'Archive', vault: 'Hidden photos' };
+const UNDER_MANAGE = { events: 'Events', people: 'Family and friends', review: 'AI suggestions', archive: 'Archive', vault: 'Hidden photos' };
 const tabOf = (view) => (UNDER_MANAGE[view] ? 'manage' : view === 'growing' ? 'photos' : view);  // Growing up (growing.js) opens from Photos
 // Older addresses (bookmarks, Back) for tabs that now live elsewhere
 const OLD_TABS = { dupes: ['manage', 'dupes'], blurry: ['manage', 'blurry'], library: ['manage', 'library'], places: ['people', 'places'] };
@@ -1664,7 +1666,7 @@ function setSide(open) {
   const b = $('#filters-btn');
   if (b) b.classList.toggle('on', open);
 }
-const SOMEBODY = { no: 'No people', yes: 'With people', maybe: 'Maybe people' };
+const SOMEBODY = { no: 'No one in it', yes: 'Someone in it', maybe: 'Maybe someone' };
 // every filter that is on, as [label, take it off]
 function activeFilters() {
   const list = [];
@@ -1684,7 +1686,7 @@ function activeFilters() {
   one('spot', window.spotName(S.f.spot));
   one('person', `Photos of ${S.f.person}`);
   one('label', `Label: ${S.f.label}`);
-  one('somebody', SOMEBODY[S.f.somebody] || 'People in it');
+  one('somebody', SOMEBODY[S.f.somebody] || 'Who\'s in it');
   return list;
 }
 function activeFilterCount() {
@@ -1816,9 +1818,9 @@ async function loadFacets(attempt = 0) {
       S.f.tag = S.f.tag.includes(id) ? S.f.tag.filter((x) => x !== id) : [...S.f.tag, id];
       refreshPhotos();
     }));
-    section(g, rows, g);
+    section(groupName(g), rows, g);
   }
-  section('People in it', Object.entries(SOMEBODY).map(([k, label]) => facet(label, null, () => S.f.somebody === k, () => toggle('somebody', k))), 'somebody');
+  section('Is anyone in it?', Object.entries(SOMEBODY).map(([k, label]) => facet(label, null, () => S.f.somebody === k, () => toggle('somebody', k))), 'somebody');
   section('Folder label', (f.labels || []).map((x) => facet(x, null, () => S.f.label === x, () => toggle('label', x))), 'label');
   const pr = f.priority || {};
   section('Priority', [
@@ -1884,17 +1886,17 @@ function peopleNote(pp) {
   const parts = Object.entries(pp.by_count).filter(([k]) => Number(k) < n)
     .map(([k, c]) => `${c.toLocaleString()} with ${k}`);
   const ignored = pp.ignored && pp.ignored.length
-    ? h('div', { class: 'small' }, `"${pp.ignored.join(' ')}" didn't match anyone, so it was left out. Check the spelling on the People page.`) : null;
+    ? h('div', { class: 'small' }, `"${pp.ignored.join(' ')}" didn't match anyone, so it was left out. Check the spelling on the Family and friends page.`) : null;
   if (pp.mode === 'some') {
     return h('div', { class: 'people-note' },
-      h('div', {}, pp.all ? `Photos with any of these ${n} people: ${parts.join(', ')}.`
+      h('div', {}, pp.all ? `Photos with any of these ${n} names: ${parts.join(', ')}.`
         : `No photo has ${all} of ${pp.names.join(', ')}. These have some of them: ${parts.join(', ')}.`),
       pp.all ? h('button', { class: 'link', onclick: () => { S.peopleAny = null; refreshPhotos(); } }, `Only photos with ${all} (${pp.all.toLocaleString()})`) : null,
       ignored);
   }
   const more = pp.total - pp.all;
   return h('div', { class: 'people-note' },
-    h('div', {}, `${pp.all.toLocaleString()} ${pp.all === 1 ? 'photo has' : 'photos have'} ${all} of these people.`),
+    h('div', {}, `${pp.all.toLocaleString()} ${pp.all === 1 ? 'photo has' : 'photos have'} ${all} of them.`),
     more > 0 ? h('button', { class: 'link', onclick: () => { S.peopleAny = S.q; refreshPhotos(); } }, `Also show the ${more.toLocaleString()} with some of them`) : null,
     ignored);
 }
@@ -1943,7 +1945,7 @@ function renderChips(chips, dym, people, found) {
   }
   for (const c of chips) {
     const kind = c.type === 'tag' ? 'words' : c.type === 'years' || c.type === 'date' || c.type === 'birthday' ? 'when' : c.type === 'age' ? 'age' : c.type === 'blurry' || c.type === 'shots' ? 'look' : c.type === 'kind' || c.type === 'live' ? 'type' : c.type === 'priority' ? 'level' : c.type === 'exact' ? 'exactly' : 'words';
-    add(box, h('span', { class: 'chip word' + (c.missing_birth_date ? ' warn' : ''), title: !c.missing_birth_date ? null : c.type === 'birthday' ? 'Add the full birth date (month, day and year) on the People page to find birthdays' : 'Add a birth date on the People page to search by age' },
+    add(box, h('span', { class: 'chip word' + (c.missing_birth_date ? ' warn' : ''), title: !c.missing_birth_date ? null : c.type === 'birthday' ? 'Add the full birth date (month, day and year) on the Family and friends page to find birthdays' : 'Add a birth date on the Family and friends page to search by age' },
       h('b', {}, kind), c.label, chipX(c, (q) => { S.q = q; const b = $('header.top input[type=search]'); if (b) b.value = q; refreshPhotos(); })));
   }
   // one person's photos: their Growing up page is a click away
@@ -1992,9 +1994,9 @@ async function lookForPeople(start) {
   let el = $('#looknote');
   if (r.going) {
     if (!el) { el = h('div', { class: 'vidnote small', id: 'looknote', role: 'status' }); const g = $('#grid'); if (!g) return; g.before(el); }
-    el.textContent = `Looking for people in ${plural(r.left, 'more photo')}. The list fills in as it goes.`;
+    el.textContent = `Checking who\'s in ${plural(r.left, 'more photo')}. The list fills in as it goes.`;
     const none = $('#grid .empty');
-    if (none && !S.items.length) none.textContent = 'Looking for people…';
+    if (none && !S.items.length) none.textContent = 'Checking who\'s in them…';
     const fill = r.done - LOOK.seen >= (S.items.length ? 500 : 20) && !S.selected.size && !$('.viewer') && scrollY < 400;  // not while somebody is picking or reading on
     LOOK.timer = setTimeout(() => lookForPeople(false), 1500);
     if (fill) { LOOK.seen = r.done; loadPhotos(true); }
@@ -2007,10 +2009,10 @@ const PHOTO_SORTS = [
   ['shuffle', 'Shuffle', 'A random order, a new one each time you select it'],
   ['favorites', 'Favorites first', 'Your favorite photos first, then the rest, newest first'],
   ['season', 'This time of year', "Photos taken around today's date, from every year, closest days first"],
-  ['people', 'Most people first', 'Photos with the most people named in them first'],
+  ['people', 'Most names first', 'Photos with the most names on them first'],
   ['small', 'Smallest first', 'By width and height, so small pictures that slipped in come first'],
 ];
-const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most people first', small: 'Smallest first' };
+const SORT_HEAD = { shuffle: 'Shuffled', favorites: 'Favorites first', season: 'Around this time of year', people: 'Most names first', small: 'Smallest first' };
 const newSeed = () => 1 + Math.floor(Math.random() * 2000000000);
 function resetFilterOnly() { S.takenOff = null; S.f = { tag: [], year: null, kind: null, camera: null, uncertain: false, untagged: false, gps: false, dupes: false, blurry: false, shots: false, event: null, folder: null, since: null, priority: null, place: null, spot: null, person: null, label: null, somebody: null }; }
 
@@ -2081,7 +2083,7 @@ function renderGrid(from = 0) {
   }
   box.classList.toggle('selecting', S.selected.size > 0);
   if (!S.items.length) {
-    add(box, h('div', { class: 'empty' }, S.f.place && !S.q && activeFilterCount() === 1 ? emptyPlace(S.f.place) : S.f.somebody && $('#looknote') ? 'Looking for people…' : S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.',
+    add(box, h('div', { class: 'empty' }, S.f.place && !S.q && activeFilterCount() === 1 ? emptyPlace(S.f.place) : S.f.somebody && $('#looknote') ? 'Checking who\'s in them…' : S.q ? 'No photos match that search. Try fewer words, or a name, a place or a year.' : 'No photos here.',
       window.stillArriving() ? h('p', {}, 'The app is still reading your drive, so the ones you want may not be here yet.') : null));
     renderActionBar();
     return;
@@ -2269,7 +2271,7 @@ scanDialog = openOnce(scanDialog);
 fixDateDialog = openOnce(fixDateDialog);
 sharpenFlow = openOnce(sharpenFlow);
 function groupSelect(value = 'People') {
-  return h('select', {}, GROUPS.map((g) => h('option', { value: g, selected: g === value, title: GROUP_HINTS[g] }, g)));
+  return h('select', {}, GROUPS.map((g) => h('option', { value: g, selected: g === value, title: GROUP_HINTS[g] }, groupName(g))));
 }
 
 // One line under the picker while Events or Activities is picked: what belongs there.
@@ -2304,7 +2306,7 @@ function addTagDialog(ids, after) {
       const r = await guard(() => api('/api/tags', { ids, add: [{ group: grp.value, name: typed }] }));
       if (r) {
         close(); S.tagsCache = null;
-        toast(r.split_into && r.split_into.length ? `Added ${r.split_into.join(', ')} as separate people.` : 'Tag added.');
+        toast(r.split_into && r.split_into.length ? `Added ${r.split_into.join(', ')} as separate names.` : 'Tag added.');
         await refreshLib(); if (after) after(); else refreshPhotos();
       }
     }) }, 'Add')], 'add-tag-dialog');
@@ -2733,7 +2735,7 @@ async function renderViewer(quick) {
       d.width ? [h('dt', {}, 'Size'), h('dd', {}, `${d.width} × ${d.height} · ${fmtBytes(d.size)}`)] : [h('dt', {}, 'Size'), h('dd', {}, fmtBytes(d.size))],
       d.lat != null ? [h('dt', {}, 'Map location'), h('dd', {}, `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`)] : null,
       d.status !== 'ok' && d.status !== 'archived' ? [h('dt', {}, 'Problem'), h('dd', { class: 'bad' }, d.status === 'damaged' ? 'The file is damaged, so it can\'t be shown.' : 'The file isn\'t where it was on the drive.')] : null),
-    GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { style: { margin: '8px 0' } }, h('div', { class: 'small muted', title: GROUP_HINTS[g] }, g), byGroup[g].map(tagEl))),
+    GROUPS.filter((g) => byGroup[g]).map((g) => h('div', { style: { margin: '8px 0' } }, h('div', { class: 'small muted', title: GROUP_HINTS[g] }, groupName(g)), byGroup[g].map(tagEl))),
     !d.tags.length ? h('div', { class: 'muted small' }, 'No tags yet.') : null,
     it.kind === 'document' && !d.archived ? documentButtons(it) : null,
     org ? h('div', { class: 'row', style: { marginTop: '12px' } },
@@ -2793,8 +2795,8 @@ function infoPlace(info) {
   };
 }
 
-// Similar photos: the ones with the most in common (date, place, people, tags, event and look; similar.py), archived ones last.
-const similarTitle = () => h('div', { class: 'small muted' }, 'Similar photos ', infoTip('These have the most in common with this photo: the date, place, people, tags and how they look. Archived photos come last.'));
+// Similar photos: the ones with the most in common (date, place, names, tags, event and look; similar.py), archived ones last.
+const similarTitle = () => h('div', { class: 'small muted' }, 'Similar photos ', infoTip('These have the most in common with this photo: the date, place, names, tags and how they look. Archived photos come last.'));
 const similarWhy = (x) => (x.why || []).join(' · ');
 let similarAsk = null;  // only the photo on screen is asked about: the ones they already left would stand in its way
 function dropSimilar() { if (similarAsk) similarAsk.abort(); similarAsk = null; }
@@ -3164,7 +3166,7 @@ function eventCard(e, reload) {
 }
 
 // ---------------------------------------------------------------- review
-const GROUP_WORDS = { People: 'Person', Pets: 'Pet', Places: 'Place', Events: 'Event', Activities: 'Activity', Things: 'Thing', Setting: 'Setting', Keywords: 'Keyword' };
+const GROUP_WORDS = { People: 'Name', Pets: 'Pet', Places: 'Place', Events: 'Event', Activities: 'Activity', Things: 'Thing', Setting: 'Setting', Keywords: 'Keyword' };
 let reviewFilter = '';
 
 function setReviewCount(n) {
@@ -3180,7 +3182,7 @@ async function viewReview(v) {
   setReviewCount(r.total);
   const filter = h('select', { 'aria-label': 'Show' },
     h('option', { value: '' }, `Everything (${r.total.toLocaleString()})`),
-    GROUPS.filter((g) => r.by_group[g]).map((g) => h('option', { value: g, selected: reviewFilter === g }, `${g} (${r.by_group[g].toLocaleString()})`)));
+    GROUPS.filter((g) => r.by_group[g]).map((g) => h('option', { value: g, selected: reviewFilter === g }, `${groupName(g)} (${r.by_group[g].toLocaleString()})`)));
   filter.addEventListener('change', () => { reviewFilter = filter.value; syncRoute(); viewReview(v); });
 
   const decide = async (decisions) => {
@@ -3595,8 +3597,8 @@ function openSourcePanel() {
     ? h('details', {}, h('summary', {}, 'Show every part and its full license'), h('pre', { class: 'diag-text notices' }, r.text))
     : 'The full list comes with the finished app. This copy runs from its source.')).catch((e) => put(out, `The list couldn't be opened. ${e.message}`));
   return h('div', { class: 'panel' },
-    h('p', {}, `${APP_NAME} is built with free software that other people made and share. We're grateful to them. Some of it opens iPhone photos, `
-      + 'some finds faces, some plays videos.'),
+    h('p', {}, `${APP_NAME} is built with free software that others made and share. We're grateful to them. Some of it opens iPhone photos, `
+      + 'some finds family and friends, some plays videos.'),
     h('p', {}, 'Each part has its own license, which says how it may be used and shared. The list below names every part, its version, '
       + 'its license and where its source code is. For the parts whose license asks for it, you can also have the source code by email; the list says how.'),
     out);
@@ -3661,7 +3663,7 @@ const TOOLS = [
     (m) => m.thumbs == null ? '' : m.thumbs ? `${plural(m.thumbs, 'thumbnail')} to check` : 'None found', (el) => window.viewThumbs(el), null, 'warn', true],
   ['act', 'dates', 'dates', 'Dates', 'Fix wrong dates, and read the ones printed on photos.',
     (m) => m.file_dates ? `${plural(m.file_dates, 'photo')} with another date in the file` : m.early ? `${plural(m.early, 'date')} can't be right` : m.printed ? `${plural(m.printed, 'printed date')} to check` : m.dates == null ? '' : m.dates ? `${plural(m.dates, 'date')} ready to save` : 'No dates waiting', plain(dateFixPanel), null, 'warn'],
-  ['act', 'organize', 'organize', 'Sort photos', 'Into folders by year, event, person or place. You see every move first.',
+  ['act', 'organize', 'organize', 'Sort photos', 'Into folders by year, event, name or place. You see every move first.',
     (m) => (typeof window.organizeCardStatus === 'function' ? window.organizeCardStatus(m) : ''), panelOf('organizePanel'),
     () => typeof window.organizePanel === 'function', 'warn'],
   ['act', 'deleted', 'deleted', 'Deleted folder', 'Photos that older versions of the app set aside.',
@@ -3689,7 +3691,7 @@ const TOOLS = [
   ['run', 'tagging', 'tagging', 'AI tags', 'AI suggests places, events and things to search for.',
     () => S.lib.stats.events_untagged ? `${plural(S.lib.stats.events_untagged, 'event')} without tags` : 'Every event has tags', panelOf('aiTagsPanel'),
     () => typeof window.aiTagsPanel === 'function'],
-  ['run', 'transcribe', 'transcribe', 'Speech', 'Search what people say in your home videos.',
+  ['run', 'transcribe', 'transcribe', 'Speech', 'Search what was said in your home videos.',
     (m) => (m.speech ? `${window.speechHours(m.speech.hours)} of long videos to do` : ''), panelOf('transcribePanel'), () => typeof window.transcribePanel === 'function'],
   ['run', 'longtasks', 'longtasks', 'Long tasks', 'Everything that takes a while, and how long. Start or resume it here.',
     () => window.taskCounts(), panelOf('longTasksPanel'), () => typeof window.longTasksPanel === 'function'],
@@ -3724,7 +3726,7 @@ const TOOLS = [
 const PLACES = [
   ['events', 'events', 'Events', 'Photos taken around the same time, grouped together.',
     () => `${n0(S.lib.stats.events)} events${S.lib.stats.events_untagged ? ` · ${n0(S.lib.stats.events_untagged)} without a name` : ''}`, () => 0],
-  ['people', 'people', 'People', 'Name people. Add birth dates, nicknames and places.', () => 'Names, faces and places', () => 0],
+  ['people', 'people', 'Family and friends', 'Name family and friends. Add birth dates, nicknames and places.', () => 'Names, pictures and places', () => 0],
   ['review', 'review', 'AI suggestions', 'Tags the AI wasn\'t sure about. Say which are right.',
     () => S.lib.stats.review ? `${n0(S.lib.stats.review)} to check` : 'Nothing to check', () => S.lib.stats.review || 0],
   ['archive', 'archive', 'Archive', 'Photos you set aside. Put them back, or delete them for good.',
@@ -4116,7 +4118,7 @@ const swipeable = (g) => !g.items.some((x) => x.part_of);
 function swipeDupes(groups, after) {
   swipeReview(groups.filter(swipeable).map((g) => ({ key: g.key, items: g.items, suggest: dupKeep(g) || g.keep,
     label: [g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`,
-      g.people ? 'people in it' : g.maybe ? 'maybe people' : '', g.burst ? 'burst' : ''].filter(Boolean).join(' · ') })), { onDone: after });
+      g.people ? 'someone in it' : g.maybe ? 'maybe someone' : '', g.burst ? 'burst' : ''].filter(Boolean).join(' · ') })), { onDone: after });
 }
 
 // Pages of 60 sets (the family asked for this in 2.3): "Select this page" never reaches photos on another
@@ -4133,13 +4135,13 @@ const KEEP_HELP = {
   same: 'Suggested: the best name and folder.',
   similar: 'Suggested: sharp, eyes open, looking at the camera. Blurry ones, ones with closed eyes and smaller copies start as Remove.',
 };
-const DUP_SHOW = [['all', 'All'], ['people', 'With people'], ['maybe', 'Maybe people'], ['nopeople', 'No people'], ['blurry', 'All of them blurry']];
-const PEOPLE_HELP = 'The app looks for people in every photo, also from behind. Where it isn\'t sure, the set is under “Maybe people”. '
-  + 'It can miss somebody small or far away, so look through “No people” before you remove a whole page.';
+const DUP_SHOW = [['all', 'All'], ['people', 'Someone in it'], ['maybe', 'Maybe someone'], ['nopeople', 'No one in it'], ['blurry', 'All of them blurry']];
+const PEOPLE_HELP = 'The app checks if anyone is in each photo, also from behind. Where it isn\'t sure, the set is under “Maybe someone”. '
+  + 'It can miss somebody small or far away, so look through “No one in it” before you remove a whole page.';
 // Photos are still being checked for people: say so, and bring the finished list in when that's done.
 function whoLine(v, fresh) {
   if (!DUP.who || !DUP.who.working) return null;
-  const words = (w) => `Still looking for people${w.total ? `: ${w.done.toLocaleString()} of ${w.total.toLocaleString()} photos` : ''}. Photos it hasn't checked yet are under “Maybe people”.`;
+  const words = (w) => `Still checking who\'s in them${w.total ? `: ${w.done.toLocaleString()} of ${w.total.toLocaleString()} photos` : ''}. Photos it hasn't checked yet are under “Maybe someone”.`;
   const el = h('p', { class: 'small warn who-line' }, words(DUP.who));
   const tick = async () => {
     if (!el.isConnected || S.tool !== 'dupes') return;
@@ -4298,10 +4300,10 @@ async function viewDuplicates(v, again) {
       h('span', {}, files ? h('b', {}, `${plural(picked.length, 'set')} selected`) : h('span', { class: 'muted small' }, 'Press Keep or Remove under each photo. You can keep as many as you like.')),
       h('span', { class: 'spacer' }),
       safe.length && !allOn ? h('button', { title: DUP.tier === 'similar'
-        ? 'Ticks the sets on this page where the others are only smaller copies, with no people in them.'
-        : 'Ticks everything on this page that has no people in it.',
+        ? 'Ticks the sets on this page where the others are only smaller copies, with no one in them.'
+        : 'Ticks everything on this page that has no one in it.',
       onclick: () => { for (const g of safe) DUP.picked.add(g.key); syncTicks(); } },
-      DUP.tier === 'similar' ? 'Select the smaller copies without people' : 'Select the ones without people') : null,
+      DUP.tier === 'similar' ? 'Select the smaller copies with no one in them' : 'Select the ones with no one in them') : null,
       can.length > 1 ? h('button', { title: 'Ticks everything shown on this page, and nothing on other pages.',
         onclick: () => { for (const g of can) { if (allOn) DUP.picked.delete(g.key); else DUP.picked.add(g.key); } syncTicks(); } },
       allOn ? 'Unselect this page' : 'Select this page') : null,
@@ -4393,9 +4395,9 @@ function dupCard(g, onPick, reload, fresh) {
         others.length ? h('label', { class: 'pick-label' }, tick, ' Select') : null,
         g.stays ? h('span', { class: 'badge warnb' }, 'Not quite the same') : h('span', { class: 'badge' + (g.kind === 'similar' ? '' : ' ok') }, g.kind === 'exact' ? 'Exact copies' : g.kind === 'same' ? 'Nearly identical' : `Look-alikes, ${g.similarity}% alike`),
         g.burst ? h('span', { class: 'badge grey', title: 'Taken moments apart' }, 'Burst') : null,
-        g.people ? h('span', { class: 'badge warnb', title: 'There are people in these photos, so look before you choose.' }, 'People in it')
-          : g.maybe === 'maybe' ? h('span', { class: 'badge grey', title: 'The app isn\'t sure if there is somebody in these photos. Look before you choose.' }, 'Maybe people')
-            : g.maybe ? h('span', { class: 'badge grey', title: 'The app hasn\'t looked for people in these photos yet.' }, 'Not checked for people yet') : null,
+        g.people ? h('span', { class: 'badge warnb', title: 'Someone is in these photos, so look before you choose.' }, 'Someone in it')
+          : g.maybe === 'maybe' ? h('span', { class: 'badge grey', title: 'The app isn\'t sure if there is somebody in these photos. Look before you choose.' }, 'Maybe someone')
+            : g.maybe ? h('span', { class: 'badge grey', title: 'The app hasn\'t checked if anyone is in these photos yet.' }, 'Not checked for anyone yet') : null,
         g.all_blurry ? h('span', { class: 'badge grey' }, 'All blurry') : null,
         g.resized ? h('span', { class: 'badge grey', title: 'The others are smaller copies of the suggested one' }, 'Smaller copies') : null,
         g.dates_differ ? h('span', { class: 'badge warnb' }, 'Dates differ') : null,
@@ -4443,7 +4445,7 @@ function dupCard(g, onPick, reload, fresh) {
           h('div', { class: 'small muted' }, fmtDate(x.taken_at, true), UNCERTAIN.has(x.date_source) ? h('span', { class: 'warn' }, ' (approx.)') : null,
             ` · ${fmtBytes(x.size)}`),
           x.people || x.maybe === 'maybe' || x.user_tags || x.blurry ? h('div', { class: 'small' },
-            [x.uncounted ? 'People in it' : x.people ? plural(x.people, 'person', 'people') : x.maybe === 'maybe' ? 'Maybe a person' : '', x.user_tags ? `${plural(x.user_tags, 'tag')} from your family` : '', x.blurry ? `${x.blur_pct}% blurry` : ''].filter(Boolean).join(' · ')) : null,
+            [x.uncounted ? 'Someone in it' : x.people ? `${x.people} in it` : x.maybe === 'maybe' ? 'Maybe someone' : '', x.user_tags ? `${plural(x.user_tags, 'tag')} from your family` : '', x.blurry ? `${x.blur_pct}% blurry` : ''].filter(Boolean).join(' · ')) : null,
           h('div', { class: 'small muted dup-path', title: x.path }, folder || '(top folder)'));
       })),
       !loose.length && !others.length ? null : h('div', { class: 'row dup-foot' },
@@ -4569,7 +4571,7 @@ async function viewBlurry(v, again) {
   const { tiles, syncTicks } = reviewTiles(r.items, BL, {
     open: (i) => openViewerList(r.items, i, () => reload(), BL.fine ? null : 'blurry'), changed: renderBar,
     badge: (x) => (x.blur_pct != null ? h('span', { class: 'blur-pct', title: `How sharp it is: ${x.sharpness}` }, `${x.blur_pct}% blurry`) : null),
-    notes: (x) => [x.people ? h('span', { class: 'badge warnb', style: { marginLeft: '6px' } }, 'People') : x.maybe ? h('span', { class: 'badge grey', style: { marginLeft: '6px' } }, 'Maybe people') : null,
+    notes: (x) => [x.people ? h('span', { class: 'badge warnb', style: { marginLeft: '6px' } }, 'Someone in it') : x.maybe ? h('span', { class: 'badge grey', style: { marginLeft: '6px' } }, 'Maybe someone') : null,
       x.sharper_copy ? h('span', { class: 'badge ok', style: { marginLeft: '6px' }, title: 'You have a sharper photo like this one' }, 'Sharper copy exists') : null],
     foot: (x) => (x.copy_id ? h('button', { class: 'small ai-compare', onclick: (e) => { e.stopPropagation(); compareDialog(x, { id: x.copy_id, filename: 'sharpened copy' }); } }, 'Compare with the AI copy') : null) });
   put(v, h('main', { class: 'content blur-view' },
@@ -5104,7 +5106,7 @@ async function applyRoute() {
         S.view = shownTabs().some(([k]) => k === view) || UNDER_MANAGE[view] || view === 'growing' ? view : 'photos';
         if (S.view === 'manage') S.tool = p.get('tool') || null;
         if (S.tool === 'labels') S.folderAt = p.get('path') || (S.folderAt == null ? null : '');
-        if (S.tool === 'faces' && S.view === 'manage') { S.view = 'people'; S.tool = null; moved = true; }  // a tool of its own once: it's on the People page now
+        if (S.tool === 'faces' && S.view === 'manage') { S.view = 'people'; S.tool = null; moved = true; }  // a tool of its own once: it's on the Family and friends page now
         if (S.view === 'people') S.sub = p.get('sub') || null;
         if (S.view === 'growing') S.who = p.get('who') || '';
       }

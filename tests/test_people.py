@@ -116,7 +116,7 @@ def test_people_api(lib, server):
     code, out = _post(server, "/api/people", {"name": "Robin", "rename_to": "Casey", "merge": True})
     assert code == 200 and out["name"] == "Casey"
     code, out = _post(server, "/api/people", {"name": "Casey", "rename_to": "Casey, Jo"})
-    assert code == 400 and "several people" in out["error"]
+    assert code == 400 and "several names" in out["error"]
     # Add tag › People with two names makes two tags
     lib = srv_mod.STATE.lib
     pid = lib.conn().execute("SELECT id FROM photos WHERE kind='photo' LIMIT 1").fetchone()[0]

@@ -20,14 +20,14 @@ const ORG_LINES = {
   year_event: 'A folder for each day out or trip, named like in Events.',
   year_folder: 'Into years, keeping the folder names you have.',
   year: 'Just one folder for each year.',
-  person: 'A folder for each named person.',
+  person: 'A folder for each name.',
   place: 'A folder for each place tagged.',
   custom: 'Such as place, then year, then month.',
 };
 const ORG_TIPS = { person: true, place: true };
 const ORG_MONTHS = [['name', 'July'], ['number', '07'], ['legacy', '2009-07 July']];
 const ORG_MONTH_LAYOUTS = ['year_month', 'year_event'];
-const ORG_LEVELS = [['place', 'Place'], ['year', 'Year'], ['month', 'Month'], ['event', 'Event'], ['person', 'Person'], ['people', 'With or without people'], ['folder', 'Folder it was in']];
+const ORG_LEVELS = [['place', 'Place'], ['year', 'Year'], ['month', 'Month'], ['event', 'Event'], ['person', 'Name'], ['people', 'Someone in it or not'], ['folder', 'Folder it was in']];
 
 // The example folders of a layout, as a list of folder names (the file name is added when drawn). Worked out
 // here so the cards follow the month style and decades options as they change.
@@ -316,7 +316,7 @@ function showPreview(out, p, reload) {
     p.left_outside ? h('li', { class: 'org-left-outside' }, `${plural(p.left_outside, 'file')} stay${one(p.left_outside, 's', '')} in folders that aren't part of your library.`) : null,
     p.left_undated ? h('li', {}, `${plural(p.left_undated, 'photo')} without a sure date stay${one(p.left_undated, 's', '')} where ${one(p.left_undated, 'it is', 'they are')}.`) : null,
     p.left_own ? h('li', { class: 'org-left-own' }, `${plural(p.left_own, 'photo')} stay${one(p.left_own, 's', '')} where you put ${one(p.left_own, 'it', 'them')}: ${p.own_folders.slice(0, 5).join(', ')}${p.own_folders.length > 5 ? ' and more' : ''}.`) : null,
-    p.not_looked ? h('li', { class: 'org-not-looked' }, `${plural(p.not_looked, 'photo')} ${one(p.not_looked, 'hasn\'t', 'haven\'t')} been checked for people yet, so ${one(p.not_looked, 'it goes', 'they go')} into the folders above that. To check ${one(p.not_looked, 'it', 'them')} first, filter Photos by “No people”.`) : null,
+    p.not_looked ? h('li', { class: 'org-not-looked' }, `${plural(p.not_looked, 'photo')} ${one(p.not_looked, 'hasn\'t', 'haven\'t')} been checked for that yet, so ${one(p.not_looked, 'it goes', 'they go')} into the folders above that. To check ${one(p.not_looked, 'it', 'them')} first, filter Photos by “No one in it”.`) : null,
     p.left_kept ? h('li', { class: 'org-left-kept' }, `${plural(p.left_kept, 'file')} stay${one(p.left_kept, 's', '')} in the folders that are never touched: ${p.kept.slice(0, 5).join(', ')}${p.kept.length > 5 ? ' and more' : ''}.`) : null,
     p.left_work ? h('li', { class: 'org-left-work' }, `${plural(p.left_work, 'photo')} stay${one(p.left_work, 's', '')} with the documents or programs in the same folder. `,
       p.work_folders.length ? h('details', {}, h('summary', {}, 'See the folders'), h('ul', {}, p.work_folders.map((f) => h('li', {}, f || 'Top of the drive')))) : null) : null,

@@ -145,9 +145,9 @@ def test_filter_and_sort_hidden_photos(page):  # noqa: F811
     page.click(".vault-view p button:has-text('Show them all')")
     assert len(names()) == 4
 
-    page.locator(".vault-filters select[aria-label='Person or tag']").select_option("People/Alex")
+    page.locator(".vault-filters select[aria-label='Name or tag']").select_option("People/Alex")
     assert names() == ["IMG_1001.jpg"]
-    page.locator(".vault-filters select[aria-label='Person or tag']").select_option("")
+    page.locator(".vault-filters select[aria-label='Name or tag']").select_option("")
     page.fill(".vault-filters input", "lake dsc0003")
     page.wait_for_selector(".vault-view :text('Showing 1 of 4')")
     assert names() == ["DSC0003.jpg"]
@@ -164,7 +164,7 @@ def test_filter_and_sort_hidden_photos(page):  # noqa: F811
     assert page.input_value(".vault-filters input") == "" and len(names()) == 4
 
     # putting back the only photo of a year takes that filter off again
-    page.locator(".vault-filters select[aria-label='Person or tag']").select_option("People/Alex")
+    page.locator(".vault-filters select[aria-label='Name or tag']").select_option("People/Alex")
     page.click(".vault-view button:has-text('Select all')")
     page.click(".vault-view button:has-text('Put back 1')")
     page.wait_for_selector("#toast:has-text('Put back 1 photo')")

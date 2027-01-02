@@ -65,8 +65,8 @@
   // ---- what was done
   function done(x) {
     const list = [
-      [x.people, 'Person Named', 'People Named'], [x.faces, 'Face You Named', 'Faces You Named'],
-      [x.faces_app, 'Face the App Named', 'Faces the App Named'], [x.copies, 'Duplicate Removed', 'Duplicates Removed'],
+      [x.people, 'Name Added', 'Names Added'], [x.faces, 'Picture You Named', 'Pictures You Named'],
+      [x.faces_app, 'Picture the App Named', 'Pictures the App Named'], [x.copies, 'Duplicate Removed', 'Duplicates Removed'],
       [x.dates, 'Date Fixed', 'Dates Fixed'], [x.events, 'Event Confirmed', 'Events Confirmed'], [x.stories, 'Story Written', 'Stories Written'],
     ].filter(([n]) => n > 0).map(([n, one, many]) => [num(n), n === 1 ? one : many]);
     if (x.freed >= 1e6) list.splice(list.findIndex(([, w]) => w.startsWith('Duplicate')) + 1 || list.length, 0, [fmtBytes(x.freed), 'Space Freed']);
@@ -123,7 +123,7 @@
     const counting = () => h('p', { class: 'prog-soft' }, 'Counting…');
     const top = h('section', { class: 'prog-story one', 'aria-busy': 'true' },
       h('div', { class: 'prog-end prog-now' }, h('span', {}, 'Photos Now'), h('b', {}, '…'), h('span', {}, 'Counting…')));
-    const people = waits('prog-people', 'Loading People…', h('div', { class: 'prog-prints waiting', 'aria-hidden': 'true' }, Array.from({ length: 8 }, () => h('span'))));
+    const people = waits('prog-people', 'Loading Family and Friends…', h('div', { class: 'prog-prints waiting', 'aria-hidden': 'true' }, Array.from({ length: 8 }, () => h('span'))));
     const did = waits('prog-done', 'Done', counting()), left = waits('prog-left', 'To Do', counting());
     const bars = waits('prog-years', 'Photos by Year', h('div', { class: 'prog-bars' }));
     put(box, top, people, h('div', { class: 'prog-two' }, did, left), bars);

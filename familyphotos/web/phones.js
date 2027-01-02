@@ -960,14 +960,14 @@ function phHow(ui, w, done) {
     [name ? 'Put your phone on this Wi-Fi' : 'Put your phone on the same Wi-Fi as this computer', name ? [': ', h('b', { class: 'ph-ssid' }, withIcon('wifi', name))] : '.',
       wired ? infoTip('This computer is on a network cable, so use the Wi-Fi from the same router.', 'Which Wi-Fi?') : null],
     im.phones && im.phones.length ? ['Open ', b('Immich'), ' on your phone.'] : ['Get the free app ', b('Immich'), ' and sign in with what you see here.',
-      infoTip('Immich is made by other people. It sends your photos straight to this computer, not online.')],
+      infoTip('We don\'t make Immich. It sends your photos straight to this computer, not online.')],
     ['In Immich, tap the cloud, choose albums and turn on ', b('Enable Backup'), '.',
       infoTip('Want everything on an iPhone? Choose the album Recents. Photos already on your drive are skipped.')],
     ['Go to the phone\'s home screen and open Immich again. Keep it open while it sends.', phKeepOpen()],
   ] : [
     [name ? 'Put your phone on this Wi-Fi' : 'Put your phone on the same Wi-Fi as this computer', name ? [': ', h('b', { class: 'ph-ssid' }, withIcon('wifi', name))] : '.',
       wired ? infoTip('This computer is on a network cable, so use the Wi-Fi from the same router.', 'Which Wi-Fi?') : null],
-    app ? ['Scan the code, then open the free app ', b('LocalSend'), '.', infoTip('LocalSend is made by other people. Not on your phone yet? The code takes you to it.')]
+    app ? ['Scan the code, then open the free app ', b('LocalSend'), '.', infoTip('We don\'t make LocalSend. Not on your phone yet? The code takes you to it.')]
       : ['Scan the code and open the page.'],
     app ? ['Tap ', b('Send'), ' › ', b('Media'), ' and select photos. Then tap ', h('b', { class: 'ph-my-name' }, (app && app.name) || 'Hand-Down Drive'), '.', infoTip('Phone nearly full? Send a few hundred at a time.')]
       : ['On that page, select your photos. Keep it open until it says Done.'],

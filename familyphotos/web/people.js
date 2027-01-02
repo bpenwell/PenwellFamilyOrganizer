@@ -32,24 +32,24 @@ const saveFaces = (path, body) => api(path, body, SAVE_WAIT);
 function learnedNote(r) {
   if (!r) return '';
   let out = '';
-  if (r.new_auto) out += ` The app then found ${plural(r.new_auto, 'more face')}${r.new_suggested ? ` and ${plural(r.new_suggested, 'new guess', 'new guesses')} to check` : ''}.`;
+  if (r.new_auto) out += ` The app then found ${plural(r.new_auto, 'more picture')}${r.new_suggested ? ` and ${plural(r.new_suggested, 'new guess', 'new guesses')} to check` : ''}.`;
   else if (r.new_suggested) out += ` The app now has ${plural(r.new_suggested, 'new guess', 'new guesses')} to check.`;
-  if (r.new_strangers) out += ` ${plural(r.new_strangers, 'more face')} of the same stranger ${r.new_strangers === 1 ? 'is' : 'are'} set aside too.`;
-  if (r.dropped) out += ` ${plural(r.dropped, 'face')} lost a name that no longer fit.`;
+  if (r.new_strangers) out += ` ${plural(r.new_strangers, 'more picture')} of the same stranger ${r.new_strangers === 1 ? 'is' : 'are'} set aside too.`;
+  if (r.dropped) out += ` ${plural(r.dropped, 'picture')} lost a name that no longer fit.`;
   return out;
 }
-// Somebody nobody needs to name, such as a face in the crowd: no name, no count, and never asked about again. Every way in offers Undo.
-const STRANGER_TIP = 'For somebody you don\'t need to name, such as a face in the crowd. The app won\'t ask about them again, here or in other photos. You\'ll find them under Strangers on the People page.';
+// Somebody nobody needs to name, such as somebody in the crowd: no name, no count, and never asked about again. Every way in offers Undo.
+const STRANGER_TIP = 'For somebody you don\'t need to name, such as somebody in the crowd. The app won\'t ask about them again, here or in other photos. You\'ll find them under Strangers on the Family and friends page.';
 async function setStrangers(ids, refresh, rest) {
   const r = await saveFaces('/api/faces/stranger', { face_ids: ids, rest: rest || [] });
   const undo = () => saveInTurn('Bringing back strangers', async () => {
     const b = await saveFaces('/api/faces/stranger', { face_ids: r.ids, undo: true });
-    toast(`${plural(b.back, 'face')} back with the faces without a name.`);
+    toast(`${plural(b.back, 'picture')} back with the ones without a name.`);
   }, refresh);
-  return { msg: `${r.strangers === 1 ? 'Stranger set aside' : `${plural(r.strangers, 'face')} set aside as strangers`}.${r.left ? ` ${plural(r.left, 'face')} didn\'t clearly fit and ${r.left === 1 ? 'stays' : 'stay'} in the list.` : ''}`, undo };
+  return { msg: `${r.strangers === 1 ? 'Stranger set aside' : `${plural(r.strangers, 'picture')} set aside as strangers`}.${r.left ? ` ${plural(r.left, 'picture')} didn\'t clearly fit and ${r.left === 1 ? 'stays' : 'stay'} in the list.` : ''}`, undo };
 }
 const sayDone = (x) => (x && x.undo ? toastAction(x.msg, 'Undo', x.undo) : toast(x));
-const namedMessage = (r) => `Named ${plural(r.named, 'face')} ${r.name}, now in ${plural(r.photos, 'photo')}.`;
+const namedMessage = (r) => `Named ${plural(r.named, 'picture')} ${r.name}, now in ${plural(r.photos, 'photo')}.`;
 // The People page keeps its place when it redraws after a change: how many groups were shown, which lists were open.
 // `saving`: groups already named or set aside, waiting for their turn to be saved.
 const GROUPS_AT_ONCE = 8;  // the biggest ones: naming those is what helps most
@@ -102,8 +102,8 @@ const openPhotoById = (pid) => openFacePhoto(pid);
 
 // A face on a group card: one click leaves it out (it stays visible, with a red ring), another takes it back.
 function faceTile(f, marked, list, changed) {
-  const el = h('button', { class: 'face pick-out' + (marked.has(f.id) ? ' off' : ''), 'aria-pressed': String(marked.has(f.id)), 'aria-label': `Face from ${faceDate(f)}: leave it out`,
-    title: `${faceDate(f)}\n${f.path}\nSomeone else? Click to leave this face out. Double-click to open the photo.` },
+  const el = h('button', { class: 'face pick-out' + (marked.has(f.id) ? ' off' : ''), 'aria-pressed': String(marked.has(f.id)), 'aria-label': `Picture from ${faceDate(f)}: leave it out`,
+    title: `${faceDate(f)}\n${f.path}\nSomeone else? Click to leave this picture out. Double-click to open the photo.` },
     h('img', { src: `/face/${f.id}`, alt: '', loading: 'lazy' }));
   el.addEventListener('click', () => {
     if (marked.has(f.id)) marked.delete(f.id); else marked.add(f.id);
@@ -122,7 +122,7 @@ async function nameGroup(ids, draft, name) {
   const seen = [...draft.seen].filter((i) => inGroup.has(i) && !draft.marked.has(i));
   const r = await saveFaces('/api/faces/name', { face_ids: seen, name, out: [...draft.marked],
     rest: ids.filter((i) => !draft.seen.has(i) && !draft.marked.has(i)) });
-  toast(namedMessage(r) + (r.left ? ` ${plural(r.left, 'face')} didn\'t clearly fit and ${r.left === 1 ? 'is' : 'are'} left out for now.` : ''));
+  toast(namedMessage(r) + (r.left ? ` ${plural(r.left, 'picture')} didn\'t clearly fit and ${r.left === 1 ? 'is' : 'are'} left out for now.` : ''));
   S.tagsCache = null; peopleNamesAt = 0;
 }
 
@@ -154,9 +154,9 @@ function sorterBody(opts) {
   const grid = h('div', { class: 'faces sorter-grid' });
   grid.style.setProperty('--face', faceSize() + 'px');
   const count = h('span', { class: 'small muted' });
-  const big = h('div', { class: 'sorter-preview' }, h('div', { class: 'small muted' }, 'Point at a face to see it bigger. Double-click for the whole photo.'));
+  const big = h('div', { class: 'sorter-preview' }, h('div', { class: 'small muted' }, 'Point at a picture to see it bigger. Double-click for the whole photo.'));
   const pickedBox = h('div', { class: 'sorter-picked' });
-  const nameBox = h('input', { type: 'text', list: 'peoplelist', placeholder: opts.mode === 'person' ? 'Move them to… (any name)' : 'Who is this?', 'aria-label': 'Name for the selected faces' });
+  const nameBox = h('input', { type: 'text', list: 'peoplelist', placeholder: opts.mode === 'person' ? 'Move them to… (any name)' : 'Who is this?', 'aria-label': 'Name for the selected pictures' });
   const body = h('div', { class: 'sorter' });
   const side = h('aside', { class: 'sorter-side' });
   const tiles = new Map();
@@ -169,20 +169,20 @@ function sorterBody(opts) {
     f.tagged && f.tagged.length ? h('div', { class: 'small' }, `This photo is tagged ${f.tagged.join(', ')}`) : null,
     h('div', { class: 'small muted path' }, f.path),
     h('button', { class: 'link', onclick: () => openFacePhoto(f.photo_id, f.id, list) }, 'Open the photo'),
-    f.alike ? [' · ', h('button', { class: 'link', onclick: () => openAlike(f) }, `See all ${(f.alike + 1).toLocaleString()} faces like this one`)] : null);
+    f.alike ? [' · ', h('button', { class: 'link', onclick: () => openAlike(f) }, `See all ${(f.alike + 1).toLocaleString()}pictures like this one`)] : null);
   // the ×96 on a face: every unnamed face that looks like it, in a sorter of its own, to check and name them
-  const openAlike = (f) => faceSorter(`Faces that look like this one (${(f.alike + 1).toLocaleString()})`,
-    'The most alike come first. Select the ones that are the same person, then type the name.',
+  const openAlike = (f) => faceSorter(`Pictures that look like this one (${(f.alike + 1).toLocaleString()})`,
+    'The most alike come first. Select the ones of the same family member or friend, then type the name.',
     { key: `alike:${f.id}`, mode: 'pile', sorts: ['fit', 'old', 'new'],
       load: async () => ((await guard(() => api(`/api/faces/alike?full=1&id=${f.id}`))) || { faces: [] }).faces,
       onChange: () => { if (opts.onChange) opts.onChange(); load(); } });
   const refreshPicked = () => {
     const shown = list.filter((f) => picked.has(f.id));
-    count.textContent = plural(list.length, 'face');
+    count.textContent = plural(list.length, 'picture');
     put(pickedBox, h('div', { class: 'small' }, h('b', {}, `Selected (${shown.length.toLocaleString()})`),
       shown.length ? [' ', h('button', { class: 'link', onclick: () => { picked.clear(); redraw(); } }, 'Clear')] : null),
     shown.length ? h('div', { class: 'picked-strip' }, shown.slice(0, 120).map((f) => h('button', { class: 'mini', title: 'Click to unselect', onclick: () => toggle(f) }, h('img', { src: `/face/${f.id}`, alt: '' }))))
-      : h('div', { class: 'small muted' }, 'Click a face to select it.'));
+      : h('div', { class: 'small muted' }, 'Click a picture to select it.'));
     // buttons that work on the selection are greyed out until something is selected, and say how many
     for (const b of pickBtns) {
       b.disabled = !shown.length;
@@ -203,7 +203,7 @@ function sorterBody(opts) {
       h('img', { src: `/face/${f.id}`, alt: '', loading: 'lazy' }),
       opts.mode === 'person' && f.source ? h('span', { class: `src src-${f.source}` }, f.source === 'user' ? icon('check') : f.source === 'auto' ? 'auto' : '?')
         : f.auto ? h('span', { class: 'src src-auto', title: 'The app set this one aside, because it looks like a stranger' }, 'auto') : null,
-      f.fit != null ? h('span', { class: 'fit' }, pct(Math.max(0, f.fit))) : f.alike ? h('span', { class: 'fit fit-open', title: `${f.alike} other faces without a name look like this one. Click to see them all.` }, `×${f.alike + 1}`) : null,
+      f.fit != null ? h('span', { class: 'fit' }, pct(Math.max(0, f.fit))) : f.alike ? h('span', { class: 'fit fit-open', title: `${f.alike} others without a name look like this one. Click to see them all.` }, `×${f.alike + 1}`) : null,
       f.tagged && f.tagged.length ? h('span', { class: 'tagged', title: `This photo is tagged ${f.tagged.join(', ')}` }, icon('tag')) : null);
     el.addEventListener('click', (e) => {
       if (e.target.closest('.fit-open')) { e.stopPropagation(); openAlike(f); return; }
@@ -224,7 +224,7 @@ function sorterBody(opts) {
     tiles.clear();
     const sorted = list.slice().sort(SORTS[sort][1]);
     list = sorted;
-    put(grid, sorted.length ? sorted.map(tile) : h('div', { class: 'muted small' }, 'No faces here now.'));
+    put(grid, sorted.length ? sorted.map(tile) : h('div', { class: 'muted small' }, 'Nobody here now.'));
     refreshPicked();
   };
   const load = async () => {
@@ -247,7 +247,7 @@ function sorterBody(opts) {
   const act = (label, plan, needPick = true, cls = '', title = '', spins = false) => {
     const b = h('button', { class: cls, title, onclick: async () => {
       if (!organizeOn()) return toast('Open your photo library first.');
-      if (needPick && !pickedIds().length) return toast('Select some faces first.');
+      if (needPick && !pickedIds().length) return toast('Select some pictures first.');
       const p = plan();
       if (!p) return;
       const wasPicked = p.ids.filter((i) => picked.has(i));
@@ -273,76 +273,76 @@ function sorterBody(opts) {
     if (!n) { toast('Type a name first.'); nameBox.focus(); }
     return n;
   };
-  const nameIds = (ids, name) => ({ ids, say: `Naming ${plural(ids.length, 'face')} ${name}`,
+  const nameIds = (ids, name) => ({ ids, say: `Naming ${plural(ids.length, 'picture')} ${name}`,
     run: async () => namedMessage(await saveFaces('/api/faces/name', { face_ids: ids, name })) });
   const nameTyped = () => { const n = typed(); return n ? nameIds(pickedIds(), n) : null; };
   const simple = (url, extra, say, word) => () => {
     const ids = pickedIds();
-    return { ids, say: say(plural(ids.length, 'face')),
+    return { ids, say: say(plural(ids.length, 'picture')),
       run: async () => { await saveFaces(url, Object.assign({ face_ids: ids }, extra || {})); return word(ids.length); } };
   };
   const nameSelected = act('Name selected', nameTyped, true, 'primary');
-  const notFace = act('Not a face', () => {
-    if (!confirm(`Remove ${plural(pickedIds().length, 'selected face')}? This is for things that aren't faces at all, like a pattern or a statue. For people you don't know yet, press "Don't know them" instead.`)) return null;
-    return simple('/api/faces/ignore', {}, (x) => `Removing ${x}`, (n) => `Removed ${plural(n, 'face')}.`)();
-  }, true, 'link', 'For things that aren\'t faces at all, like a pattern or a statue');
-  const dontKnow = act('Don\'t know them', simple('/api/faces/unknown', {}, (x) => `Setting ${x} aside`, (n) => `${plural(n, 'face')} set aside under "Don't know yet".`),
+  const notFace = act('Nobody there', () => {
+    if (!confirm(`Remove ${plural(pickedIds().length, 'selected picture')}? This is for when nobody is there at all, just a pattern or a statue. For somebody you don't know yet, press "Don't know them" instead.`)) return null;
+    return simple('/api/faces/ignore', {}, (x) => `Removing ${x}`, (n) => `Removed ${plural(n, 'picture')}.`)();
+  }, true, 'link', 'For when nobody is there at all, just a pattern or a statue');
+  const dontKnow = act('Don\'t know them', simple('/api/faces/unknown', {}, (x) => `Setting ${x} aside`, (n) => `${plural(n, 'picture')} set aside under "Don't know yet".`),
     true, '', 'Sets them aside under "Don\'t know yet", so someone in the family can name them later.');
   const strangers = act('Strangers', () => {
     const ids = pickedIds();
-    return { ids, say: `Setting ${plural(ids.length, 'face')} aside as strangers`, run: () => setStrangers(ids, refresh) };
+    return { ids, say: `Setting ${plural(ids.length, 'picture')} aside as strangers`, run: () => setStrangers(ids, refresh) };
   }, true, '', STRANGER_TIP);
   const buttons = [];
   if (opts.mode === 'strangers') {
     buttons.push(h('div', { class: 'row' }, nameSelected,
-      act('Not strangers', simple('/api/faces/stranger', { undo: true }, (x) => `Bringing back ${x}`, (n) => `${plural(n, 'face')} back with the faces without a name.`),
-        true, '', 'Puts them back with the faces without a name')));
+      act('Not strangers', simple('/api/faces/stranger', { undo: true }, (x) => `Bringing back ${x}`, (n) => `${plural(n, 'picture')} back with the ones without a name.`),
+        true, '', 'Puts them back with the ones without a name')));
   } else if (opts.mode === 'group') {
     restBtn = act('Name all', () => {
       const n = typed();
       if (!n) return null;
       const out = pickedIds(), keep = restIds();
-      if (!keep.length) { toast('Every face is selected. Press "Name selected" instead.'); return null; }
+      if (!keep.length) { toast('Every picture is selected. Press "Name selected" instead.'); return null; }
       const p = nameIds(keep, n);
       return { ids: [...keep, ...out], say: p.say, run: async () => {
         if (out.length) await saveFaces('/api/faces/not', { face_ids: out, name: n });
         return p.run();
       } };
-    }, false, '', 'Names every face here except the selected ones, which leave the group');
+    }, false, '', 'Names every picture here except the selected ones, which leave the group');
     buttons.push(
       h('div', { class: 'row' }, nameSelected, restBtn),
       h('div', { class: 'row' },
-        act('Remove from group', simple('/api/faces/not', {}, (x) => `Moving ${x} out of the group`, (n) => `${plural(n, 'face')} moved to Faces without a name.`), true, '',
-          'For faces that don\'t belong with the others. They go to Faces without a name.'),
+        act('Remove from group', simple('/api/faces/not', {}, (x) => `Moving ${x} out of the group`, (n) => `${plural(n, 'picture')} moved to Not named yet.`), true, '',
+          'For pictures that don\'t belong with the others. They go to Not named yet.'),
         dontKnow, strangers, notFace));
   } else if (opts.mode === 'person') {
     buttons.push(
       h('div', { class: 'row' }, act('Move selected', nameTyped, true, 'primary',
-        'Puts the selected faces under the name you typed above')),
+        'Puts the selected pictures under the name you typed above')),
       h('div', { class: 'row' },
-        act(`Yes, ${opts.name}`, simple('/api/faces/confirm', {}, (x) => `Saving ${x} as ${opts.name}`, (n) => `${plural(n, 'face')} saved as ${opts.name}.`), true, '', '', true),
-        act(`Not ${opts.name}`, simple('/api/faces/not', { name: opts.name }, (x) => `Taking ${x} off ${opts.name}`, (n) => `The name ${opts.name} came off ${plural(n, 'face')} and their photos.`))));
+        act(`Yes, ${opts.name}`, simple('/api/faces/confirm', {}, (x) => `Saving ${x} as ${opts.name}`, (n) => `${plural(n, 'picture')} saved as ${opts.name}.`), true, '', '', true),
+        act(`Not ${opts.name}`, simple('/api/faces/not', { name: opts.name }, (x) => `Taking ${x} off ${opts.name}`, (n) => `The name ${opts.name} came off ${plural(n, 'picture')} and their photos.`))));
   } else {
-    alikeBtn = h('button', { disabled: true, title: 'Selects every face that looks like the last one you clicked', onclick: async () => {
-      if (last == null) return toast('Click a face first. Then this selects the ones that look like it.');
+    alikeBtn = h('button', { disabled: true, title: 'Selects every picture that looks like the last one you clicked', onclick: async () => {
+      if (last == null) return toast('Click a picture first. Then this selects the ones that look like it.');
       const r = await guard(() => api('/api/faces/alike?id=' + last));
       if (!r) return;
       const here = new Set(list.map((f) => f.id));
       let n = 0;
       for (const id of r.ids) if (here.has(id) && !picked.has(id) && !saving.has(id)) { picked.add(id); n++; }
       redraw();
-      toast(n ? `Selected ${plural(n, 'more face')} that look alike.` : 'No other faces here look like that one.');
-    } }, 'Select faces like it');
+      toast(n ? `Selected ${plural(n, 'more picture')} that look alike.` : 'No other pictures here look like that one.');
+    } }, 'Select pictures like it');
     buttons.push(h('div', { class: 'row' }, nameSelected, alikeBtn),
       h('div', { class: 'row' }, opts.mode !== 'unknown' ? dontKnow : null, strangers, notFace));
   }
-  const sortSel = h('select', { 'aria-label': 'Sort faces' }, opts.sorts.map((k) => h('option', { value: k }, SORTS[k][0])));
+  const sortSel = h('select', { 'aria-label': 'Sort pictures' }, opts.sorts.map((k) => h('option', { value: k }, SORTS[k][0])));
   sortSel.addEventListener('change', () => { sort = sortSel.value; redraw(); });
-  const size = h('input', { type: 'range', min: 56, max: 200, step: 4, value: faceSize(), 'aria-label': 'Face size' });
+  const size = h('input', { type: 'range', min: 56, max: 200, step: 4, value: faceSize(), 'aria-label': 'Picture size' });
   size.addEventListener('input', () => { grid.style.setProperty('--face', size.value + 'px'); localStorage.setItem('fp.faceSize', size.value); });
   const guess = opts.guess ? h('div', { class: 'small muted' }, `Might be ${opts.guess.name} (${pct(opts.guess.match)} alike). `,
     h('button', { class: 'link', onclick: () => { nameBox.value = opts.guess.name; nameBox.focus(); } }, 'Use that name')) : null;
-  put(side, big, pickedBox, h('label', { class: 'small' }, opts.mode === 'person' ? 'Move the selected faces to' : 'Who is this?'), nameBox, guess, buttons);
+  put(side, big, pickedBox, h('label', { class: 'small' }, opts.mode === 'person' ? 'Move the selected pictures to' : 'Who is this?'), nameBox, guess, buttons);
   nameBox.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = side.querySelector('.row button:not([disabled])'); if (b) b.click(); } });
   put(body,
     h('div', { class: 'sorter-main' },
@@ -371,14 +371,14 @@ function faceSorter(title, help, opts) {
 }
 
 async function groupDialog(g, v) {
-  faceSorter(`${plural(g.faces, 'face')} that look alike`,
-    'Faces that don\'t belong are near the end. Select those, type the name, then press "Name all except selected".',
+  faceSorter(`${plural(g.faces, 'picture')} that look alike`,
+    'Pictures that don\'t belong are near the end. Select those, type the name, then press "Name all except selected".',
     { key: `group:${g.id}`, mode: 'group', guess: g.guess, sorts: ['fit', 'unfit', 'old', 'new'],
       load: async () => ((await guard(() => api(`/api/faces/group/${g.id}`))) || { faces: [] }).faces, onChange: () => refreshPeople(v) });
 }
 
 async function personDialog(p, v) {
-  faceSorter(`${p.name}'s faces`,
+  faceSorter(`Pictures of ${p.name}`,
     `The least alike come first. Select the wrong ones, then type who they are or press "Not ${p.name}".`,
     { key: `person:${p.name}`, mode: 'person', name: p.name, sorts: ['unfit', 'fit', 'old', 'new'],
       load: async () => {
@@ -395,14 +395,14 @@ async function personDialog(p, v) {
 // and it stays the same panel when the page around it is drawn again.
 // Without a key (licensing.py, FREE_NAMES): how many people can still be named
 const freeNamesLine = (free) => (!free ? null : h('div', { class: 'small free-names' }, free.left
-  ? `You can name ${free.left < free.limit ? `${free.left} more ${free.left === 1 ? 'person' : 'people'}` : plural(free.limit, 'person', 'people')} without a key. A key lets you name everyone.`
-  : 'You\'ve named three people. A key lets you name everyone else, add their stories and bring in your phone photos.'));
+  ? `You can name ${free.left < free.limit ? `${free.left} more` : `${free.limit} family members or friends`} without a key. A key lets you name everyone.`
+  : 'You\'ve given three names. A key lets you name everyone else, add their stories and bring in your phone photos.'));
 
 // Nobody's face is measured before somebody said yes (faces.agreed). Asked on the home page once there are photos, and
 // when "Look for faces" is pressed. `now`: they pressed the button, so it starts without waiting for the other checks.
 const FACE_ASK = 'Look for faces in your photos?';
 const FACE_WHY = 'Then you can name someone once, and the app looks for them in your other photos.';
-const FACE_HOW = 'For each face, the app saves numbers that describe it, called a face code. That is how it tells people apart. Face codes stay in your library on the drive, and go along when you copy it. Nothing is uploaded. You can delete them at any time on the People page, under Options.';
+const FACE_HOW = 'For each face, the app saves numbers that describe it, called a face code. That is how it tells people apart. Face codes stay in your library on the drive, and go along when you copy it. Nothing is uploaded. You can delete them at any time on the Family and friends page, under Options.';
 const answerFaces = (yes, now) => guard(() => api('/api/faces/answer', { yes, now: !!now }));
 function askForFaces(after) {
   modal(FACE_ASK, h('div', { class: 'face-ask' }, h('p', {}, FACE_WHY), h('p', { class: 'muted' }, FACE_HOW)), (close) => [
@@ -417,7 +417,7 @@ window.faceQuestion = function faceQuestion(box) {
     if (!r.ask || !box.isConnected) return;
     const say = async (btn, yes) => {
       if (!await busy(btn, yes ? 'Starting…' : 'Saving…', () => answerFaces(yes))) return;
-      put(card, h('p', { role: 'status' }, yes ? 'The app looks for faces next. You can keep using it.' : 'The app won\'t look for faces. You can start it later on the People page.'));
+      put(card, h('p', { role: 'status' }, yes ? 'The app looks for faces next. You can keep using it.' : 'The app won\'t look for faces. You can start it later on the Family and friends page.'));
     };
     const card = h('section', { class: 'home-hello face-ask', 'aria-label': FACE_ASK }, h('h2', {}, FACE_ASK), h('p', {}, FACE_WHY),
       h('p', { class: 'small muted' }, FACE_HOW),
@@ -429,10 +429,10 @@ window.faceQuestion = function faceQuestion(box) {
 function deleteFacesDialog(sm, after) {
   const ok = h('input', { type: 'checkbox', class: 'face-sure' });
   modal('Delete all face data?', h('div', { class: 'face-delete' },
-    h('p', {}, `This deletes every face code, face picture and group${sm.faces ? ` (${plural(sm.faces, 'face')})` : ''} from this library. This can't be undone.`),
+    h('p', {}, `This deletes every face code, face picture and group${sm.faces ? ` (${plural(sm.faces, 'picture')})` : ''} from this library. This can't be undone.`),
     h('ul', {}, h('li', {}, 'Your photos aren\'t touched.'),
       h('li', {}, 'Names you gave stay on their photos.'),
-      sm.auto || sm.suggested ? h('li', {}, `Names the app added by itself come off (${plural(sm.auto, 'face')}).`) : null,
+      sm.auto || sm.suggested ? h('li', {}, `Names the app added by itself come off (${plural(sm.auto, 'picture')}).`) : null,
       sm.damaged_files ? h('li', {}, 'The damaged library file that was kept after a repair goes too, because it can hold face data.') : null,
       h('li', {}, 'Copies of your library on other drives keep their own face data. Delete it there too if you want it gone.')),
     h('label', { class: 'row' }, ok, 'I want to delete all face data')), (close) => {
@@ -485,9 +485,9 @@ function drawFacePanel(box, v, st) {
     const done = job.total ? Math.round((job.done / job.total) * 100) : 0;
     put(box, h('div', {},
       h('div', {}, job.state === 'downloading' ? job.message : job.state === 'finding'
-        ? `Finding faces: ${job.done.toLocaleString()} of ${job.total.toLocaleString()} photos, ${plural(job.faces, 'face')} so far${job.paused ? ' · paused' : job.eta_seconds != null ? ' · ' + fmtEta(job.eta_seconds) : ''}`
-        : job.state === 'matching' ? (job.refresh_only ? 'Checking the other faces against the ones you named…' : 'Looking for the people you\'ve named…')
-          : job.state === 'grouping' ? 'Putting faces that look alike together…' : 'Starting…'),
+        ? `Finding family and friends: ${job.done.toLocaleString()} of ${job.total.toLocaleString()} photos, ${plural(job.faces, 'picture')} so far${job.paused ? ' · paused' : job.eta_seconds != null ? ' · ' + fmtEta(job.eta_seconds) : ''}`
+        : job.state === 'matching' ? (job.refresh_only ? 'Checking everyone else against the ones you named…' : 'Looking for everyone you\'ve named…')
+          : job.state === 'grouping' ? 'Putting the ones that look alike together…' : 'Starting…'),
       job.state === 'finding' ? h('div', { class: 'bar', style: { margin: '6px 0' } }, h('i', { style: { width: done + '%' } })) : null,
       job.memory_note ? h('div', { class: 'small warn memory-note' }, job.memory_note) : null,
       h('div', { class: 'small muted', style: { wordBreak: 'break-all' } }, job.current || ''),
@@ -498,35 +498,35 @@ function drawFacePanel(box, v, st) {
     return box;
   }
 
-  const counts = sm.faces ? `${plural(sm.faces, 'face')}: ${sm.confirmed.toLocaleString()} named by you, ${sm.auto.toLocaleString()} recognized by the app` : '';
+  const counts = sm.faces ? `${plural(sm.faces, 'picture')}: ${sm.confirmed.toLocaleString()} named by you, ${sm.auto.toLocaleString()} recognized by the app` : '';
   const findBtn = sm.photos_to_check || !sm.photos_checked
-    ? start({}, sm.photos_checked ? `Check ${plural(sm.photos_to_check, 'more photo')}` : 'Look for faces', 'primary') : null;
-  const rematchBtn = sm.faces ? start({ refresh_only: true }, 'Check the other faces again', edits ? 'primary' : '',
-    'Looks for the people you\'ve named in the other faces. Takes about a minute.') : null;
-  const editsLine = sm.faces && edits ? h('div', { class: 'small muted' }, `${plural(edits, 'face')} named or corrected since the last check`) : null;
+    ? start({}, sm.photos_checked ? `Check ${plural(sm.photos_to_check, 'more photo')}` : 'Find family and friends', 'primary') : null;
+  const rematchBtn = sm.faces ? start({ refresh_only: true }, 'Check everyone again', edits ? 'primary' : '',
+    'Looks for everyone you\'ve named in your other photos. Takes about a minute.') : null;
+  const editsLine = sm.faces && edits ? h('div', { class: 'small muted' }, `${plural(edits, 'picture')} named or corrected since the last check`) : null;
 
   const part = (title, text, ...rest) => h('div', { class: 'face-step' }, h('h3', {}, title), h('p', { class: 'small muted' }, text), ...rest);
   const options = !sm.photos_checked && !sm.faces && !sm.has_data ? null : h('details', { class: 'face-options small', open: PEOPLE_UI.options, ontoggle: (e) => { PEOPLE_UI.options = e.currentTarget.open; } },
     h('summary', {}, 'Options'),
     findBtn || !sm.photos_checked ? null : h('p', {}, withIcon('check', `Every photo has been checked (${sm.photos_checked.toLocaleString()})`)),
-    sm.faces ? part('People in the background',
-      ['The app leaves out people who are only in the background of a photo. ', infoTip('You can still name them, under In the background.')],
+    sm.faces ? part('In the background of a photo',
+      ['The app leaves out anyone who is only in the background of a photo. ', infoTip('You can still name them, under In the background.')],
       h('label', { class: 'row small' }, h('input', { type: 'checkbox', class: 'show-background', checked: sm.show_background, onchange: async (e) => {
         const box = e.currentTarget, on = box.checked;
         box.disabled = true;
         if (await guard(() => api('/api/faces/background', { show: on }))) return poll();
         box.checked = !on; box.disabled = false;
       } }), 'Suggest names for them too')) : null,
-    sm.photos_checked ? part('Start over', 'Only needed when an update gets better at finding faces.',
+    sm.photos_checked ? part('Start over', 'Only needed when an update gets better at finding family and friends.',
       h('button', { onclick: async (e) => {
         if (!sm.agreed) return askForFaces(poll);
-        if (!confirm('Look for faces again in every photo? The names you gave are kept. This takes as long as the first time.')) return;
+        if (!confirm('Look through every photo again? The names you gave are kept. This takes as long as the first time.')) return;
         if (await busy(e.currentTarget, 'Starting…', () => guard(() => api('/api/faces/scan', { redo_all: true })))) poll();
       } }, 'Look again in every photo')) : null,
     sm.has_data ? part('Delete all face data', 'For when you no longer want the app to know faces. Names you gave stay on their photos.',
       h('button', { class: 'bad face-delete-all', onclick: () => deleteFacesDialog(sm, () => refreshPeople(v)) }, 'Delete all face data…')) : null);
   return put(box, h('div', {},
-    h('div', {}, counts || 'Put a name to a face, and the app looks for that person in your other photos.', ' ', infoTip(FACE_TIP)),
+    h('div', {}, counts || 'Name someone once, and the app looks for them in your other photos. Then search by name.', ' ', infoTip(FACE_TIP)),
     editsLine, lastResult, freeNamesLine(st.free_names),
     h('div', { class: 'row', style: { marginTop: '8px' } }, findBtn, rematchBtn),
     options));
@@ -553,7 +553,7 @@ function groupCard(g, v) {
   const [key, draft] = draftOf(g);
   const { marked, seen } = draft;
   const doubts = g.doubts || [];
-  const name = h('input', { type: 'text', list: 'peoplelist', placeholder: g.guess ? 'Someone else? Type a name' : 'Who is this?', 'aria-label': 'Name for these faces', value: draft.name });
+  const name = h('input', { type: 'text', list: 'peoplelist', placeholder: g.guess ? 'Someone else? Type a name' : 'Who is this?', 'aria-label': 'Name for these pictures', value: draft.name });
   draft.box = name;
   name.addEventListener('input', () => { draft.name = name.value; say(); });
   name.addEventListener('focus', () => { PEOPLE_UI.typing = key; });
@@ -569,13 +569,13 @@ function groupCard(g, v) {
   const allIds = async () => (await api(`/api/faces/group/${g.id}?ids=1`)).ids;
   const dates = g.first ? (g.first.slice(0, 4) === (g.last || '').slice(0, 4) ? g.first.slice(0, 4) : `${g.first.slice(0, 4)}–${(g.last || '').slice(0, 4)}`) : '';
   const nameBtn = h('button', { class: 'primary', onclick: () => {
-    if (!organizeOn()) return toast('Open your photo library to name people.');
+    if (!organizeOn()) return toast('Open your photo library to add names.');
     const who = name.value.trim() || (g.guess ? g.guess.name : '');
     if (!who) { toast('Type a name first.'); name.focus(); return; }
-    if (![...seen].some((i) => !marked.has(i))) return toast('You left out every face you\'ve seen here. Look at more faces first, or press "Don\'t know them".');
+    if (![...seen].some((i) => !marked.has(i))) return toast('You left out every picture you\'ve seen here. Look at more first, or press "Don\'t know them".');
     const ids = allIds();  // the group as it is now, before the changes ahead of this one are matched
     ids.catch(() => {});  // said when its turn comes
-    send(`Naming ${plural(Math.max(0, g.faces - marked.size), 'face')} ${who}`, async () => {
+    send(`Naming ${plural(Math.max(0, g.faces - marked.size), 'picture')} ${who}`, async () => {
       // tried again after a failure: the first question may be what failed
       await nameGroup(await ids.catch(allIds), draft, who);
       PEOPLE_UI.drafts.delete(key);
@@ -608,46 +608,46 @@ function groupCard(g, v) {
     draft.page = to;
     list.forEach((f) => seen.add(f.id));
     put(strip, list.map((f) => faceTile(f, marked, list, say)));
-    where.textContent = `Faces ${(to * size + 1).toLocaleString()} to ${(to * size + list.length).toLocaleString()} of ${g.faces.toLocaleString()}`;
+    where.textContent = `Pictures ${(to * size + 1).toLocaleString()} to ${(to * size + list.length).toLocaleString()} of ${g.faces.toLocaleString()}`;
     back.disabled = !to;
     next.disabled = to + 1 >= pages || to > 0 && to * size >= draft.faces.length;
   };
   const flip = openOnce((step) => turn(Math.max(0, draft.page + step)));
-  const back = h('button', { 'aria-label': 'Faces before these', title: 'Faces before these', onclick: () => flip(-1) }, icon('left'));
-  const next = h('button', { 'aria-label': 'More faces', title: 'More faces', onclick: () => flip(1) }, icon('right'));
+  const back = h('button', { 'aria-label': 'Pictures before these', title: 'Pictures before these', onclick: () => flip(-1) }, icon('left'));
+  const next = h('button', { 'aria-label': 'More pictures', title: 'More pictures', onclick: () => flip(1) }, icon('right'));
   doubts.forEach((f) => seen.add(f.id));
   const card = h('div', { class: 'panel facegroup' + (PEOPLE_UI.saving.has(g.id) ? ' saving' : '') },
-    h('div', { class: 'row' }, h('b', {}, g.guess ? `Is this ${g.guess.name}?` : plural(g.faces, 'face')),
-      h('span', { class: 'muted small' }, `${g.guess ? `${plural(g.faces, 'face')} ` : ''}in ${plural(g.photos, 'photo')}${dates ? ' · ' + dates : ''}`)),
+    h('div', { class: 'row' }, h('b', {}, g.guess ? `Is this ${g.guess.name}?` : plural(g.faces, 'picture')),
+      h('span', { class: 'muted small' }, `${g.guess ? `${plural(g.faces, 'picture')} ` : ''}in ${plural(g.photos, 'photo')}${dates ? ' · ' + dates : ''}`)),
     strip,
     pages > 1 ? h('div', { class: 'row group-pages' }, back, next, where) : null,
     doubts.length ? h('div', { class: 'group-doubts' }, h('div', { class: 'small muted' }, 'These look the least like the others. Is one of them someone else?'),
       h('div', { class: 'faces' }, doubts.map((f) => faceTile(f, marked, doubts, say)))) : null,
     h('div', { class: 'row group-name' }, name, nameBtn),
     h('div', { class: 'row small' }, out, h('span', { class: 'spacer' }),
-      h('button', { class: 'link', title: 'Sets these faces aside under "Don\'t know yet", so someone in the family can name them later.', onclick: () => {
+      h('button', { class: 'link', title: 'Sets these aside under "Don\'t know yet", so someone in the family can name them later.', onclick: () => {
         if (!organizeOn()) return toast('Open your photo library first.');
         const wait = allIds();
         wait.catch(() => {});
-        send(`Setting ${plural(g.faces, 'face')} aside`, async () => {
+        send(`Setting ${plural(g.faces, 'picture')} aside`, async () => {
           const ids = await wait.catch(allIds);
           await api('/api/faces/unknown', { face_ids: ids });
-          toast(`${plural(ids.length, 'face')} set aside under "Don't know yet", near the bottom of this page.`);
+          toast(`${plural(ids.length, 'picture')} set aside under "Don't know yet", near the bottom of this page.`);
         });
       } }, 'Don\'t know them'),
       h('button', { class: 'link', title: STRANGER_TIP, onclick: () => {
         if (!organizeOn()) return toast('Open your photo library first.');
         const shown = [...seen].filter((i) => !marked.has(i));
-        if (!shown.length) return toast('You left out every face you\'ve seen here. Look at more faces first.');
+        if (!shown.length) return toast('You left out every picture you\'ve seen here. Look at more first.');
         const wait = allIds();
         wait.catch(() => {});
-        send(`Setting ${plural(Math.max(0, g.faces - marked.size), 'face')} aside as strangers`, async () => {
+        send(`Setting ${plural(Math.max(0, g.faces - marked.size), 'picture')} aside as strangers`, async () => {
           const ids = await wait.catch(allIds), here = new Set(ids);
           sayDone(await setStrangers(shown.filter((i) => here.has(i)), { key: 'people', run: () => refreshPeople(v) }, ids.filter((i) => !seen.has(i) && !marked.has(i))));
           PEOPLE_UI.drafts.delete(key);
         });
       } }, 'Strangers'),
-      h('button', { class: 'link', title: 'Every face in this group, to select from by hand', onclick: () => groupDialog(g, v) }, 'Sort faces…')));
+      h('button', { class: 'link', title: 'Every picture in this group, to select from by hand', onclick: () => groupDialog(g, v) }, 'Sort pictures…')));
   const page = draft.page;
   say();
   turn(0);
@@ -693,7 +693,7 @@ async function savePerson(row, p, fields, v, merge = false) {
   const undo = () => { fields.rn.value = p.name; };
   if (!name) { undo(); return toast('The name was empty, so the old one was kept.'); }
   const parts = severalPeople(name);
-  if (parts.length) { undo(); return toast(`"${name}" looks like ${parts.length} people. Use one name per person (add the others with Add a person).`); }
+  if (parts.length) { undo(); return toast(`"${name}" looks like ${parts.length} names in one. Use one name for each (add the others with Add a name).`); }
   const status = row.querySelector('.save-state');
   delete row.dataset.unsaved;
   if (status) { status.textContent = 'Saving…'; status.className = 'save-state small muted'; }
@@ -725,8 +725,8 @@ async function savePerson(row, p, fields, v, merge = false) {
 }
 function confirmMerge(from, into, v, extra) {
   modal(`Merge ${from} into ${into}?`,
-    h('div', {}, h('p', {}, `Their photos, faces and details come together under ${into}. "${from}" is kept as a nickname, so you can still search for it.`),
-      h('p', { class: 'small muted' }, 'Different people? Cancel, and give one of them another name.')),
+    h('div', {}, h('p', {}, `Their photos and details come together under ${into}. "${from}" is kept as a nickname, so you can still search for it.`),
+      h('p', { class: 'small muted' }, 'Not the same one? Cancel, and give one of them another name.')),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: async (e) => {
       const r = await busy(e.currentTarget, 'Merging…', () => guard(() => api('/api/people/merge', { from, into })));
       if (!r) return;
@@ -741,13 +741,13 @@ function mergePersonDialog(p, everyone, v) {
   const others = everyone.filter((x) => x.name !== p.name);
   if (!others.length) return toast('There is nobody else in the list yet.');
   const sel = h('select', { 'aria-label': 'Merge into' }, others.map((x) => h('option', { value: x.name }, `${x.name} (${plural(x.n, 'photo')})`)));
-  modal(`Merge ${p.name} into…`, h('div', {}, h('label', {}, `${p.name} is the same person as`), sel,
+  modal(`Merge ${p.name} into…`, h('div', {}, h('label', {}, `${p.name} is the same as`), sel,
     h('p', { class: 'small muted' }, 'You\'ll see what happens before anything changes.')),
   (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'primary', onclick: () => { close(); confirmMerge(p.name, sel.value, v); } }, 'Next')]);
 }
 function deletePersonDialog(p, v) {
   modal(`Delete ${p.name}?`,
-    h('div', {}, h('p', {}, `The name comes off ${plural(p.n, 'photo')} and their faces. The photos stay, and you can name the faces again.`)),
+    h('div', {}, h('p', {}, `The name comes off ${plural(p.n, 'photo')} The photos stay, and you can add the name again.`)),
     (close) => [h('button', { onclick: close }, 'Cancel'), h('button', { class: 'danger', onclick: async (e) => {
       const r = await busy(e.currentTarget, 'Deleting…', () => guard(() => api('/api/people/delete', { name: p.name })));
       if (!r) return;
@@ -764,30 +764,30 @@ async function tidyPeople(v) {
     const el = h('div', { class: 'tidy-item' });
     const done = (msg) => { toast(msg); S.tagsCache = null; refreshPeople(v); };
     if (x.kind === 'split') {
-      put(el, h('div', {}, h('b', {}, `"${x.name}"`), ` is ${x.parts.length} people in one name (${plural(x.photos, 'photo')}).`),
+      put(el, h('div', {}, h('b', {}, `"${x.name}"`), ` is ${x.parts.length} names in one (${plural(x.photos, 'photo')}).`),
         h('div', { class: 'row' },
           h('button', { class: 'primary', onclick: async (e) => {
             const out = await busy(e.currentTarget, 'Splitting…', () => guard(() => api('/api/people/split', { name: x.name })));
             if (out) done(`Split into ${out.names.join(', ')}. Each name is now on ${plural(out.photos, 'photo')}.`);
           } }, `Split into ${x.parts.join(', ')}`)));
     } else {
-      put(el, h('div', {}, h('b', {}, x.from), ` (${plural(x.from_photos, 'photo')}) and `, h('b', {}, x.into), ` (${plural(x.into_photos, 'photo')}) look like the same person: ${x.why}.`),
+      put(el, h('div', {}, h('b', {}, x.from), ` (${plural(x.from_photos, 'photo')}) and `, h('b', {}, x.into), ` (${plural(x.into_photos, 'photo')}) look like one and the same: ${x.why}.`),
         h('div', { class: 'row' },
           h('button', { class: 'primary', onclick: () => confirmMerge(x.from, x.into, v) }, `Merge into ${x.into}`),
           h('button', { onclick: () => confirmMerge(x.into, x.from, v) }, `Merge into ${x.from}`),
           h('button', { class: 'link', onclick: async () => {
-            if (await guard(() => api('/api/people/not-same', { a: x.from, b: x.into }))) { el.remove(); toast(`Got it: ${x.from} and ${x.into} are different people.`); }
-          } }, 'Different people')));
+            if (await guard(() => api('/api/people/not-same', { a: x.from, b: x.into }))) { el.remove(); toast(`Got it: ${x.from} and ${x.into} are not the same.`); }
+          } }, 'Not the same')));
     }
     return el;
   };
   return h('div', { class: 'panel tidy' },
     h('h3', { style: { marginTop: 0 } }, `Tidy up names (${r.suggestions.length})`),
-    h('p', { class: 'small muted' }, 'These may be two people in one name, or one person twice.'),
+    h('p', { class: 'small muted' }, 'These may be two names in one, or the same name twice.'),
     splits.length > 1 ? h('div', { class: 'row' }, h('button', { onclick: async (e) => {
       let n = 0;
       await busy(e.currentTarget, 'Splitting…', async () => { for (const x of splits) { if (await guard(() => api('/api/people/split', { name: x.name }))) n++; } });
-      toast(`Split ${plural(n, 'combined name')} into separate people.`); S.tagsCache = null; refreshPeople(v);
+      toast(`Split ${plural(n, 'combined name')} into separate names.`); S.tagsCache = null; refreshPeople(v);
     } }, `Split all ${splits.length} combined names`)) : null,
     r.suggestions.map(card));
 }
@@ -809,7 +809,7 @@ async function personDetailsDialog(name, after) {
   };
   const links = h('div', { class: 'links' });
   const linkRow = (ln = { other: '', kind: 'friend' }) => {
-    const other = h('input', { type: 'text', list: 'peoplelist', value: ln.other, placeholder: 'Name', disabled: !org, 'aria-label': 'Other person' });
+    const other = h('input', { type: 'text', list: 'peoplelist', value: ln.other, placeholder: 'Name', disabled: !org, 'aria-label': 'The other name' });
     const kind = h('select', { disabled: !org, 'aria-label': 'Relationship' }, d.kinds.map((k) => h('option', { value: k, selected: k === ln.kind }, KIND_WORDS[k] || k)));
     const row = h('div', { class: 'row link-row' }, other, h('span', { class: 'small muted' }, `is ${d.name}'s`), kind,
       org ? h('button', { class: 'link bad', 'aria-label': 'Remove', onclick: () => row.remove() }, '×') : null);
@@ -825,7 +825,7 @@ async function personDetailsDialog(name, after) {
     field('work_school', 'Work or school', 'Such as Boeing; Lakeside High 2010'),
     field('description', 'About them', 'Anything worth remembering', true),
     h('label', {}, 'Family and friends'),
-    h('p', { class: 'small muted' }, 'They show on the People map.'),
+    h('p', { class: 'small muted' }, 'They show on the Family map.'),
     links,
     org ? h('button', { onclick: () => { const r = linkRow(); r.querySelector('input').focus(); } }, '+ Add someone') : null);
   modal(d.name, body, (close) => [
@@ -861,7 +861,7 @@ function fewHidden(r) {
     && !(p.faces && p.faces.suggested) && !PEOPLE_KEEP.has(p.name.toLowerCase()));
 }
 async function viewPeople(v) {
-  const sub = subTabs([['', 'People'], ['pets', 'Pets'], ['map', 'People map'], ['places', 'Places']], S.sub || '', (k) => { S.sub = k || null; renderView(); });
+  const sub = subTabs([['', 'Family and friends'], ['pets', 'Pets'], ['map', 'Family map'], ['places', 'Places']], S.sub || '', (k) => { S.sub = k || null; renderView(); });
   if (S.sub === 'places') return viewPlaces(v, sub);
   if (S.sub === 'map') return window.viewPeopleMap(v, sub);
   if (S.sub === 'pets') return window.viewPets(v, sub);
@@ -884,8 +884,8 @@ async function viewPeople(v) {
       h('td', { class: 'avatar' }, f && f.face_id ? h('img', { src: `/face/${f.face_id}`, alt: '' }) : h('span', { class: 'noface' }, p.name.slice(0, 1).toUpperCase())),
       h('td', {}, rn, p.relation ? h('div', { class: 'small muted' }, p.relation) : null),
       h('td', {}, h('button', { class: 'link', onclick: () => { resetFilterOnly(); S.q = ''; S.f.person = p.name; S.view = 'photos'; window.scrollTo(0, 0); showLibrary(); } }, plural(p.n, 'photo'))),
-      h('td', {}, f ? h('button', { class: f.suggested ? '' : 'link', title: `See, check and move ${p.name}'s faces`, onclick: () => personDialog(p, v) },
-        f.suggested ? `Check ${plural(f.suggested, 'guess', 'guesses')}` : plural(f.confirmed + f.auto, 'face')) : h('span', { class: 'muted small' }, '—')),
+      h('td', {}, f ? h('button', { class: f.suggested ? '' : 'link', title: `See, check and move Pictures of ${p.name}`, onclick: () => personDialog(p, v) },
+        f.suggested ? `Check ${plural(f.suggested, 'guess', 'guesses')}` : plural(f.confirmed + f.auto, 'picture')) : h('span', { class: 'muted small' }, '—')),
       h('td', {}, bd), h('td', {}, al),
       h('td', { class: 'row-actions' },
         h('span', { class: 'save-state small muted', 'aria-live': 'polite' }),
@@ -915,7 +915,7 @@ async function viewPeople(v) {
   const drawFew = () => {
     const all = PEOPLE_UI.everyone;
     fewRows.forEach((tr) => { tr.hidden = !all; });
-    fewNote.textContent = all ? '' : `${plural(few.length, 'person', 'people')} not listed`;
+    fewNote.textContent = all ? '' : `${plural(few.length, 'name')} not listed`;
     fewBtn.textContent = all ? 'Show fewer' : 'Show everyone';
   };
   if (few.length) drawFew();
@@ -928,8 +928,8 @@ async function viewPeople(v) {
     PEOPLE_UI.everyone = false;
     refreshPeople(v);
   });
-  const newName = h('input', { type: 'text', placeholder: 'Name', 'aria-label': 'Name of the person to add' });
-  const newBd = h('input', { type: 'text', placeholder: 'Birth date, like July 4 1950', 'aria-label': 'Birth date of the person to add' });
+  const newName = h('input', { type: 'text', placeholder: 'Name', 'aria-label': 'Name to add' });
+  const newBd = h('input', { type: 'text', placeholder: 'Birth date, like July 4 1950', 'aria-label': 'Their birth date' });
   const addPerson = async () => {
     const name = newName.value.trim();
     if (!name) { toast('Type a name first.'); newName.focus(); return; }
@@ -940,8 +940,8 @@ async function viewPeople(v) {
     S.tagsCache = null;
     (res.added || res.names || []).concat(res.name || []).forEach((n) => PEOPLE_KEEP.add(n.toLowerCase()));
     await viewPeople(v);
-    if (res.split) toast(res.added.length ? `"${name}" is ${res.names.length} people, so they were added separately: ${res.names.join(', ')}.` : `${res.names.join(' and ')} are already in the list.`);
-    else toast(`Added ${res.name}. Name their faces above, or select photos and press Add tag.`);
+    if (res.split) toast(res.added.length ? `"${name}" is ${res.names.length} names, so they were added separately: ${res.names.join(', ')}.` : `${res.names.join(' and ')} are already in the list.`);
+    else toast(`Added ${res.name}. Name them above, or select photos and press Add tag.`);
     const rowsNew = [...v.querySelectorAll('tr[data-person]')].filter((x) => (res.added || []).includes(x.dataset.person));
     if (rowsNew[0]) rowsNew[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
     rowsNew.forEach((row) => row.classList.add('just-added'));
@@ -968,40 +968,40 @@ async function viewPeople(v) {
   } }, 'Show more groups') : null;
   put(v, h('main', { class: 'content' },
     sub,
-    h('h2', {}, 'People'),
+    h('h2', {}, 'Family and friends'),
     org || r.people.length ? window.shareButtons() : null,
-    !org ? h('p', { class: 'warn' }, 'Open your photo library to name faces and edit people.') : null,
+    !org ? h('p', { class: 'warn' }, 'Open your photo library to add and change names.') : null,
     panel,
     groups.total ? [
       h('h2', {}, `Who are they? (${plural(groups.total, 'group')}) `,
-        infoTip('A few wrong faces are fine. One person can have several groups, such as baby and grown-up. Give them all the same name.')),
-      h('p', { class: 'muted small' }, 'One name covers the whole group. Click a face that\'s someone else to leave it out.'),
+        infoTip('A few wrong pictures are fine. Someone can have several groups, such as baby and grown-up. Give them all the same name.')),
+      h('p', { class: 'muted small' }, 'One name covers the whole group. Click a picture of someone else to leave it out.'),
       groupBox, more] : null,
     org ? await tidyPeople(v) : null,
-    h('h2', {}, 'Everyone ', infoTip('Is a name on the wrong face? Click the number of faces, select the wrong ones and move them to the right person.')),
+    h('h2', {}, 'Everyone ', infoTip('Is a name on the wrong picture? Click the number of pictures, select the wrong ones and move them to the right name.')),
     r.people.length ? h('div', { class: 'row small people-few', style: { marginBottom: '10px' } },
       h('label', {}, 'Who to list ', fewPick),
-      infoTip('Nothing is deleted, and search still finds everyone. Anyone with a birth date, a nickname, details or faces to check is always listed.'),
+      infoTip('Nothing is deleted, and search still finds everyone. Anyone with a birth date, a nickname, details or pictures to check is always listed.'),
       few.length ? [fewNote, fewBtn] : null) : null,
     h('div', { class: 'panel people-list' }, r.people.length ? h('table', { class: 'list' },
-      h('tr', {}, ['', 'Name', 'Photos', 'Faces', 'Birth date', 'Nicknames', ''].map((x) => h('th', {}, x))), rows)
-      : h('div', { class: 'muted' }, 'Nobody has a name yet. Look for faces above, or select some photos and press Add tag.')),
-    org ? h('div', { class: 'panel row add-person' }, h('b', {}, 'Add a person'), newName, newBd, addBtn) : null,
-    sm.unsorted ? pileSection(v, `Faces without a name (${sm.unsorted.toLocaleString()})`,
-      'Select some faces and type a name. ×3 means three faces look alike: click it to see them. A small tag on a face means the photo has a name, but this face doesn\'t yet.',
+      h('tr', {}, ['', 'Name', 'Photos', 'Pictures', 'Birth date', 'Nicknames', ''].map((x) => h('th', {}, x))), rows)
+      : h('div', { class: 'muted' }, 'Nobody has a name yet. Press Find family and friends above, or select some photos and press Add tag.')),
+    org ? h('div', { class: 'panel row add-person' }, h('b', {}, 'Add a name'), newName, newBd, addBtn) : null,
+    sm.unsorted ? pileSection(v, `Not named yet (${sm.unsorted.toLocaleString()})`,
+      'Select some pictures and type a name. ×3 means three look alike: click it to see them. A small tag means the photo has a name, but this picture doesn\'t yet.',
       { key: 'unsorted', mode: 'pile', tip: h('div', { class: 'face-tip' },
         h('b', {}, 'Name the groups above first. '),
-        'Then check again, and the app takes out the faces it now recognizes.',
-        h('div', { class: 'row', style: { marginTop: '6px' } }, h('button', { class: 'primary', onclick: (e) => rematchNow(e.currentTarget, v) }, 'Check the other faces again'))),
+        'Then check again, and the app takes out everyone it now recognizes.',
+        h('div', { class: 'row', style: { marginTop: '6px' } }, h('button', { class: 'primary', onclick: (e) => rematchNow(e.currentTarget, v) }, 'Check everyone again'))),
       sorts: ['alike', 'old', 'new'], load: async () => ((await guard(() => api('/api/faces/unsorted'))) || { faces: [] }).faces, onChange: () => refreshPeople(v) }) : null,
     sm.background ? pileSection(v, `In the background (${sm.background.toLocaleString()})`,
-      'These faces are small or near the edge of the photo. Is one of them family? Select it and type a name.',
+      'These are small or near the edge of the photo. Is one of them family? Select it and type a name.',
       { key: 'background', mode: 'pile', sorts: ['alike', 'old', 'new'], load: async () => ((await guard(() => api('/api/faces/unsorted?background=1'))) || { faces: [] }).faces, onChange: () => refreshPeople(v) }) : null,
     sm.unknown ? pileSection(v, `Don't know yet (${sm.unknown.toLocaleString()})`,
-      'You set these faces aside. Anyone in the family who knows them can name them here.',
+      'You set these aside. Anyone in the family who knows them can name them here.',
       { key: 'unknown', mode: 'unknown', sorts: ['alike', 'old', 'new'], load: async () => ((await guard(() => api('/api/faces/unsorted?unknown=1'))) || { faces: [] }).faces, onChange: () => refreshPeople(v) }) : null,
     sm.strangers ? pileSection(v, `Strangers (${sm.strangers.toLocaleString()})`,
-      'Nobody needs to name these faces. Is one of them somebody you know? Select it and type a name.',
+      'Nobody needs to name these. Is one of them somebody you know? Select it and type a name.',
       { key: 'strangers', mode: 'strangers', sorts: ['alike', 'old', 'new'], load: async () => ((await guard(() => api('/api/faces/unsorted?strangers=1'))) || { faces: [] }).faces, onChange: () => refreshPeople(v) }) : null));
 }
 
@@ -1009,7 +1009,7 @@ async function viewPeople(v) {
 // The viewer lists the faces found in the photo with who they are. Point at one to outline it on the photo; type a
 // name to name it, answer Yes or No to a guess, "Not them" to take a name off, "Someone else" to change it. A recognized face has
 // its name on the photo already, so it isn't asked about.
-// People in the background without a name are folded away below the others, and so are strangers.
+// In the background of a photo without a name are folded away below the others, and so are strangers.
 let bgFacesOpen = null;  // the photo whose folded faces were opened: still open when the panel redraws
 let strangersOpen = null;
 const faceDrafts = new Map();  // names typed on a face that couldn't be saved: still there when the panel redraws
@@ -1040,14 +1040,14 @@ function photoSpot(stage, media, d) {
 // "Find face": somebody is tagged on the photo, but the app found no face for them. It looks again more closely and asks about
 // what it finds; a box drawn on the photo always works too.
 async function findFace(it, name, stage, media, d, redraw, btn) {
-  if (media.style.transform) return toast('You just turned this photo. Open it again, then press Find face.');
+  if (media.style.transform) return toast('You just turned this photo. Open it again, then press Show where.');
   const first = name.split(' ')[0];
   if (stage._findDone) stage._findDone();
   const r = await busy(btn, 'Looking…', () => guard(() => api(`/api/faces/look?photo=${it.id}&name=${encodeURIComponent(name)}`)));
   if (!r || !stage.isConnected) return;
   if (stage._findDone) stage._findDone();
   let boxes = r.likely ? r.boxes.slice(0, 1) : r.boxes, picked = boxes.length === 1 ? boxes[0] : null, drawn = false, drag = null;
-  const layer = h('div', { class: 'face-pick' }), bar = h('div', { class: 'face-ask', role: 'group', 'aria-label': `Find ${name}'s face` });
+  const layer = h('div', { class: 'face-pick' }), bar = h('div', { class: 'face-ask', role: 'group', 'aria-label': `Show where ${name} is` });
   const viewer = stage.closest('.viewer');
   let over = false;
   const done = () => {
@@ -1062,27 +1062,27 @@ async function findFace(it, name, stage, media, d, redraw, btn) {
     const box = picked;
     if (!box) return;
     done();
-    saveInTurn(`Adding ${name}'s face`, async () => {
+    saveInTurn(`Adding ${name}`, async () => {
       const a = await saveFaces('/api/faces/add', { photo_id: it.id, name, box });
-      const said = `Added ${a.name}'s face to this photo.`;
+      const said = `Marked where ${a.name} is in this photo.`;
       if (!a.added) toast(said);
-      else toastAction(said, 'Undo', () => saveInTurn(`Taking ${name}'s face off again`, () => saveFaces('/api/faces/remove', { face_id: a.face_id }), redraw));
+      else toastAction(said, 'Undo', () => saveInTurn(`Taking ${name} off again`, () => saveFaces('/api/faces/remove', { face_id: a.face_id }), redraw));
     }, redraw);
   };
   const draw = () => {
     const at = (b) => ({ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` });
-    put(layer, boxes.map((b, i) => h('button', { class: 'face-maybe' + (b === picked ? ' on' : ''), style: at(b), 'aria-label': `Face ${i + 1}`, onclick: () => { picked = b; if (boxes.length > 1) save(); } })),
+    put(layer, boxes.map((b, i) => h('button', { class: 'face-maybe' + (b === picked ? ' on' : ''), style: at(b), 'aria-label': `Choice ${i + 1}`, onclick: () => { picked = b; if (boxes.length > 1) save(); } })),
       drawn && picked ? h('div', { class: 'face-maybe on', style: at(picked) }) : null);
     const cancel = h('button', { onclick: done }, 'Cancel');
-    if (drawn && picked) put(bar, h('span', {}, `Is this ${first}'s face?`), h('button', { class: 'primary', onclick: save }, 'Save'), cancel, h('span', { class: 'small' }, 'Or draw the box again.'));
+    if (drawn && picked) put(bar, h('span', {}, `Is this ${first}?`), h('button', { class: 'primary', onclick: save }, 'Save'), cancel, h('span', { class: 'small' }, 'Or draw the box again.'));
     else if (picked) put(bar, h('span', {}, `Is this ${name}?`), h('button', { class: 'primary', onclick: save }, 'Yes'), h('button', { onclick: () => {
       const no = picked;
       picked = null;
       boxes = r.boxes.filter((b) => b !== no);
       draw();
     } }, 'No'), cancel);
-    else if (boxes.length) put(bar, h('span', {}, `Click ${first}'s face, or draw a box around it.`), cancel);
-    else put(bar, h('span', {}, r.boxes.length ? `Then draw a box around ${first}'s face.` : `The app can't find it. Draw a box around ${first}'s face.`), cancel);
+    else if (boxes.length) put(bar, h('span', {}, `Click ${first}, or draw a box around their head.`), cancel);
+    else put(bar, h('span', {}, r.boxes.length ? `Then draw a box around ${first}'s head.` : `The app can't find it. Draw a box around ${first}'s head.`), cancel);
     if (!drag) (bar.querySelector('.primary') || cancel).focus({ preventScroll: true });
   };
   const keys = (e) => {
@@ -1148,13 +1148,13 @@ function viewerFaces(it, d, info, media, typing = null) {
   const redraw = { key: `viewer:${it.id}`, run: () => { S.tagsCache = null; peopleNamesAt = 0; return $('.viewer') && !typingFace() && (vItems()[viewerIdx] || {}).id === it.id ? renderViewer() : null; } };
   const row = (f, asked) => {
     const named = f.person && f.person_source !== 'suggested', guess = f.person && !named;
-    const input = h('input', { type: 'text', list: 'peoplelist', placeholder: f.person ? 'Who is it then?' : 'Who is this?', 'aria-label': 'Name for this face', disabled: !org, value: faceDrafts.get(f.id) || '' });
+    const input = h('input', { type: 'text', list: 'peoplelist', placeholder: f.person ? 'Who is it then?' : 'Who is this?', 'aria-label': 'Name for this picture', disabled: !org, value: faceDrafts.get(f.id) || '' });
     const save = async () => {
       const n = input.value.trim();
       if (!n || input.disabled) return;
       faceDrafts.delete(f.id);
       input.disabled = true;  // Enter and leaving the box both save: only once
-      await saveInTurn(`Naming a face ${n}`, async () => {
+      await saveInTurn(`Adding the name ${n}`, async () => {
         try {
           const r = await saveFaces('/api/faces/name', { face_ids: [f.id], name: n });
           faceDrafts.delete(f.id);
@@ -1167,37 +1167,37 @@ function viewerFaces(it, d, info, media, typing = null) {
     // a face with a name, or a guess at one, shows that alone: the box to type another name opens when asked for
     const asks = !f.person || asked || faceDrafts.has(f.id);
     const rename = () => { const next = row(f, true); el.replaceWith(next); next.querySelector('input').focus(); };
-    const not = (label) => h('button', { class: guess ? '' : 'link', title: `This isn't ${f.person}: take the name off this face and the photo`, onclick: (e) => spinning(e.currentTarget, () => saveInTurn(`Taking ${f.person} off a face`, async () => {
+    const not = (label) => h('button', { class: guess ? '' : 'link', title: `This isn't ${f.person}: take the name off this picture and the photo`, onclick: (e) => spinning(e.currentTarget, () => saveInTurn(`Taking ${f.person} off a picture`, async () => {
       await saveFaces('/api/faces/not', { face_ids: [f.id], name: f.person });
-      toast(guess ? `Noted: that isn't ${f.person}.` : `Took ${f.person} off this face.`);
+      toast(guess ? `Noted: that isn't ${f.person}.` : `Took ${f.person} off this picture.`);
       swap({ person: null, person_source: null, match: null });
     }, redraw)) }, label);
     const aside = (undo) => async () => {
-      if (undo) { await saveFaces('/api/faces/stranger', { face_ids: [f.id], undo: true }); toast('Back with the faces without a name.'); } else sayDone(await setStrangers([f.id], redraw));
+      if (undo) { await saveFaces('/api/faces/stranger', { face_ids: [f.id], undo: true }); toast('Back with the ones without a name.'); } else sayDone(await setStrangers([f.id], redraw));
       faceDrafts.delete(f.id);
       input.disabled = true;  // a name half typed there isn't saved when the row goes
       el.remove();
     };
     const strangerBtn = () => h('button', { class: 'link vface-stranger', title: STRANGER_TIP, onclick: (e) => spinning(e.currentTarget, () => saveInTurn('Setting a stranger aside', aside(false), redraw)) }, 'Stranger');
     // no face at all: it leaves the list and takes a name it gave the photo along
-    const notFace = () => h('button', { class: 'link vface-notface', title: 'The app took something else for a face, such as a hand or a pattern. It goes from this list, and its name goes from the photo.', onclick: (e) => spinning(e.currentTarget, () => saveInTurn('Removing what isn\'t a face', async () => {
+    const notFace = () => h('button', { class: 'link vface-notface', title: 'The app took something else for somebody, such as a hand or a pattern. It goes from this list, and its name goes from the photo.', onclick: (e) => spinning(e.currentTarget, () => saveInTurn('Removing what isn\'t anybody', async () => {
       await saveFaces('/api/faces/ignore', { face_ids: [f.id] });
       faceDrafts.delete(f.id);
       input.disabled = true;
       showBox(f, false);
       el.remove();
-      toastAction('Removed. That wasn\'t a face.', 'Undo', () => saveInTurn('Bringing back a face', async () => {
+      toastAction('Removed. Nobody was there.', 'Undo', () => saveInTurn('Bringing them back', async () => {
         await saveFaces('/api/faces/ignore', { face_ids: [f.id], undo: true });
         if (f.person_source === 'user') await saveFaces('/api/faces/name', { face_ids: [f.id], name: f.person });
-        toast('The face is back.');
+        toast('They\'re back.');
       }, redraw));
-    }, redraw)) }, 'Not a face');
+    }, redraw)) }, 'Nobody there');
     const el = h('div', { class: 'vface' + (it.face_id === f.id ? ' focus' : ''), 'data-face': f.id },
       h('img', { src: `/face/${f.id}`, alt: '' }),
       h('div', { class: 'vface-who' },
         h('div', {}, guess ? ['Is this ', h('b', {}, f.person), '?'] : named ? h('b', { title: f.person_source === 'user' ? 'Named by you' : 'Recognized by the app' }, f.person)
           : h('span', { class: 'muted' }, f.stranger ? 'Stranger' : f.unknown ? 'Don\'t know yet' : 'Not named'),
-        f.stranger ? [h('span', { class: 'small muted' }, f.match != null ? ' · set aside by the app ' : ' '), org ? h('button', { class: 'link vface-known', title: 'Puts this face back with the faces without a name', onclick: (e) => spinning(e.currentTarget, () => saveInTurn('Bringing back a face', aside(true), redraw)) }, 'Not a stranger') : null]
+        f.stranger ? [h('span', { class: 'small muted' }, f.match != null ? ' · set aside by the app ' : ' '), org ? h('button', { class: 'link vface-known', title: 'Puts them back with the ones without a name', onclick: (e) => spinning(e.currentTarget, () => saveInTurn('Bringing them back', aside(true), redraw)) }, 'Not a stranger') : null]
           : org && !f.person ? [' ', strangerBtn(), ' ', notFace()] : null,
         f.person_source === 'user' ? h('span', { class: 'small muted' }, ' · named by you') : null),
         org && f.person ? h('div', { class: 'row vface-acts' },
@@ -1222,13 +1222,13 @@ function viewerFaces(it, d, info, media, typing = null) {
   const inBack = (f) => !!f.background && (!f.person || f.person_source === 'suggested');
   const strange = list.filter((f) => f.stranger), known = list.filter((f) => !f.stranger);
   const front = known.filter((f) => !inBack(f)), back = known.filter(inBack);
-  const sec = h('div', { class: 'viewer-faces' }, known.length ? h('div', { class: 'small muted' }, `Faces (${known.length})`) : null, front.map((f) => row(f, !!typing && typing.face === f.id)),
-    missing.map((name) => h('div', { class: 'vface-missing' }, h('div', {}, h('b', {}, name), h('span', { class: 'small muted' }, ' · no face found')),
-      h('div', { class: 'row' }, h('button', { onclick: (e) => findFace(it, name, stage, media, d, redraw, e.currentTarget) }, 'Find face'),
-        infoTip(`${name} is tagged on this photo, but the app didn't find their face in it. It can look again more closely, or you show it where the face is.`)))),
+  const sec = h('div', { class: 'viewer-faces' }, known.length ? h('div', { class: 'small muted' }, `Who's in it (${known.length})`) : null, front.map((f) => row(f, !!typing && typing.face === f.id)),
+    missing.map((name) => h('div', { class: 'vface-missing' }, h('div', {}, h('b', {}, name), h('span', { class: 'small muted' }, ' · not found in the photo')),
+      h('div', { class: 'row' }, h('button', { onclick: (e) => findFace(it, name, stage, media, d, redraw, e.currentTarget) }, 'Show where'),
+        infoTip(`${name} is tagged on this photo, but the app didn't find them in it. It can look again more closely, or you show it where they are.`)))),
     back.length ? h('details', { class: 'vface-back', open: bgFacesOpen === it.id || back.some((f) => f.id === it.face_id || faceDrafts.has(f.id)),
       ontoggle: (e) => { if (e.currentTarget.open) bgFacesOpen = it.id; else if (bgFacesOpen === it.id) bgFacesOpen = null; } },
-    h('summary', { class: 'small muted' }, `${back.length === 1 ? '1 person' : `${back.length} people`} in the background`), back.map((f) => row(f, !!typing && typing.face === f.id))) : null,
+    h('summary', { class: 'small muted' }, `${back.length === 1 ? '1 more' : `${back.length} more`} in the background`), back.map((f) => row(f, !!typing && typing.face === f.id))) : null,
     strange.length ? h('details', { class: 'vface-back vface-strangers', open: strangersOpen === it.id || strange.some((f) => f.id === it.face_id || faceDrafts.has(f.id)),
       ontoggle: (e) => { if (e.currentTarget.open) strangersOpen = it.id; else if (strangersOpen === it.id) strangersOpen = null; } },
     h('summary', { class: 'small muted' }, plural(strange.length, 'stranger')), strange.map((f) => row(f, !!typing && typing.face === f.id))) : null);

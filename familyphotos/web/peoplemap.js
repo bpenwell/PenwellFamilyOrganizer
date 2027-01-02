@@ -181,10 +181,10 @@
     const find = h('input', { type: 'search', placeholder: 'Find someone', 'aria-label': 'Find someone on the map' });
     const map = h('div', { class: 'people-map' });
     put(v, h('main', { class: 'content' }, sub,
-      h('div', { class: 'row kin-bar' }, h('h2', {}, 'People map ', infoTip('Groups that are close together share family or many photos. A thicker line means closer. Partners, parents and children you add in someone\'s Details always stay together. A bigger picture means more photos.')), find, h('span', { class: 'small muted' }, 'The closer two groups stand, the more they have together. Drag to move, scroll to zoom.')),
+      h('div', { class: 'row kin-bar' }, h('h2', {}, 'Family map ', infoTip('Groups that are close together share family or many photos. A thicker line means closer. Partners, parents and children you add in someone\'s Details always stay together. A bigger picture means more photos.')), find, h('span', { class: 'small muted' }, 'The closer two groups stand, the more they have together. Drag to move, scroll to zoom.')),
       map));
     if (!r.groups.length) {
-      put(map, h('div', { class: 'empty' }, 'Nobody has a name yet. Name a face on the People page, and they show up here.'));
+      put(map, h('div', { class: 'empty' }, 'Nobody has a name yet. Add a name on the Family and friends page, and they show up here.'));
       return;
     }
     map.style.setProperty('--map-top', `${Math.round(map.getBoundingClientRect().top + window.scrollY)}px`);
@@ -215,7 +215,7 @@
       const known = from[0] && from.every((x) => key(x) === key(from[0])) ? from[0][0].toUpperCase() + from[0].slice(1) : '';
       const title = g.kind === 'family' ? coupleName(g.heads.length ? g.heads : g.people)
         : g.kind === 'relatives' ? (g.near ? `More of ${g.near}'s family` : 'More family')
-          : g.kind === 'around' ? (g.near ? `Often with ${g.near}` : 'More people') : known || titleNames(g.people);
+          : g.kind === 'around' ? (g.near ? `Often with ${g.near}` : 'Others') : known || titleNames(g.people);
       const sign = BACK * 21 * Math.ceil(title.length * 9.4 / 270) + 6;  // the name above it, as big as it gets
       const w = Math.max(x1 - x0, Math.min(270, title.length * 9.4) * BACK);
       list.forEach((b) => { b.group = i; b.x -= (x0 + x1) / 2; b.y -= (y0 - sign + y1) / 2; });

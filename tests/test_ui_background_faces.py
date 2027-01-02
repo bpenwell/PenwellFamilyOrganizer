@@ -26,7 +26,7 @@ def _photo_with_a_stranger(page):  # noqa: F811
 def test_background_folded_and_spinner_in_place_of_the_button(page):  # noqa: F811
     lib, a, b = _photo_with_a_stranger(page)
     assert page.locator(".vface:visible").count() == 1
-    page.click("summary:has-text('1 person in the background')")
+    page.click("summary:has-text('1 more in the background')")
     assert page.locator(".vface:visible").count() == 2
     held, checks = [], []
     page.route("**/api/faces/confirm", lambda r: held.append(r))
