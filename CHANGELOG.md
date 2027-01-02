@@ -2,6 +2,10 @@
 
 What you can do now, and what was fixed. The newest version is at the top.
 
+## 2.99.1 — 2027-01-02
+
+Fixed: on the Progress page, a step you reopened or marked done could jump back a moment later.
+
 ## 2.99.0 — 2026-12-31
 
 You can now archive or delete a photo right from the Slideshow.
