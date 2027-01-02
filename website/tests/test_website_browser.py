@@ -197,6 +197,7 @@ def test_an_ad_opens_the_page_with_its_own_words(shop):
     family, story, phone = "Enjoy your family's photos again, without putting them in the cloud.", "I made an app to search my dad's photos.", "Your phone is full. Keep your photos on a hard drive you own."
     for ref, head, where in (("", family, "/"), ("ad-story-2", story, "/"), ("ad-story-3", story, "/"), ("ad-storyx", family, "/"), ("ad-tapesx", family, "/"), ("ad-fuller", family, "/"),
                              ("ad-tapes-2", "You paid to digitize them. Now watch them.", "/"),
+                             ("ad-names", "Keep the names with your family's photos.", "/"),
                              ("ad-full", phone, "/phone-photos"), ("ad-full-2", phone, "/phone-photos"), ("ad-bill", phone, "/phone-photos")):
         page.goto(f"{url}/?ref={ref}")
         page.wait_for_function("(i => i.complete && i.naturalWidth)(document.querySelector('.heropic img'))")   # its picture is there
