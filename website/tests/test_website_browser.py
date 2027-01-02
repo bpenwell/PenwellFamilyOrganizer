@@ -200,10 +200,27 @@ def test_an_ad_opens_the_page_with_its_own_words(shop):
                              ("ad-names", "Keep the names with your family's photos.", "/"),
                              ("ad-full", phone, "/phone-photos"), ("ad-full-2", phone, "/phone-photos"), ("ad-bill", phone, "/phone-photos")):
         page.goto(f"{url}/?ref={ref}")
-        page.wait_for_function("(i => i.complete && i.naturalWidth)(document.querySelector('.heropic img'))")   # its picture is there
+        top, own = ".hero .heropic", ref.startswith(("ad-tapes-", "ad-names")) or where != "/"   # these ads have a picture of their own; the others show the app
+        assert page.locator(top + (" img" if own else " video.demo")).count() == 1 and page.locator("video.demo").count() == 1
+        if own:
+            page.wait_for_function("(i => i.complete && i.naturalWidth)(document.querySelector('.hero .heropic img'))")   # its picture is there
         assert " ".join(page.inner_text(".hero h1").split()) == head and page.url == f"{url}{where}?ref={ref}"
         main = page.locator(".hero .cta .btn.big")
         assert (main.inner_text(), main.get_attribute("href")) == (("Download it free", "download#start") if where == "/" else ("Get the full app, $39", "prices#pricing"))
+
+
+@pytest.mark.parametrize("ref", ["", "ad-story-3", "ad-names", "ad-tapes"])
+def test_the_download_button_shows_without_scrolling_on_a_small_laptop(shop, ref):
+    """1366 x 625 is what a browser leaves of a 1366 x 768 screen. Most visitors never scroll, so what the app does and the button are there at once."""
+    app, page, url = shop
+    page.set_viewport_size({"width": 1366, "height": 625})
+    page.goto(f"{url}/?ref={ref}")
+    page.evaluate("document.fonts.ready")
+    box = page.locator(".hero .cta .btn.big").bounding_box()
+    assert box["y"] + box["height"] <= 625
+    if ref in ("", "ad-story-3"):
+        assert "Name someone once, and the app looks for them in your other photos." in page.inner_text(".hero .lead")
+        page.wait_for_function("!document.querySelector('.hero video.demo').paused")   # plays by itself
 
 
 def test_old_links_to_the_prices_lead_to_their_page(shop):

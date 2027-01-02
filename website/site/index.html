@@ -19,6 +19,7 @@
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="preload" href="assets/roboto-slab-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="demo.jpg" as="image">
 <link rel="stylesheet" href="styles.css">
 <script src="analytics.js"></script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Hand-Down Drive", "operatingSystem": "Windows 10, Windows 11, macOS 15, Linux", "applicationCategory": "MultimediaApplication", "description": "Name your family and friends, and the app looks for them in the photos on your computer or hard drive."}</script>
@@ -38,17 +39,17 @@ else if (location.hash === "#guides") location.replace("/blog" + location.search
     <div>
       <span class="kicker">From Ben. My dad and I built this.</span>
       <h1>Enjoy your family's photos again, <em>without putting them in the cloud.</em></h1>
-      <p class="lead">See Grandma through the years, and the kids when they were small. Then gather the family and enjoy them together.</p>
-      <p id="hero-story"><span id="hero-whose">We had</span> about 40,000 photos of us growing up, and I never went through them. Now it's easy, and it has brought us together, smiling and laughing over the memories.</p>
+      <p class="lead">Name someone once, and the app looks for them in your other photos. See Grandma through the years, and the kids when they were small.</p>
       <div class="cta">
         <a class="btn big" data-dl="hero" href="download#start" data-track="cta_clicked" data-track-cta="hero_download">Download it free</a>
       </div>
       <p class="under-cta"><b>Free to try</b> with a free account: just your email, no password. <span id="hero-needs">The full app is</span> <b><span data-price>$39</span>, with no monthly bill</b>.</p>
       <p class="under-cta">For photos already on a Windows, Mac or Linux computer, or on a hard drive.</p>
+      <p id="hero-story"><span id="hero-whose">We had</span> about 40,000 photos of us growing up, and I never went through them. Now it's easy, and it has brought us together, smiling and laughing over the memories.</p>
     </div>
-    <figure class="heropic">
-      <img src="assets/hero-family.jpg" width="960" height="720" alt="A drawn stack of old family photos beside a hard drive labeled Family photos. In the top one, two children and an older man stand on a lake dock, and the small boy has the name Me." fetchpriority="high">
-    </figure>
+    <figure class="heropic"><video class="demo" muted loop playsinline controls preload="none" poster="demo.jpg" width="1280" height="720"
+      aria-label="The app, shown with drawn sample pictures: naming someone once, seeing the photos of them, then searching for Grandpa at the lake 1994."><source src="demo.mp4" type="video/mp4"></video>
+      <figcaption class="fine">The real app with a drawn sample family. We don't show anyone's private photos.</figcaption></figure>
   </div>
 </section>
 <script src="hero.js"></script>
@@ -64,11 +65,12 @@ else if (location.hash === "#guides") location.replace("/blog" + location.search
         <li><b>Search for any of them.</b> See the photos it finds, and take out the ones it got wrong.</li>
       </ol>
     </div>
-    <figure><video class="demo" muted loop playsinline controls preload="none" poster="demo.jpg" width="1280" height="720"
-      aria-label="The app, shown with drawn sample pictures: naming someone once, seeing the photos of them, then searching for Grandpa at the lake 1994."><source src="demo.mp4" type="video/mp4"></video>
-      <figcaption class="fine">The real app with a drawn sample family. We don't show anyone's private photos.</figcaption></figure>
+    <figure class="heropic">
+      <img src="assets/hero-family.jpg" width="960" height="720" alt="A drawn stack of old family photos beside a hard drive labeled Family photos. In the top one, two children and an older man stand on a lake dock, and the small boy has the name Me." loading="lazy">
+    </figure>
   </div>
 </section>
+<script>window.kHow && kHow(document.querySelector("#how figure"));</script>
 
 <section data-part="what">
   <div class="wrap">
