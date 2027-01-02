@@ -241,6 +241,16 @@ def test_devices(agent, device):
     assert numbers.device_of(agent) == device
 
 
+@pytest.mark.parametrize("agent,touch,tablet", [("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", True, 1), ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", False, 0),
+                                                ("Mozilla/5.0 (Linux; Android 16; SM-X710) Chrome/140 Safari/537.36", True, 1), (PHONE, True, 0), (BROWSER["User-Agent"], True, 0)])
+def test_a_tablet_is_counted_beside_the_phones(app, agent, touch, tablet):
+    """It can't run the app, and an iPad says it's a Mac."""
+    call(app, "POST", "/api/hit", {"event": "visit", "ref": "ad-story-3", "touch": touch}, {**BROWSER, "User-Agent": agent})
+    d = page(app)
+    (row,) = [r for r in d["refs"] if r["ref"]]
+    assert (row["tablet"], d["totals"]["on-tablet"]) == (tablet, tablet) and row["phone"] >= tablet and row["phone"] + row["computer"] == row["visits"] == 1
+
+
 def test_each_ad_shows_how_far_its_visitors_got(app):
     app.s.tiers["sales_open"] = False   # the launch list is only open until then
     def came(agent, ref, *steps):
@@ -253,7 +263,7 @@ def test_each_ad_shows_how_far_its_visitors_got(app):
         call(app, "POST", "/api/waitlist", {"platform": platform, "email": f"{platform}@example.com", "consent": True, "ref": "ad-tapes"}, BROWSER)
     d = page(app)
     rows = {r.pop("ref"): r for r in d["refs"]}
-    assert rows["ad-tapes"] == {"visits": 2, "computer": 1, "phone": 1, "sent": 1, "video": 1, "pricing": 1, "opened": 1, "download": 1, "waitlist": 2, "waitlist_windows": 1,
+    assert rows["ad-tapes"] == {"visits": 2, "computer": 1, "phone": 1, "tablet": 0, "sent": 1, "video": 1, "pricing": 1, "opened": 1, "download": 1, "checkouts": 0, "waitlist": 2, "waitlist_windows": 1,
                                 "orders": 0, "revenue": 0}
     assert (rows[""]["visits"], rows[""]["phone"], rows[""]["pricing"], rows[""]["opened"], rows[""]["waitlist"]) == (1, 1, 1, 1, 0)
     assert d["totals"]["on-phone"] == 2 and d["totals"]["video"] == 1
@@ -426,6 +436,18 @@ def test_ref_is_kept_with_the_order_and_the_sign_up(app):
     assert sent["order_fulfilled"]["ref"] == "ask-leo" and sent["order_fulfilled"]["live"] is False
 
 
+def test_each_link_shows_who_went_to_pay(app):
+    """Paid or not; never an order of the owner's, a test one, or one of another link."""
+    for who, ref, live, pays in (("a", "ad-story-3", True, True), ("b", "ad-story-3", True, False), ("c", "", True, False), ("d", "mine", True, False), ("e", "ad-tapes", False, False)):
+        _, out = call(app, "POST", "/api/checkout", {"tier": "family", "email": f"{who}@example.com", "ref": ref}, BROWSER)
+        app.store.orders[out["session"]]["live"] = live
+        if pays:
+            app.fulfill(out["session"])
+    d = page(app)
+    assert {r["ref"]: (r["checkouts"], r["orders"]) for r in d["refs"]} == {"ad-story-3": (2, 1), "": (1, 0)}
+    assert d["totals"]["checkouts"] == 3   # the same ones, all links together
+
+
 # ---- the owner's own visits ----
 def from_ip(ip):
     return {**BROWSER, "X-Viewer-Ip": ip}
@@ -522,7 +544,7 @@ def test_only_real_paid_orders_are_money(app):
     assert s["left"] == round(3757 - .1 - 143.1) == 3614      # one kept sale, less Stripe's fee on the refunded one
     assert d["goal"]["first_order"] == numbers.day_of(time.time())
     assert d["totals"]["checkouts"] == 3   # o1, o4, o5
-    assert d["refs"][0] == {"ref": "ask-leo", "visits": 0, "computer": 0, "phone": 0, "sent": 0, "video": 0, "pricing": 0, "opened": 0, "download": 0, "waitlist": 0,
+    assert d["refs"][0] == {"ref": "ask-leo", "visits": 0, "computer": 0, "phone": 0, "tablet": 0, "sent": 0, "video": 0, "pricing": 0, "opened": 0, "download": 0, "checkouts": 1, "waitlist": 0,
                             "waitlist_windows": 0, "orders": 1, "revenue": 3900}
 
 

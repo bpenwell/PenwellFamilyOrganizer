@@ -258,6 +258,11 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
 * **Links you post** can end in `?ref=name` (small letters, digits and dashes, up to 20). The name is kept with a sign-up and an order,
   so the page can say which link sold something. The first 40 names a day are kept apart. Each step is counted under the link's name too
   (`ref:<name>:<event>`), and a visit also as `on-windows`, `on-phone`, `on-mac` or `on-other`, told from the browser's User-Agent.
+  `on-tablet` is counted beside `on-phone` (from January 2, 2027): a tablet can't run the app, but an iPad's browser says it's a Mac, so an ad for computers only may still reach it.
+* **From visit to order** has a list of the links: pick one, and the steps are of its visits alone, up to "Went to pay" (orders made with that name, paid or not) and "Paid". New free
+  accounts are only in the steps of all links: the app doesn't know which link brought somebody, and the privacy page promises that.
+* **Meta's "landing page views"** say nothing here: Meta counts them with its pixel, which this site doesn't have, or in its own in-app browser, which an ad shown on computers only
+  doesn't open in. What is left is an estimate. Compare an ad's link clicks with the visits of its `?ref=` name.
 * **Ads** use the names `ad-full`, `ad-tapes`, `ad-story`, `ad-bill` and `ad-names`, with `-2`, `-3`… for a later round. The home page tells the maker's own story
   (free download); `site/hero.js` puts the words and picture of `ad-story` ("my dad's photos"), `ad-names` ("Keep the names") and `ad-tapes` at the top; `ad-full` and `ad-bill` are sent on to `/phone-photos` (`PAGE_ADDRESS_JS` in `infra/`, and `dev_server.py`).
   Each page is for one kind of visitor and has one main button: keep it that way, and give a new audience a page of its own instead of another part on the home page. The ads' own pictures are in `site/assets/ads/`, where Meta fetches them from (no page links to them). There is no advertising pixel on the site: ads are judged from these counts.

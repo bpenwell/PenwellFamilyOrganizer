@@ -8,6 +8,7 @@ const ownDevice = (v) => { try { if (v) localStorage.setItem(MINE, v); return lo
 const VIEW = "handdowndrive-numbers-view";
 const RANGE = "handdowndrive-numbers-days", RANGES = [1, 7, 30, 90];
 let token = null, view = null, days = 30, data = null, asked = 0;
+let pathOf = null;   // the link whose steps are shown, null for all of them: kept while other days are looked at
 try { token = localStorage.getItem(KEY); view = localStorage.getItem(VIEW); const d = Number(localStorage.getItem(RANGE)); if (RANGES.includes(d)) days = d; } catch (e) { /* a private window: signed in until it closes */ }
 
 // Everything is built from text nodes, so a name in the data can never become part of the page's code.
@@ -168,22 +169,16 @@ const NOTE = { question: "Someone had a question", import_ok: "Phone import work
 
 function drawSlice(d) {
   const t = d.totals, s = d.sales, out = [];
-  const opened = t.buy + t.waitbox, was = d.before || {}, hourly = d.days === 1;
+  const was = d.before || {}, hourly = d.days === 1;
   out.push(part("visits", "Visits and orders", d));
   if (d.hours_since) out.push(el("div", { class: "box soft" }, hint(`Visits are counted by the hour since ${slot(d.hours_since)}, so this isn't a full 24 hours yet. Orders and sign-ups are all here.`)));
-  const steps = [["Visits", t.visit], ["Saw the prices", t.pricing], ["Pressed download", t.download], ["Made a free account", t.accounts], ["Pressed a buy or waitlist button", opened], ["Joined the waitlist", t.waitlist], ["Went to pay", t.checkouts], ["Paid", s.orders]];
-  const share = (n) => t.visit >= d.few ? pct(n / t.visit) : "too few to judge";
   out.push(el("div", { class: "row fifths" },
     tile("Visits", num(t.visit), than(d, t.visit, was.visit, num) || hint("Someone who comes back counts again")),
     tile("Free app downloads", num(t.download), than(d, t.download, was.download, num) || hint("Presses of the button"), hint(`${plural(t.accounts, "person", "people")} signed in with a new account`)),
     tile("Joined the waitlist", of(t.waitlist, t.visit), than(d, t.waitlist, was.waitlist, num) || hint(rate(t.waitlist, t.visit, d.few))),
     tile("Ordered", of(s.orders, t.visit), than(d, s.orders, was.orders, num) || hint(rate(s.orders, t.visit, d.few))),
     tile("Money in", usd(s.revenue), hint(`${plural(s.orders, "order")}${s.upgrades ? ` and ${plural(s.upgrades, "move")} to Family` : ""}, without sales tax`), s.revenue === was.revenue ? null : than(d, s.revenue, was.revenue, usd))));
-  out.push(el("section", { class: "box" }, el("h3", {}, "From visit to order"),
-    el("p", { class: "sub" }, t.visit >= d.few ? "The share beside each step is of all visits." : `Shares show from ${d.few} visits.`),
-    bars(steps.map(([name, value]) => ({ name, value, label: num(value), share: name !== "Visits" && t.visit >= d.few ? share(value) : null, tip: name === "Visits" ? num(value) : `${num(value)} · ${share(value)}` })), { max: Math.max(...steps.map((x) => x[1])), what: "Steps from visit to order" }),
-    asTable(table(["Step", "#Count", "#Of visits"], steps.map(([n, v], i) => [n, num(v), i ? share(v) : ""]))),
-    more("About these counts", hint("Visits are counted, not people: someone who comes back counts again. People whose browser asks not to be tracked aren't counted as visits, so the shares can look a little high. A download is a press of the button: we can't see whether the app was opened. Your own visits are left out, see the end of this page."))));
+  out.push(path(d));
   out.push(pressed(d));
   const daily = asTable(table([hourly ? "Hour" : "Day", "#Visits", "#Sign-ups", "#Downloads", "#New accounts", "#Went to pay", "#Orders"], d.series.slice().reverse().map((x) => [slot(x.day), num(x.visit), num(x.waitlist), num(x.download), num(x.accounts), num(x.checkouts), num(x.orders)])));
   daily.querySelector("summary").textContent = `Show every ${hourly ? "hour" : "day"} as a table`;
@@ -191,11 +186,11 @@ function drawSlice(d) {
     el("div", {}, el("h3", {}, hourly ? "Downloads per hour" : "Downloads per day"), columns(d.series, "download", "download"))), daily));
   out.push(el("section", { class: "box links" }, el("h3", {}, "Where people came from"),
     el("p", { class: "sub" }, "The ?ref= name in each link you post, and how far people from it got. The app needs a computer, so compare links on that column. A phone visitor may still have one at home."),
-    d.refs.length ? lean(["Link", "#Visits", "#On a computer", "#On a phone", "#Sent to a computer", "#Watched a video", "#Saw the prices", "#Opened the box", "#Pressed download", "#Joined", "#Joined for opening day", "#Orders", "#Money in"],
-      d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.computer), num(r.phone), num(r.sent), num(r.video), num(r.pricing), num(r.opened), num(r.download), num(r.waitlist), num(r.waitlist_windows), num(r.orders), usd(r.revenue)])) : hint("Nobody yet."),
+    d.refs.length ? lean(["Link", "#Visits", "#On a computer", "#On a phone or tablet", "#Of those, a tablet", "#Sent to a computer", "#Watched a video", "#Saw the prices", "#Opened the box", "#Pressed download", "#Joined", "#Joined for opening day", "#Orders", "#Money in"],
+      d.refs.map((r) => [r.ref || "No name in the link", num(r.visits), num(r.computer), num(r.phone), num(r.tablet), num(r.sent), num(r.video), num(r.pricing), num(r.opened), num(r.download), num(r.waitlist), num(r.waitlist_windows), num(r.orders), usd(r.revenue)])) : hint("Nobody yet."),
     more("About these counts", hint("\"The box\" is the waitlist box, and until January 1, 2027 the order box. Since then one press on a buy button goes straight to the payment page, so more people \"went to pay\" than before. Devices, videos and boxes are counted by link from December 24, 2026, and \"Sent to a computer\" from December 25. Until January 1, 2027 that was the phone's own share menu; since then it is the download link we email. When they open it there, that is one more visit from the same link. Since then \"Download it free\" also starts the download by itself, so more people \"pressed download\" than before."))));
   out.push(el("div", { class: "row thirds" },
-    box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Mac or iPad", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)], ["Asked for the download link on a phone", num(t.sent)]].filter((r) => r[1] !== "0"))),
+    box("What visitors were on", "Each visit counts once.", table(["Device", "#Visits"], [["Windows computer", num(t["on-windows"])], ["Phone or tablet", num(t["on-phone"])], ["Of those, a tablet", num(t["on-tablet"])], ["Mac", num(t["on-mac"])], ["Something else", num(t["on-other"])], ["Watched a video for 10 seconds", num(t.video)], ["Asked for the download link on a phone", num(t.sent)]].filter((r) => r[1] !== "0"))),
     box("What the waitlist wants", "Everyone waiting, whenever they joined. One person can select several.", d.waitlist.wants.length ? table(["Selected", "#People"], d.waitlist.wants.map((w) => [w.name, num(w.count)])) : hint("Nobody has selected anything yet.")),
     box("The app out there", "Rough counts. None says who.", table(["What", "#Count"], [["Download pressed on the site", num(t.download)], ["Weekly check-ins from computers with a key", num(t.app)], ["Downloads from GitHub, all time", el("span", { id: "gh" }, "…")]]),
       hint("GitHub's count also includes updates and our own tests."))));
@@ -263,6 +258,27 @@ function drawPages(rows) {
       all.map((r) => [r.ref, PAGE[r.page], r.device === "pc" ? "Computer" : "Phone", v(r, "open"), v(r, "did"), v(r, "s50"), v(r, "s100"), v(r, "t30"),
         num(r.page === "download" ? r.steps["b-download"] || 0 : ["hero-download", "price-download", "end-download", "page-download", "try-first", "try-first-order"].reduce((s, k) => s + (r.steps["b-" + k] || 0), 0))]))));   // every link here was opened
   return out;
+}
+
+// From visit to order, for everybody or for one link. A free account can't be told apart by link: the app doesn't know which one brought somebody.
+function path(d) {
+  const t = d.totals, all = [["Visits", t.visit], ["Saw the prices", t.pricing], ["Pressed download", t.download], ["Made a free account", t.accounts], ["Pressed a buy or waitlist button", t.buy + t.waitbox],
+    ["Joined the waitlist", t.waitlist], ["Went to pay", t.checkouts], ["Paid", d.sales.orders]];
+  const one = (r) => [["Visits", r.visits], ["Saw the prices", r.pricing], ["Pressed download", r.download], ["Pressed a buy or waitlist button", r.opened], ["Joined the waitlist", r.waitlist], ["Went to pay", r.checkouts], ["Paid", r.orders]];
+  const links = d.refs.filter((r) => r.visits).sort((a, b) => b.visits - a.visits), body = el("div", {});
+  const draw = (row) => {
+    const steps = row ? one(row) : all, visits = steps[0][1], enough = visits >= d.few, share = (n) => enough ? pct(n / visits) : "too few to judge";
+    body.replaceChildren(el("p", { class: "sub" }, enough ? `The share beside each step is of ${row ? "this link's" : "all"} visits.` : `Shares show from ${d.few} visits.`),
+      bars(steps.map(([name, value], i) => ({ name, value, label: num(value), share: i && enough ? share(value) : null, tip: i ? `${num(value)} · ${share(value)}` : num(value) })), { max: Math.max(...steps.map((x) => x[1])), what: "Steps from visit to order" }),
+      row ? hint("New free accounts aren't here: the app doesn't know which link brought somebody.") : "",
+      asTable(table(["Step", "#Count", "#Of visits"], steps.map(([n, v], i) => [n, num(v), i ? share(v) : ""]))));
+  };
+  const found = links.find((r) => r.ref === pathOf);
+  const pick = el("select", { "aria-label": "Link", onchange: (e) => { pathOf = e.target.value === "all" ? null : e.target.value.slice(1); draw(links.find((r) => r.ref === pathOf)); } },
+    el("option", { value: "all" }, "All links"), links.map((r) => el("option", { value: "=" + r.ref, selected: r === found }, `${r.ref || "No name in the link"} (${plural(r.visits, "visit")})`)));
+  draw(found);
+  return el("section", { class: "box path" }, el("div", { class: "path-top" }, el("h3", {}, "From visit to order"), links.length ? pick : null), body,
+    more("About these counts", hint("Visits are counted, not people: someone who comes back counts again. People whose browser asks not to be tracked aren't counted as visits, so the shares can look a little high. A download is a press of the button. Opening the app shows as a new free account, once somebody signs in. Your own visits are left out, see the end of this page.")));
 }
 
 // Each press of a buy or waitlist button by itself, so the owner can tell their own from a visitor's.

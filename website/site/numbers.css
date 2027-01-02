@@ -130,6 +130,10 @@ body.numbers {
 .tip b { display: block; }
 .numbers .stale { opacity: .55; }
 
+/* whose steps: everybody's, or one link's */
+.numbers .path-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-bottom: 6px; }
+.numbers .path-top select { max-width: 100%; min-height: 44px; font: 16px var(--sans); padding: 8px 12px; border: 1px solid var(--axis); border-radius: 8px; background: var(--card); color: var(--text); }
+
 @media (max-width: 960px) { .numbers .row { grid-template-columns: repeat(2, minmax(0, 1fr)); } .numbers .row.fifths { grid-template-columns: repeat(2, minmax(0, 1fr)); } .numbers .fifths .tile:first-child { grid-column: 1 / -1; } .numbers .row.two, .numbers .row.thirds { grid-template-columns: minmax(0, 1fr); } .numbers .facts-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .numbers .pair { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) {
