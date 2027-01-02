@@ -112,7 +112,7 @@ python website/waitlist_export.py --local                    # the local test si
 
 ## Licence keys
 
-No accounts and no passwords. Paying emails the buyer a **licence key** and a link to their **keys page**.
+No passwords. A free account is an email address somebody opened a link on ([docs/licensing.md](../docs/licensing.md), Signing in). Paying emails the buyer a **licence key** and a link to their **keys page**.
 
 ```
 KS1.<payload>.<signature>      both base64url; payload is JSON:
@@ -127,7 +127,7 @@ the `cryptography` package.
 
 * **Keys page.** Opened from an emailed link (`account.html#link=…`, 7 days), which the page swaps for a
   30-day session in the browser tab. "Email me a link" sends a fresh one (at most one per 10 minutes, and
-  the same answer whether or not the email has keys). "Sign out everywhere" ends every link and session.
+  the same answer whether or not the email has keys; an address we don't know gets a link that makes a free account). "Sign out everywhere" ends every link and session.
 * **Personal to Family** (`upgrades.py`). The keys page offers Family for the difference between today's two prices (while a deal makes both cost the same, the move is free: one press, no payment page, an order of $0). The key keeps its id and its
   computers and is signed again with the bigger plan, so the old text and the new one both work and nobody is locked out. It is a Family key
   while one of the payments for the move stands. If the first payment is refunded too, the key stops and the owner gets a "REFUND NEEDED" email

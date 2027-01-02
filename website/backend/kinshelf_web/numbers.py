@@ -35,7 +35,7 @@ import uuid
 from pathlib import Path
 
 from . import auth
-from .waitlist import LAUNCH, LINK, PLATFORMS, TIPS, RateLimit, client_ip
+from .waitlist import ACCOUNT, LAUNCH, LINK, PLATFORMS, TIPS, RateLimit, client_ip
 
 COSTS_FILE = Path(__file__).resolve().parent.parent / "costs.json"
 DAY_OFFSET = -8 * 3600         # days start at midnight in Seattle (winter time all year; Lambda may have no time zone data)
@@ -58,7 +58,7 @@ BUTTONS = ("hero-download", "price-download", "end-download", "hero-key", "end-k
            "price-gift", "to-phone", "to-home", "to-drive", "try-first", "try-first-order", "download", "send-link", "order", "pay", "page-download", "page-how",
            "gift-download", "keys-viewer", "thanks-viewer")
 PARTS = ("top", "how", "what", "safe", "price", "questions", "keys", "drives", "steps", "trouble", "end")   # data-part on a page, in the order of the page there
-QUESTIONS = ("why", "change", "warning", "upload", "phone", "family", "space", "auto", "icloud", "tried", "see", "family-keys", "gift", "mac", "offline", "drive", "blocked", "ntfs")
+QUESTIONS = ("why", "change", "warning", "upload", "phone", "family", "space", "auto", "icloud", "tried", "see", "account", "family-keys", "gift", "mac", "offline", "drive", "blocked", "ntfs")
 PAGE_STEPS = frozenset(["open", "did", "s25", "s50", "s75", "s100", "t10", "t30", "t60", "t180", "video",
                         *("at-" + p for p in PARTS), *("b-" + b for b in BUTTONS), *("q-" + q for q in QUESTIONS)])
 DEVICES = ("windows", "phone", "mac", "other")   # what a visit was on, told from the browser's User-Agent and counted as on-<device>
@@ -160,7 +160,7 @@ def is_owner(session_key, token, kind="owner"):
 
 # ---- the sums ----
 def _blank_day(day):
-    return {"day": day, **{h: 0 for h in HITS}, **{"on-" + d: 0 for d in DEVICES}, "app": 0, "waitlist": 0, "checkouts": 0, "orders": 0}
+    return {"day": day, **{h: 0 for h in HITS}, **{"on-" + d: 0 for d in DEVICES}, "app": 0, "accounts": 0, "waitlist": 0, "checkouts": 0, "orders": 0}
 
 
 def _kinds(tiers, costs):
@@ -215,9 +215,16 @@ def summarize(raw, settings, costs, days, now):
     unnamed = {k: sum(d[e] for d in series.values() for e in events) - sum(r[k] for r in refs.values()) for k, events in totals.items()}
     ref_row("").update({k: max(0, n) for k, n in unnamed.items()})
 
-    own = {"waitlist": 0, "orders": 0}
+    own, accounts = {"waitlist": 0, "orders": 0}, 0
     for w in raw["waitlist"] or []:
         if w["platform"] in (TIPS, LINK):   # asked for the download, and waits for nothing
+            continue
+        if w["platform"] == ACCOUNT:   # signed in to the app, or on the website
+            if w.get("ref") != OWN:
+                accounts += 1
+                day = day_of(w.get("joined_at", 0))
+                if day in series:
+                    series[day]["accounts"] += 1
             continue
         if w.get("ref") == OWN:
             own["waitlist"] += 1
@@ -309,6 +316,7 @@ def summarize(raw, settings, costs, days, now):
                      "lists": [{"name": PLATFORMS.get(k, k), "count": n} for k, n in lists.items()],
                      "wants": [{"name": _want_name(settings.tiers, k), "count": n}
                                for k, n in sorted(wants.items(), key=lambda x: (-x[1], x[0]))]},
+        "accounts": {"readable": raw["waitlist"] is not None, "total": accounts},
         "own": own, "sales": sold, "kinds": kinds, "ads": ads,
         "rules": {"drive": costs["min_drive_margin"], "after_ads": costs["min_margin_after_ads"]},
         "to_ship": {"count": len(to_ship), "promise": SHIP_DAYS,

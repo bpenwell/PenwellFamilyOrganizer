@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in to the app – Hand-Down Drive</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#fffaf0">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar"><div class="wrap"><a class="brand" href="/"><img src="assets/logo.svg" alt="">Hand-Down Drive</a></div></header>
+<main id="main" class="page">
+  <div class="narrow" style="width:min(620px,100% - 40px)">
+    <div class="panel">
+      <h1 id="si-title" tabindex="-1">One moment…</h1>
+      <p id="si-text" role="status"></p>
+      <div id="si-ask" class="hidden">
+        <p><button class="btn big" id="si-yes" type="button">Yes, sign me in</button></p>
+        <p class="fine">Wasn't it you? <button class="linkish" id="si-no" type="button">It wasn't me</button></p>
+      </div>
+      <p class="hidden" id="si-retry"><button class="btn" type="button">Try again</button></p>
+      <p class="msg bad" id="si-msg" role="status"></p>
+    </div>
+    <p class="fine" style="margin-top:34px">Stuck? Write to <a href="mailto:ben@handdowndrive.com">ben@handdowndrive.com</a>. Ben, who makes Hand-Down Drive, answers within 2 working days.</p>
+  </div>
+</main>
+<footer><div class="wrap"><span>© Hand-Down Drive</span><span><a href="/">Home</a> · <a href="/#faq">Help</a> · <a href="contact">Contact</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · <a href="refunds">Refunds &amp; shipping</a></span></div></footer>
+<script src="signin.js"></script>
+</body></html>

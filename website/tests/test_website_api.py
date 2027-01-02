@@ -117,13 +117,14 @@ def test_keys_page_opens_from_the_emailed_link(app):
 def test_link_email_is_throttled_and_says_nothing(app):
     buy(app)
     n = len(app.mail.sent)
-    assert call(app, "POST", "/api/link", {"email": "nobody@example.com"})[0] == 200
-    assert call(app, "POST", "/api/link", {"email": "junk"})[0] == 200
-    assert len(app.mail.sent) == n
+    assert call(app, "POST", "/api/link", {"email": "junk"}) == (200, {"ok": True}) and len(app.mail.sent) == n
     call(app, "POST", "/api/link", {"email": "Owner@Example.com "})
     call(app, "POST", "/api/link", {"email": "owner@example.com"})  # throttled
     assert len(app.mail.sent) == n + 1 and last_mail(app, "owner@example.com")["subject"] == "Your Hand-Down Drive keys"
     session(app, "owner@example.com")
+    # an address we don't know gets the same answer, and a link that makes a free account (test_website_accounts.py)
+    assert call(app, "POST", "/api/link", {"email": "nobody@example.com"}) == (200, {"ok": True})
+    assert last_mail(app, "nobody@example.com")["subject"] == "Your free Hand-Down Drive account"
 
 
 def test_invites_up_to_the_plan_limit(app):
@@ -895,7 +896,7 @@ def test_the_key_emails_say_the_same_as_html(presale):
         assert m["to"] in words and any("/account#link=" in u for u in links) and "Get my key" in words
         for url in re.findall(r"https?://\S+", m["text"]):
             assert url in links
-        for said in ("Unlock everything", "Email me a link", "Unlock Hand-Down Drive?", "Paste the key instead", "Save key", "Approve", "2 of your computers", "7 days", "two drives", SELLER):
+        for said in ("Unlock everything", "Email me a link", "Open the new one from us", "Paste the key instead", "Save key", "2 of your computers", "7 days", "two drives", SELLER):
             assert said in words
         assert ("pre-order" in words) is presale and ("Run anyway" in words) is not presale and ("Open Anyway" in words) is not presale
         pictures = re.findall(r'<img src="https://shop\.example/(assets/[^"]+)"', m["html"])

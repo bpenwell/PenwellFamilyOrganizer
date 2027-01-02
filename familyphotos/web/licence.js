@@ -226,6 +226,7 @@ window.licencePanel = async (box) => {
       h('div', { class: 'small muted' }, `Works on ${plural(k.pcs || 2, 'computer')} of yours, with any drives and any photos.`),
       h('div', { class: 'small' }, saved),
       showKey(remove)) : null,
+    window.accountLine(),
     ok ? null : h('p', { class: 'muted small' }, st.unlocked ? 'Bought a key? Enter it here so it\'s ready when a later version asks for it.' : NEEDS_KEY),
     st.key_problem ? h('p', { class: 'warn small' }, st.key_problem) : null,
     ok ? h('div', { class: 'licence-more' },
@@ -298,7 +299,7 @@ window.askForKey = async () => {
         h('button', { class: 'primary', onclick: async () => { if (await keepOnDrive()) close(); } }, 'Keep it on the drive')], 'licence-ask');
     return;
   }
-  if (choose) { chooseVersion(st); return; }
+  if (choose) { if (!window.justSignedIn || keyElsewhere(st)) chooseVersion(st); return; }
   const field = keyField();
   modal('Enter your product key', h('div', {},
     st.key_problem ? h('p', { class: 'warn' }, st.key_problem) : null,
@@ -372,7 +373,7 @@ function unlockPage(box, st) {
   const get = h('section', { class: 'panel' }, h('h3', {}, 'Get a key'), plans, buy,
     h('p', { class: 'muted small' }, 'Your key is kept on this drive, so your other computer has it too.'));
   const have = h('section', { class: 'panel licence-viewer' }, h('h3', {}, keyElsewhere(st) ? 'Move your key here' : 'Already bought?'), unlockWays(st, () => window.licencePanel(box)),
-    st.has_key ? h('button', { onclick: () => removeKey(() => window.licencePanel(box)) }, 'Remove key') : null);
+    st.has_key ? h('button', { onclick: () => removeKey(() => window.licencePanel(box)) }, 'Remove key') : null, window.accountLine());
   put(box, h('div', { class: 'unlock-page' },
     h('h2', {}, 'Unlock everything'),
     h('p', { class: 'unlock-lead' }, 'Name everyone and write down the stories while someone still remembers them. You pay once, with no monthly bill.'),

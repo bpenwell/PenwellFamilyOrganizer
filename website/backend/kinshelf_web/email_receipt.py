@@ -92,11 +92,11 @@ def _use_the_key(s, email):
     who = f'<b style="color:{RUST}">{escape(email)}</b>'
     unlock = [
         ("Type your email address in the app",
-         f"When it asks for a key, type {who} and click <b>Email me a link</b>."
+         f"When it asks for your email, type {who} and click <b>Email me a link</b>."
          f'<br><span style="font-size:14px;line-height:21px;color:{SOFT}">If it doesn\'t ask, click <b>Unlock everything</b> at '
          "the top.</span>"),
         ("Then check your email",
-         "Open the new one called <b>Unlock Hand-Down Drive?</b> Click the link in it, then <b>Approve</b>. The app "
+         "Open the new one from us. Click the link in it, then press the button on the page. The app "
          "unlocks by itself, and you can bring in photos from your phone, name everyone, add stories and tags, fix dates and clean up.")]
     if s.tiers.get("presale"):
         return ("Download it free",

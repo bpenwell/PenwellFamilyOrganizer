@@ -288,7 +288,7 @@ def is_start_here(path: str) -> bool:
 def _start_here(there: list[str], no_mac: bool = False) -> str:
     """`there`: the apps at the top of the copy. `no_mac`: the drive is in a format a Mac can't change (platforms.not_for_a_mac)."""
     get = "  Get the Hand-Down Drive app at handdowndrive.com, then open this drive with it.\n"
-    free = "  Looking, searching and playing need no key and no account."
+    free = "  Looking, searching and playing are free. The app asks for an email address the first time."
     mac = "  The app can't open this drive on a Mac, because a Mac can't change it. You can still look at the photos in the folders.\n"
     exe = next((n for n in there if n.lower().endswith(".exe")), None)
     windows = (f"  Double-click {exe} next to this file.\n" if exe else get) + free

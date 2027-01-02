@@ -132,8 +132,9 @@ function drawNow(d) {
       el("div", { class: "hero-n" }, g.first_order ? "Done" : g.days_left > 0 ? `${plural(g.days_left, "day")} left` : g.days_left === 0 ? "Today" : `${plural(-g.days_left, "day")} past`)),
     el("div", {}, g.first_order ? state(true, `First order on ${day(g.first_order)}`) : hint("No real order yet."),
       hint(d.sales_open ? "The site is on sale, taking real money." : `The site only takes waitlist sign-ups. Payments are ${d.payments === "live" ? "set up for real money" : "in test mode"}.`)));
-  $("#now").replaceChildren(goal, el("div", { class: "row" },
+  $("#now").replaceChildren(goal, el("div", { class: "row fifths" },
     tile("On the waitlist", d.waitlist.readable ? num(d.waitlist.total) : "Can't read it", hint(d.waitlist.lists.filter((l) => l.count).map((l) => `${l.name} ${num(l.count)}`).join(" · ") || "Nobody yet")),
+    tile("Free accounts", d.accounts.readable ? num(d.accounts.total) : "Can't read it", hint("People who signed in with their email, counted from January 2, 2027")),
     tile("Drives to ship", num(d.to_ship.count), d.to_ship.count ? state(!late && !soon, `Oldest: ${plural(d.to_ship.oldest, "business day")}. ${late ? "Late: email the buyer" : soon ? "Send it now" : "On time"}`) : null, hint(`Promised within about a week (${d.to_ship.promise} business days)`)),
     tile("Family keys in use", num(d.family_keys), hint("Sent by Family buyers")),
     tile("AWS this month", d.aws.cents === null ? "Not entered" : usd(d.aws.cents), d.aws.cents === null ? hint(`Limit ${usd(d.aws.limit)}. Type it in under Your log`) : state(d.aws.cents <= d.aws.limit, `${d.aws.cents <= d.aws.limit ? "Under" : "Over"} the ${usd(d.aws.limit)} limit`))));
@@ -145,11 +146,11 @@ const NOTE = { question: "Someone had a question", import_ok: "Phone import work
 function drawSlice(d) {
   const t = d.totals, s = d.sales, out = [];
   const opened = t.buy + t.waitbox;
-  const steps = [["Visits", t.visit], ["Saw the prices", t.pricing], ["Pressed download", t.download], ["Pressed a buy or waitlist button", opened], ["Joined the waitlist", t.waitlist], ["Went to pay", t.checkouts], ["Paid", s.orders]];
+  const steps = [["Visits", t.visit], ["Saw the prices", t.pricing], ["Pressed download", t.download], ["Made a free account", t.accounts], ["Pressed a buy or waitlist button", opened], ["Joined the waitlist", t.waitlist], ["Went to pay", t.checkouts], ["Paid", s.orders]];
   const share = (n) => t.visit >= d.few ? pct(n / t.visit) : "too few to judge";
   out.push(el("div", { class: "row fifths" },
     tile("Visits", num(t.visit), hint("Someone who comes back counts again")),
-    tile("Free app downloads", num(t.download), hint("Presses of the button. We can't see whether the app was opened")),
+    tile("Free app downloads", num(t.download), hint(`Presses of the button. ${plural(t.accounts, "person", "people")} signed in with a new account`)),
     tile("Joined the waitlist", of(t.waitlist, t.visit), hint(rate(t.waitlist, t.visit, d.few))),
     tile("Ordered", of(s.orders, t.visit), hint(rate(s.orders, t.visit, d.few))),
     tile("Money in", usd(s.revenue), hint(`${plural(s.orders, "order")}${s.upgrades ? ` and ${plural(s.upgrades, "move")} to Family` : ""}, without sales tax`))));
@@ -157,7 +158,7 @@ function drawSlice(d) {
     el("p", { class: "sub" }, `People whose browser asks not to be tracked aren't counted as visits, so the shares can look a little high. Your own visits are left out, see the end of this page. Shares show from ${d.few} visits.`),
     bars(steps.map(([name, value]) => ({ name, value, label: num(value), share: name !== "Visits" && t.visit >= d.few ? share(value) : null, tip: name === "Visits" ? num(value) : `${num(value)} · ${share(value)}` })), { max: Math.max(...steps.map((x) => x[1])), what: "Steps from visit to order" }),
     asTable(table(["Step", "#Count", "#Of visits"], steps.map(([n, v], i) => [n, num(v), i ? share(v) : ""])))));
-  const daily = asTable(table(["Day", "#Visits", "#Sign-ups", "#Downloads", "#Went to pay", "#Orders"], d.series.slice().reverse().map((x) => [day(x.day), num(x.visit), num(x.waitlist), num(x.download), num(x.checkouts), num(x.orders)])));
+  const daily = asTable(table(["Day", "#Visits", "#Sign-ups", "#Downloads", "#New accounts", "#Went to pay", "#Orders"], d.series.slice().reverse().map((x) => [day(x.day), num(x.visit), num(x.waitlist), num(x.download), num(x.accounts), num(x.checkouts), num(x.orders)])));
   daily.querySelector("summary").textContent = "Show every day as a table";
   out.push(el("section", { class: "box" }, el("div", { class: "pair" }, el("div", {}, el("h3", {}, "Visits per day"), columns(d.series, "visit", "visit")),
     el("div", {}, el("h3", {}, "Waitlist sign-ups per day"), columns(d.series, "waitlist", "sign-up"))), daily));

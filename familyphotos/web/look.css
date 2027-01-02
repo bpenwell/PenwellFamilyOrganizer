@@ -344,3 +344,17 @@ header.top button.free-badge { white-space: nowrap; padding: 4px 10px; font-size
 .unlock-ways .uw-waiting h3 { margin: 0 0 8px; }
 .unlock-ways .uw-other { padding: 0; }
 .licence-needed:has(.uw-waiting) > h2, .licence-needed:has(.uw-waiting) .uw-before { display: none; }
+
+/* ---------------------------------------------------------------- signing in (account.js): big and calm, for people who rarely sign in to things */
+.sign-in { max-width: 560px; }
+.sign-in-box, .sign-in-offline { font-size: 18px; line-height: 1.5; }
+.sign-in-box h2 { font-size: 27px; margin: 26px 0 8px; }
+.sign-in-box label { display: block; margin: 16px 0 6px; font-weight: 500; }
+.sign-in-box input[type=email] { width: 100%; box-sizing: border-box; padding: 13px 14px; font-size: 19px; }
+.sign-in-box .sign-in-tips { display: flex; align-items: flex-start; gap: 10px; font-weight: 400; font-size: 16px; }
+.sign-in-box .sign-in-tips input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
+.sign-in-box form .primary { margin: 18px 0 8px; padding: 13px 26px; font-size: 19px; }
+.sign-in-box .muted { font-size: 16px; }
+.sign-in-box details { margin-top: 14px; font-size: 16px; }
+.sign-in-box summary { cursor: pointer; margin-bottom: 8px; }
+.sign-in-offline { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
