@@ -29,27 +29,27 @@
     </div>
 
     <div class="panel when-sale" id="get" data-part="top">
-      <h1>Download it free</h1>
+      <h1 id="start">Download it free</h1>
       <p class="lead">Look through your photos, search them and name three people, for as long as you like.</p>
-      <p class="phone-only"><button class="btn big" type="button" data-topc="download_page">Send myself the link</button></p>
-      <p class="phone-only fine">The app runs on a computer, not on a phone. Open this page there: <b>handdowndrive.com/download</b>. No computer? <a href="prices#platforms">Ask us to email you</a> when there is a phone version.</p>
+      <div class="phone-only" id="dl-phone"></div>
+      <p class="phone-only fine">No computer? <a href="prices#platforms">Ask us to email you</a> when there is a phone version.</p>
 
-      <div class="system" id="for-windows">
-        <p><a class="btn big" data-second data-file="windows" data-track="download_clicked" data-track-where="download_page" data-track-file="windows">Download for Windows</a></p>
+      <div class="system pc-only" id="for-windows">
+        <p><a class="btn big" data-file="windows" data-track="download_clicked" data-track-where="download_page" data-track-file="windows">Download for Windows</a></p>
         <p class="fine">Windows 10 or 11. One file, about 175 MB, with nothing to install. Windows may warn you, because the app is new. The steps below show what to press.</p>
       </div>
-      <div class="system hidden" id="for-mac">
+      <div class="system hidden pc-only" id="for-mac">
         <p class="files">
-          <a class="btn" data-second data-file="mac_apple" data-track="download_clicked" data-track-where="download_page" data-track-file="mac_apple">Mac with an Apple chip</a>
+          <a class="btn" data-file="mac_apple" data-track="download_clicked" data-track-where="download_page" data-track-file="mac_apple">Mac with an Apple chip</a>
           <a class="btn ghost" data-file="mac_intel" data-track="download_clicked" data-track-where="download_page" data-track-file="mac_intel">Mac with an Intel chip</a>
         </p>
         <p class="fine">macOS 15 or newer, about 130 MB for Apple and 160 MB for Intel. <b>Not sure which chip?</b> Click the Apple menu at the top left, then <b>About This Mac</b>. The macOS version is there too.</p>
       </div>
-      <div class="system hidden" id="for-linux">
-        <p><a class="btn big" data-second data-file="linux" data-track="download_clicked" data-track-where="download_page" data-track-file="linux">Download for Linux</a></p>
+      <div class="system hidden pc-only" id="for-linux">
+        <p><a class="btn big" data-file="linux" data-track="download_clicked" data-track-where="download_page" data-track-file="linux">Download for Linux</a></p>
         <p class="fine">64-bit Intel or AMD computers. One file (an AppImage), about 210 MB, with nothing to install.</p>
       </div>
-      <div class="systems" role="group" aria-label="Which computer is it for?">
+      <div class="systems pc-only" role="group" aria-label="Which computer is it for?">
         <span>For another computer:</span>
         <button type="button" data-os="windows" aria-pressed="true">Windows</button>
         <button type="button" data-os="mac" aria-pressed="false">Mac</button>
@@ -71,7 +71,7 @@
       <p class="msg" id="tips-msg" role="status"></p>
     </form>
 
-    <div class="panel when-sale" id="steps" data-part="steps" tabindex="-1">
+    <div class="panel when-sale pc-only" id="steps" data-part="steps" tabindex="-1">
       <p class="started hidden" id="started" role="status"><b>Your download has started.</b> Follow these steps when it's done. Nothing downloading? <button class="linkish" type="button" id="dl-once-more">Download it again</button></p>
       <h2>How to open it the first time</h2>
 
@@ -143,6 +143,7 @@ async function check() {
       ready = true;
       macFiles();
       document.documentElement.classList.add("on-sale");
+      start();
       document.getElementById("tips").classList.toggle("hidden", data.tips_emails !== true);
     }
   } catch (e) { failed.classList.remove("hidden"); }
@@ -171,6 +172,14 @@ async function macFiles() {
       if (found) a.href = found.browser_download_url;
     }
   } catch (e) { /* the links from tiers.json stay */ }
+}
+// "Download it free" on our other pages, and the link we email, end in #start: the file for this computer comes right away. A Mac has two, so there they pick.
+// The #start goes first, so reloading the page doesn't download it again.
+function start() {
+  if (location.hash !== "#start") return;
+  history.replaceState(null, "", location.pathname + location.search);
+  const file = document.querySelector(`[data-file="${os}"][href]`);
+  if (file && !document.documentElement.classList.contains("on-phone")) file.click();
 }
 // After the press the page turns to what comes next. The press itself stays a plain link, so the download starts either way.
 let pressed = null;

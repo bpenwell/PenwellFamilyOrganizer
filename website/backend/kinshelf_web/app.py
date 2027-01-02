@@ -45,6 +45,7 @@ Routes (all JSON):
   GET  /api/waitlist                    the waitlists open now ("windows", the launch list, only until sales open)
   POST /api/waitlist                    {platform, email, consent: true, wants: [plan / drive ids]} join a waitlist,
                                         or "tips", the optional box on the download page (tiers.json "tips_emails")
+  POST /api/download-link               {email, ref} a phone: email the download link, to open on a computer
   POST /api/hit, /api/numbers/...       counting visits, and the owner's numbers page: see numbers.py
 """
 import base64
@@ -154,6 +155,7 @@ class App:
             ("GET", "/api/dev/outbox"): self.dev_outbox,
             ("GET", "/api/waitlist"): self.waitlist_platforms,
             ("POST", "/api/waitlist"): self.join_waitlist,
+            ("POST", "/api/download-link"): self.download_link,
         }
         self.waitlist_limit = waitlist.RateLimit()
         self.unlock_limit = waitlist.RateLimit()
@@ -1204,6 +1206,31 @@ class App:
                                                                               "ref": ref or None})   # no email
         # the same answer either way, so the form can't be used to check who signed up
         return {"ok": True, "platform": platform, "name": lists[platform]}
+
+    def download_link(self, req):
+        """"Download it free" on a phone. Kept beside the waitlists, and the link is emailed at once."""
+        body = req.json()
+        if body.get("website"):   # a hidden field people never see
+            return {"ok": True}
+        if not self.s.sales_open:
+            raise ApiError(403, "The download isn't out yet.")
+        email = auth.careful_email(body.get("email"), "The link goes to this address.")
+        if not self.waitlist_limit.allow(waitlist.client_ip(req.headers)):
+            raise ApiError(429, "That's a lot of emails. Try again in a few minutes.")
+        ref, now = self.numbers.ref_of(req, body.get("ref")), int(time.time())
+        day, who = time.strftime("%Y-%m-%d", time.gmtime(now)), hashlib.sha256(email.encode()).hexdigest()[:32]
+        if self.store.count("LINKMAIL#" + who, day, expires=now + 2 * 86400, n=1)["n"] > waitlist.LINKS_EACH:
+            raise ApiError(429, "We emailed the link to this address already. Look in your spam folder too.")
+        if self.store.count("LINKMAIL", day, expires=now + 2 * 86400, n=1)["n"] > waitlist.LINKS_ALL:
+            print("DOWNLOAD LINKS: today's limit is reached (waitlist.LINKS_ALL)", flush=True)
+            raise ApiError(429, f"We can't send more emails today. On your computer, open {self.s.site_url.split('//')[-1]}/download")
+        try:
+            self.mail.send(email, *emails.download_link(self.s, "" if ref == numbers.OWN else ref))
+        except Exception as e:
+            print(f"a download link wasn't sent: {type(e).__name__}", flush=True)
+            raise ApiError(502, "The email didn't go out. Try again in a few minutes.") from None
+        self.store.join_waitlist({"platform": waitlist.LINK, "email": email, "joined_at": now, "consent": waitlist.LINK_CONSENT, **({"ref": ref} if ref else {})})
+        return {"ok": True}
 
     def join_tips(self, req, body):
         """The optional box on the download page. Only saved here: the emails are sent from Loops."""

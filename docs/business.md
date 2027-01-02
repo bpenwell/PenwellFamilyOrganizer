@@ -25,7 +25,7 @@ Either key can be bought as a gift: the buyer gets a card to print, and the key 
 | --- | --- | --- |
 | Visit | `$pageview`, `visit` | links with `?ref=name`; the guides `site/guide-*.html`; the home page `site/index.html` (old family photos) and `site/phone-photos.html` (a full phone), each for one kind of visitor and ad |
 | Looks at the prices | `pricing_viewed` | `site/prices.html` |
-| Carries on at the computer | `sent_to_pc` | `site/topc.js`: on a phone the main button sends the download page to the computer, with the link's `ref` |
+| Carries on at the computer | `sent_to_pc` | `site/topc.js`: on a phone "Download it free" asks for an email and we send the download link, with the link's `ref` |
 | Tries it free | `download_clicked` | `site/download.html` (every download is in `tiers.json` `downloads`), then the app's first run |
 | Presses a buy button | `checkout_opened` | `site/site.js` (prices), `data-buy` links on the home and phone pages, `site/buy.js` |
 | Goes to pay (the same press; Stripe asks for the email) | `checkout_started` | `site/buy.js`, `backend/kinshelf_web/app.py`, `payments.py` |

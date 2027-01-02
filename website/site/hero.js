@@ -27,7 +27,7 @@ if (ad === "names") {
   const em = document.createElement("em");
   em.textContent = "with your family's photos.";
   $h("h1").replaceChildren("Keep the names ", em);
-  $h(".lead").textContent = "In 30 years, who will know who's in them? Put a name on a face, and the app looks for that person in your other photos. It gets some wrong, so you check them.";
+  $h(".lead").textContent = "You know who everyone is. Add the names now, and your family will know too.";
   $h("#hero-story").textContent = "Then copy the drive for your family. They open their copy free, on their own computer, and see the names.";
   $h(".heropic img").src = "assets/hero-keep-names.jpg";
   $h(".heropic img").alt = "A drawn stack of old family photos beside a hard drive labeled Family photos. In the top one, two children and an older man stand on a lake dock, with the names Mia, Theo and Grandpa Walt.";

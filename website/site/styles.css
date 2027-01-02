@@ -64,11 +64,14 @@ h3 { font-size: 24px; }
 .hero p.lead { font-size: 20px; color: var(--ink-soft); max-width: 34em; }
 .hero .cta { display: flex; gap: 16px; flex-wrap: wrap; margin: 24px 0 14px; }
 .fine { font: 15px/1.5 var(--body); color: var(--ink-soft); }
-/* on a phone: send the page to the computer the app runs on (topc.js) */
+/* on a phone: the download button asks for an email and we send the link (topc.js) */
 html:not(.on-phone) .phone-only { display: none !important; }
 html.on-phone .pc-only { display: none !important; }
-.topc { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 12px 16px; margin: 0 0 8px; }
-.topc p { flex-basis: 100%; margin: 0; }
+.on-phone .cta [data-dl], .cta .topc { order: -1; }
+.topc { flex-basis: 100%; display: grid; gap: 10px; margin: 14px 0; max-width: 30em; text-align: left; }
+.topc label { font-weight: 700; }
+.topc input { width: 100%; }
+.topc p { margin: 0; }
 .topc p:empty { display: none; }
 
 /* the hero picture (the full phone), and the line for people with only a phone */
@@ -222,7 +225,6 @@ fieldset input { width: 20px; height: 20px; margin: 0; flex: none; accent-color:
 .sun { background: var(--sun); }
 .btn.big { font-size: 22px; padding: 19px 30px; }
 .under-cta { margin: 0 0 6px; max-width: 32em; }
-.send-why { margin: 18px 0 0; max-width: 32em; }
 .split { display: grid; grid-template-columns: 1fr 1.35fr; gap: 28px 50px; align-items: center; }
 .split.even { grid-template-columns: 1fr 1fr; align-items: start; }
 .split > * { min-width: 0; }

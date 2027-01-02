@@ -1,7 +1,8 @@
 """Waitlists: one for the launch itself ("windows", until sales open) and one per platform that comes later.
 Mac and Linux had a list until those versions came out (December 25, 2026): nobody can join one now, and the names stay for the export.
 
-Nothing is emailed when someone joins (that would let anyone send mail to any address from this site).
+Nothing is emailed when someone joins one (that would let anyone send mail to any address from this site). The download link for
+phones (LINK) is the exception, so it has daily limits.
 The owner exports the list with website/waitlist_export.py and writes to each platform's list once it ships.
 """
 import threading
@@ -24,6 +25,12 @@ CONSENT = "Email me once when it's ready. Nothing else; I can ask to be removed 
 TIPS = "tips"
 TIPS_CONSENT = "Email me the link and 3 more emails with tips, over about 10 days. Every email has a link to stop them."
 
+
+# "Download it free" on a phone: we email the download link, and the address is kept with what was said beside the box (site/topc.js: change both
+# together). It is no yes to any other email.
+LINK = "link"
+LINK_CONSENT = "We'll email you the link, and nothing else."
+LINKS_EACH, LINKS_ALL = 3, 300   # emails a day to one address, and to everybody: anyone can type any address here
 
 
 def open_lists(settings):

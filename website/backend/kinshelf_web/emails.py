@@ -245,6 +245,22 @@ It works for 7 days and is only for you. If you didn't ask for it, ignore this e
 """)
 
 
+def download_link(s, ref=""):
+    """Asked for on a phone, to open on the computer. The only email they agreed to, so nothing else is offered in it."""
+    return ("Your Hand-Down Drive download link", f"""Open this link on your computer. The free download starts there:
+
+{s.site_url}/download{f"?ref={ref}" if ref else ""}#start
+
+It's for Windows, Mac and Linux, and the page shows how to open the app.
+
+Stuck? Just reply to this email.
+
+Ben, who makes Hand-Down Drive
+
+You get this one email because somebody typed your address at {s.site_url}. If it wasn't you, ignore it. We won't write again.
+""")
+
+
 def upgraded(s, was, tier, order, link):
     """A Personal key became a Family key (upgrades.py). There's nothing to paste, so the key isn't in it."""
     cents = order.get("amount_paid") if order.get("amount_paid") is not None else order.get("amount") or 0

@@ -20,9 +20,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "backend"))
 
 from kinshelf_web.store import DynamoStore, FileStore  # noqa: E402
-from kinshelf_web.waitlist import PLATFORMS as WAITING, TIPS  # noqa: E402
+from kinshelf_web.waitlist import LINK, PLATFORMS as WAITING, TIPS  # noqa: E402
 
-PLATFORMS = {**WAITING, TIPS: "Tips by email"}   # the download page's box is in the same table
+PLATFORMS = {**WAITING, TIPS: "Tips by email", LINK: "Download link only"}   # in the same table; the last said yes to that one email and no other
 
 
 def table_from_stack(stack, region=None):

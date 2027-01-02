@@ -35,7 +35,7 @@ import uuid
 from pathlib import Path
 
 from . import auth
-from .waitlist import LAUNCH, PLATFORMS, TIPS, RateLimit, client_ip
+from .waitlist import LAUNCH, LINK, PLATFORMS, TIPS, RateLimit, client_ip
 
 COSTS_FILE = Path(__file__).resolve().parent.parent / "costs.json"
 DAY_OFFSET = -8 * 3600         # days start at midnight in Seattle (winter time all year; Lambda may have no time zone data)
@@ -217,7 +217,7 @@ def summarize(raw, settings, costs, days, now):
 
     own = {"waitlist": 0, "orders": 0}
     for w in raw["waitlist"] or []:
-        if w["platform"] == TIPS:   # has the app already, and waits for nothing
+        if w["platform"] in (TIPS, LINK):   # asked for the download, and waits for nothing
             continue
         if w.get("ref") == OWN:
             own["waitlist"] += 1

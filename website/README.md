@@ -196,10 +196,10 @@ send nothing. Page addresses lose their `#fragment` and every query value except
 | `waitlist_joined` | server, someone new joined a list | `platform`, `wants`, `ref` |
 | `cta_clicked` | the buttons and links between pages (`hero_download`, `hero_key`, `price_prices`...; all in `numbers.BUTTONS`), and "try it free first" by the prices (`try_first`; until January 1, 2027 also `try_first_order` in the order box) | `cta` |
 | `prices_failed` | the prices could not load, twice | |
-| `download_clicked` | free Viewer links | `where` |
+| `download_clicked` | a file was downloaded: pressed on the download page, or started by itself because they came from "Download it free" (`download#start`) | `where` |
 | `pricing_viewed` | price section scrolled into view (once a page view) | `presale`, `waitlist` |
 | `video_watched` | a demo video played for 10 seconds (once a page view) | `video` |
-| `sent_to_pc` | on a phone, "Send myself the link" was used (`site/topc.js`, once a page view) | `how` (`share`, `email`, `copy`), `where` |
+| `sent_to_pc` | on a phone, "Download it free" emailed the download link (`site/topc.js`, `POST /api/download-link`, once a page view) | `how` (`email`; until January 1, 2027 also `share`, `copy`), `where` |
 | `faq_opened` | a question opened | `question` |
 | `checkout_opened` | a buy button was pressed (until January 1, 2027 it opened a box that asked for the email) | `tier`, `drive`, `gift`, `value`, `currency` |
 | `checkout_started` | the order is made and payment opens | `tier`, `value`, `currency`, `payments`, `gift`, `upgrade` (from the keys page) |
