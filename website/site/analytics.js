@@ -4,7 +4,8 @@
 // and nothing at all is sent for visitors whose browser asks not to be tracked (Do Not Track or Global Privacy Control).
 // or for the owner's own devices and our own checks of the site: signing in on /numbers or opening any page with
 // ?internal=1 marks that browser (?internal=0 takes it back), and a check's User-Agent says HandDownDrive-check.
-// No cookies, nothing stored on anybody else's device, no session recording, no autocapture: page views, a few named events, and the
+// Those browsers also keep a cookie that says so (the server sets it: Safari forgets what a page stores after a week away).
+// For everybody else: no cookies, nothing stored on their device, no session recording, no autocapture: page views, a few named events, and the
 // page address with its #fragment and private query values taken off (keys-page links carry a sign-in token there).
 // Pages call kTrack("event_name", {props}); elements with data-track="event_name" (and data-track-x="…" props)
 // are tracked when clicked. Event names are listed in website/README.md (Analytics).
@@ -19,6 +20,10 @@
     if (said) localStorage.setItem("handdowndrive-mine", said);
     mine = localStorage.getItem("handdowndrive-mine") === "1";
   } catch (e) { /* storage is off: this page only */ }
+  const kept = /(^|; )handdowndrive_mine=1/.test(document.cookie);
+  if (said ? mine !== kept : mine && !kept)
+    fetch("/api/numbers/device", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mine }) }).catch(() => {});
+  if (kept && said !== "0") mine = true;
   if (nav.webdriver || /HandDownDrive-\S*check/i.test(nav.userAgent)) mine = true;   // a browser run by a program
 
   // Our own totals for the numbers page (backend numbers.py): "one more visit today", and the ?ref= name of the link.
@@ -42,11 +47,12 @@
   document.addEventListener("auxclick", carry);
   const touch = /Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1;   // an iPad says it's a Mac; the app doesn't run on it
   const ONCE = new Set(["download", "buy", "pricing"]);   // a second press on the same page is the same person
+  const here = () => location.pathname.replace(/^\/|\.html$/g, "") || "home";
   function count(event) {
     if (asked || mine || ONCE.has(event + "!")) return;
     if (ONCE.has(event)) ONCE.add(event + "!");
     fetch("/api/hit", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ event, touch, ref: window.kRef() }) }).catch(() => {});
+      body: JSON.stringify({ event, touch, page: here(), ref: window.kRef() }) }).catch(() => {});
   }
   // A visit starts on a public page, from outside: moving between our own pages isn't another one.
   // Nor is reloading a page, going back to it, or coming back from paying.
@@ -75,7 +81,7 @@
   function send() {
     if (!ready.length) return;
     fetch("/api/hit", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ page: location.pathname.replace(/^\/|\.html$/g, "") || "home", steps: ready.splice(0), touch, ref: window.kRef() }) }).catch(() => {});
+      body: JSON.stringify({ page: here(), steps: ready.splice(0), touch, ref: window.kRef() }) }).catch(() => {});
   }
   function watch() {
     step("open");

@@ -1,9 +1,11 @@
 """Accounts and orders. In memory (tests), a JSON file (local testing) or DynamoDB (AWS).
 
 One DynamoDB table, keys pk/sk:
-  USER#<email>  / ACCOUNT   an owner (bought a licence) or a member (invited by an owner)
+  USER#<email>  / ACCOUNT   an owner (bought a licence), a member (invited by an owner) or free (signed in, no key)
   ORDER#<id>    / ORDER     a checkout: pending, then fulfilled once (the webhook can arrive twice)
   ORDER#gift_<code> / ORDER a gift card's code: which order it is for, and who opened it (`to`)
+  SIGNIN#<hash> / ASK       somebody signing in to the app, until they used the link (accounts.py): gone after a day (`expires`)
+  SIGNINMAIL#<hash> / <day> how many sign-in emails an address got that day, and SIGNINMAIL / <day> everybody: gone after two days
   LICENCES      / REVOKED   ids of licence keys the family took back (a string set)
   AIUSE#<email> / TOTAL     cloud tagging (cloud_tags.py): what the plan this person bought has used: `photos`, `micros` (millionths of
                             a dollar) and `extra`, photos the owner added by hand
@@ -15,6 +17,8 @@ One DynamoDB table, keys pk/sk:
   SHAREMAIL#<email> / TO#<hash>#<minute> somebody was sent one just now: gone after a day
   STATS         / <day>     how many visits, price list views... that day (numbers.py): totals only, nobody's details
   PAGES         / <day>#<page>.<pc or phone>   how that page did that day, a total for each step: apart so they can never fill up STATS
+  HOURS, HPAGES / <hour>    the same two again by the hour (UTC), for "the last 24 hours" on that page: gone after a week (`expires`)
+  PRESSES       / <hour>    presses of a buy or waitlist button that hour, by page and kind of device: gone after 200 days (`expires`)
   NOTES         / <id>      lines the owner logged on the numbers page
   ONCE          / <name>    when something that may only happen now and then last happened
 An owner keeps its member emails in a list on its own item (at most a handful), so no index is needed.
@@ -58,6 +62,7 @@ class Store:
     def add_revoked(self, licence_id): raise NotImplementedError
     def revoked(self): raise NotImplementedError                 # sorted list of licence ids
     def join_waitlist(self, entry): raise NotImplementedError    # {platform, email, wants, ...}: False if already on it (new wants are added)
+    def set_tips(self, platform, email, tips, consent): raise NotImplementedError   # a later answer about other emails
     def waitlist(self, platform=None): raise NotImplementedError  # entries, oldest first
     # numbers that only ever get added to (cloud_tags.py)
     def counters(self, name, sk): raise NotImplementedError      # {} when there are none
@@ -70,7 +75,7 @@ class Store:
     def put_seats(self, licence_id, row): raise NotImplementedError   # row['v'] is the version it was read at; False if it changed since
     def get_shares(self, email): raise NotImplementedError       # {v, rows: [{id, email, from, people, at}]}
     def put_shares(self, email, row, expires): raise NotImplementedError  # like put_seats; no rows left: the item goes
-    def add_stats(self, day, events, ref, max_refs, kind="STATS"): raise NotImplementedError  # kind: STATS or PAGES; one more of each event, and `ref:<ref>:<event>`
+    def add_stats(self, day, events, ref, max_refs, kind="STATS", expires=None): raise NotImplementedError  # kind: STATS, PAGES, HOURS...; one more of each event, and `ref:<ref>:<event>`
     def stats(self, since, kind="STATS"): raise NotImplementedError            # {day: {event: count}}
     def add_note(self, note): raise NotImplementedError          # {id, at, kind, cents?}
     def delete_note(self, note_id): raise NotImplementedError
@@ -89,6 +94,7 @@ class MemoryStore(Store):
         self.seats = {}       # licence id -> the computers it is used on
         self.shares = {}      # email -> what relatives told them they shared
         self._stats, self._page_stats, self._notes, self._once = {}, {}, {}, {}
+        self._hour_stats = {}   # kind -> {hour: counts}
 
     def _saved(self):
         pass
@@ -223,14 +229,24 @@ class MemoryStore(Store):
             self._saved()
             return True
 
+    def set_tips(self, platform, email, tips, consent):
+        with self._lock:
+            row = self._waitlist.get(f"{platform} {email}")
+            if row:
+                row.update(tips=tips, consent=consent)
+                self._saved()
+
     def waitlist(self, platform=None):
         with self._lock:
             rows = [copy.deepcopy(e) for e in self._waitlist.values() if platform in (None, e["platform"])]
         return sorted(rows, key=lambda e: (e.get("joined_at", 0), e["platform"], e["email"]))
 
-    def add_stats(self, day, events, ref, max_refs, kind="STATS"):
+    def _kind(self, kind):
+        return self._stats if kind == "STATS" else self._page_stats if kind == "PAGES" else self._hour_stats.setdefault(kind, {})
+
+    def add_stats(self, day, events, ref, max_refs, kind="STATS", expires=None):
         with self._lock:
-            counts = (self._stats if kind == "STATS" else self._page_stats).setdefault(day, {})
+            counts = self._kind(kind).setdefault(day, {})
             names = {k.split(":")[1] for k in counts if k.startswith("ref:")}
             keep = ref and (ref in names or len(names) < max_refs)
             for k in stat_names(events, ref if keep else ""):
@@ -239,7 +255,7 @@ class MemoryStore(Store):
 
     def stats(self, since, kind="STATS"):
         with self._lock:
-            return {d: dict(c) for d, c in (self._stats if kind == "STATS" else self._page_stats).items() if d >= since}
+            return {d: dict(c) for d, c in self._kind(kind).items() if d >= since}
 
     def add_note(self, note):
         with self._lock:
@@ -289,6 +305,7 @@ class FileStore(MemoryStore):
             self.seats = data.get("seats", {})
             self.shares = data.get("shares", {})
             self._stats, self._page_stats, self._notes, self._once = (data.get(k, {}) for k in ("stats", "page_stats", "notes", "once"))
+            self._hour_stats = data.get("hour_stats", {})
 
     def _saved(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -297,6 +314,7 @@ class FileStore(MemoryStore):
                                    "revoked": sorted(self._revoked),
                                    "waitlist": list(self._waitlist.values()),
                                    "counters": self._counters, "seats": self.seats, "shares": self.shares, "stats": self._stats, "page_stats": self._page_stats,
+                                   "hour_stats": self._hour_stats,
                                    "notes": self._notes, "once": self._once}, indent=1), "utf-8")
         os.replace(tmp, self.path)
 
@@ -475,6 +493,10 @@ class DynamoStore(Store):
                               UpdateExpression="ADD wants :w", ExpressionAttributeValues={":w": wants})
         return False
 
+    def set_tips(self, platform, email, tips, consent):
+        self._waitlist_table().update_item(Key={"platform": platform, "email": email}, UpdateExpression="SET tips = :t, consent = :c",
+                                           ExpressionAttributeValues={":t": tips, ":c": consent})
+
     def waitlist(self, platform=None):
         table, rows, kw = self._waitlist_table(), [], {}
         if platform:
@@ -489,27 +511,29 @@ class DynamoStore(Store):
         return sorted(rows, key=lambda e: (e.get("joined_at", 0), e["platform"], e["email"]))
 
     # ---- the numbers page ----
-    def add_stats(self, day, events, ref, max_refs, kind="STATS"):
+    def add_stats(self, day, events, ref, max_refs, kind="STATS", expires=None):
         from botocore.exceptions import ClientError
         key = {"pk": kind, "sk": day}
 
         def adds(names):
             return "ADD " + ", ".join(f"#n{i} :one" for i in range(len(names))), {f"#n{i}": n for i, n in enumerate(names)}
+        gone = {":gone": int(expires)} if expires else {}
+        until = " SET expires = :gone" if expires else ""
         if ref:   # the names seen that day are kept too, so made-up ones can't grow the item without end
             update, names = adds(stat_names(events, ref))
             try:
                 self.table.update_item(
-                    Key=key, UpdateExpression=update + ", ref_names :names",
+                    Key=key, UpdateExpression=update + ", ref_names :names" + until,
                     ConditionExpression="attribute_not_exists(ref_names) OR size(ref_names) < :max OR contains(ref_names, :ref)",
                     ExpressionAttributeNames=names,
-                    ExpressionAttributeValues={":one": 1, ":names": {ref}, ":ref": ref, ":max": max_refs})
+                    ExpressionAttributeValues={":one": 1, ":names": {ref}, ":ref": ref, ":max": max_refs, **gone})
                 return
             except ClientError as e:
                 if e.response["Error"]["Code"] != "ConditionalCheckFailedException":
                     raise
         update, names = adds(stat_names(events, ""))
-        self.table.update_item(Key=key, UpdateExpression=update, ExpressionAttributeNames=names,
-                               ExpressionAttributeValues={":one": 1})
+        self.table.update_item(Key=key, UpdateExpression=update + until, ExpressionAttributeNames=names,
+                               ExpressionAttributeValues={":one": 1, **gone})
 
     @staticmethod
     def _pages(read, **kw):
@@ -525,7 +549,7 @@ class DynamoStore(Store):
 
     def stats(self, since, kind="STATS"):
         rows = self._rows(kind, KeyConditionExpression="pk = :p AND sk >= :s", values={":s": since})
-        return {r["sk"]: {k: int(v) for k, v in r.items() if k not in ("pk", "sk", "ref_names")} for r in rows}
+        return {r["sk"]: {k: int(v) for k, v in r.items() if k not in ("pk", "sk", "ref_names", "expires")} for r in rows}
 
     def add_note(self, note):
         self.table.put_item(Item={"pk": "NOTES", "sk": note["id"], **note})

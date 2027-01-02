@@ -7,7 +7,7 @@ here. Those are private (see *Start here* in [CLAUDE.md](../CLAUDE.md)).
 
 | | Price | What it is |
 | --- | --- | --- |
-| Viewer | free | The app without a key: browse, search, play videos, name three people, copy the whole drive for family |
+| Viewer | free, with an email to sign in | The app without a key: browse, search, play videos, name three people, copy the whole drive for family |
 | Personal key | $39 once | Everything, for one person on 2 computers |
 | Family key | $69 once | The same for the buyer and 4 relatives |
 | 2 TB drive with a key | $209 / $239 | A new drive with the app on it, shipped in the US |
@@ -27,6 +27,7 @@ Either key can be bought as a gift: the buyer gets a card to print, and the key 
 | Looks at the prices | `pricing_viewed` | `site/prices.html` |
 | Carries on at the computer | `sent_to_pc` | `site/topc.js`: on a phone "Download it free" asks for an email and we send the download link, with the link's `ref` |
 | Tries it free | `download_clicked` | `site/download.html` (every download is in `tiers.json` `downloads`), then the app's first run |
+| Signs in to the app | `account_made`, "Free accounts" on the numbers page | `familyphotos/web/account.js`, `backend/kinshelf_web/accounts.py`, `site/signin.html` ([licensing.md](licensing.md)) |
 | Presses a buy button | `checkout_opened` | `site/site.js` (prices), `data-buy` links on the home and phone pages, `site/buy.js` |
 | Goes to pay (the same press; Stripe asks for the email) | `checkout_started` | `site/buy.js`, `backend/kinshelf_web/app.py`, `payments.py` |
 | Pays | `order_fulfilled` (server, the count to trust) | Stripe's hosted page; its name, logo and statement name are Stripe account settings, not code |

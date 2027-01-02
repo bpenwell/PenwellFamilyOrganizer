@@ -4,13 +4,13 @@
 
 **Your phone is full. Keep your photos on a drive you own.** Hand-Down Drive is an app for Windows, Mac and Linux that brings the photos and
 videos on your phone onto a hard drive you own and turns it into an album: every year, every face, every trip, and a search
-box in plain words. Copy the drive for your sister and every name and story goes with it. No account, no monthly bill.
+box in plain words. Copy the drive for your sister and every name and story goes with it. A free account, no monthly bill.
 
 **[handdowndrive.com](https://handdowndrive.com/?ref=github)** has prices, questions and answers, and the keys.
 
 ![Searching for "Grandpa at the lake 1994" in the app, shown with drawn sample pictures that already have their tags](website/site/demo.jpg)
 
-| | Free Viewer | With a key |
+| | Free, with your email | With a key |
 | --- | --- | --- |
 | Browse, search, watch, On this day | yes | yes |
 | Copy the whole drive for someone in the family | yes | yes |

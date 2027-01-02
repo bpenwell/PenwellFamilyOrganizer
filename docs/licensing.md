@@ -4,7 +4,7 @@ How Hand-Down Drive is sold and unlocked. The website half is built (`website/ba
 [website/README.md](../website/README.md) › Licence keys); the app half is `familyphotos/licensing.py`.
 This page is the contract between the two.
 
-## The model: signed keys checked offline, no accounts
+## The model: signed keys checked offline, and a free account without a password
 
 Paying emails the buyer a **product key**, a short text signed by the website. The app checks it with a
 public key built into the exe, on the computer, with no login and no network. The website counts the computers a key is used on, when it can be reached.
@@ -13,7 +13,7 @@ Why this and not a login or online activation:
 
 * **It works offline.** Hand-Down Drive is for a drive that gets handed down and opened anywhere. A key works
   with no internet. A login can't promise that.
-* **Families hate passwords.** No account, no password reset, nothing to forget. The keys page opens from an
+* **Families hate passwords.** An account is only an email address they opened a link on: no password reset, nothing to forget. The keys page opens from an
   emailed link.
 * **Least data held.** The site stores an email per key and nothing else about the family. No photo, name or
   device ever reaches it.
@@ -90,6 +90,22 @@ infra is needed for the app.
 Data (DynamoDB, `store.py`): a user item per email (`role`, `licences[]` with id, key, tier, order, revoked;
 owners also `members[]`, `invites_allowed`, `tier`); an order item per checkout; a revoked-ids item. Secrets
 in SSM: `/handdowndrive/licence-signing-key`, `/handdowndrive/session-key`, the Stripe pair.
+
+## Signing in (`familyphotos/account.py`, `web/account.js`, `website/backend/kinshelf_web/accounts.py`)
+
+Since January 2027 the app opens with an email address, once on each computer, for everybody (the owner decided this). It's free.
+
+1. The page sends the address, the answer about tips and news, the system and the app's version to `POST <site>/api/signin/ask`.
+2. The person opens the link in the email, on any device, and presses "Yes, sign me in" on `/signin`. Opening the link isn't enough, because mail programs do that.
+3. The app asks `/api/signin/check` every 3 seconds, saves `account` in `settings.json`, and takes the key that belongs to the address, if there is one.
+
+* **A key that works counts as signed in**, also one that is only on the open drive.
+* **Nobody is kept from their photos by us.** When the website can't be reached or can't send emails, or nothing was opened in 10 minutes, the page offers
+  "Open my photos" and asks again next time. `"sign_in": false` in `tiers.json` offers that to everybody in about 5 minutes: use it when sign-in is broken.
+* Only the page waits. No request is refused, so a phone that sends photos and tasks under way carry on.
+* From source nothing asks, unless `KINSHELF_SIGN_IN=1`. Try it with `website/dev_server.py` and `KINSHELF_SITE_URL`.
+* **What is kept:** the person's item in the main table (role `free` until there is a key) and a row in the waitlist table, platform `account`:
+  `python website/waitlist_export.py --platform account`. An empty `consent` means: don't write to them. A new use of the address goes on the privacy page first.
 
 ## The app side (`familyphotos/licensing.py`)
 

@@ -68,6 +68,7 @@ FREE_POSTS = {
     "/api/clone/start",  # copies the drive for family: this library is only read, and copies run the free Viewer
     "/api/licence/key", "/api/licence/drive", "/api/licence/remove", "/api/licence/override", "/api/licence/refresh",
     "/api/licence/ask", "/api/licence/ask/cancel",
+    "/api/account/ask", "/api/account/cancel", "/api/account/later", "/api/account/out",  # signing in is free
     "/api/share/make", "/api/share/show", "/api/share/open", "/api/share/tell", "/api/share/send", "/api/share/answer",  # a file for a relative, or a look in one; bringing it in is locked
     "/api/merge/look", "/api/merge/done",  # who is who on another drive; bringing the names in is locked
     "/api/second-copy/check",  # only reads both drives; "fill" adds missing files to the copy, and copies are free

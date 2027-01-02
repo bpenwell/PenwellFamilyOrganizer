@@ -112,7 +112,7 @@ python website/waitlist_export.py --local                    # the local test si
 
 ## Licence keys
 
-No accounts and no passwords. Paying emails the buyer a **licence key** and a link to their **keys page**.
+No passwords. A free account is an email address somebody opened a link on ([docs/licensing.md](../docs/licensing.md), Signing in). Paying emails the buyer a **licence key** and a link to their **keys page**.
 
 ```
 KS1.<payload>.<signature>      both base64url; payload is JSON:
@@ -127,7 +127,7 @@ the `cryptography` package.
 
 * **Keys page.** Opened from an emailed link (`account.html#link=…`, 7 days), which the page swaps for a
   30-day session in the browser tab. "Email me a link" sends a fresh one (at most one per 10 minutes, and
-  the same answer whether or not the email has keys). "Sign out everywhere" ends every link and session.
+  the same answer whether or not the email has keys; an address we don't know gets a link that makes a free account). "Sign out everywhere" ends every link and session.
 * **Personal to Family** (`upgrades.py`). The keys page offers Family for the difference between today's two prices (while a deal makes both cost the same, the move is free: one press, no payment page, an order of $0). The key keeps its id and its
   computers and is signed again with the bigger plan, so the old text and the new one both work and nobody is locked out. It is a Family key
   while one of the payments for the move stands. If the first payment is refunded too, the key stops and the owner gets a "REFUND NEEDED" email
@@ -236,6 +236,10 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
 * **A read-only code** (owner only, `POST /api/numbers/reader`, "Let a helper read these numbers" on the page) lets a person or a program call
   `GET /api/numbers?days=30` with `Authorization: Bearer <code>` for 90 days, and nothing else. Changing the session key ends it early.
 * **Visits** are our own totals, one database item per day: no cookies, addresses or ids. Someone who comes back is counted again.
+  The same counts are kept by the hour for a week (`HOURS`, `HPAGES`), and `?days=1` adds those up: the last 24 hours. Numbers are compared with the same number of days before, once
+  that many were counted.
+* **Who pressed a buy or waitlist button** lists those presses one by one, with the hour, page, kind of device and link (`PRESSES`, kept 200 days; before January 2, 2027 only the day). "That was me"
+  (owner only, `POST /api/numbers/press`) takes one out of every count; it is a line in the log, so Undo puts it back. What was stored never changes.
   `POST /api/hit` takes only `visit`, `pricing`, `buy`, `waitbox`, `download`, `sent` and `video` (a demo video watched for 10 seconds), and skips robots and anyone with Do Not Track or
   Global Privacy Control. PostHog carries on beside it. Reloading a page, going back to it and coming back from paying aren't new visits.
 * **How each page did** (a box for each page, and "Each link, page by page") comes from the same address: `{page, steps}`, sent together when somebody leaves the page, each step once for
@@ -244,7 +248,8 @@ links too; they can ask for new ones). `python website/dev_server.py --sample` s
   a page goes there too (a test checks). One database item for each day, page and kind of device, kept apart by link for the first 12 names. Totals only: nothing says which steps were the same
   person, and the privacy page promises that. So no "people who did this also did that", and nothing that follows somebody from page to page or into the app.
 * **The owner's own visits** are left out of this page and of PostHog. Signing in on the page, or opening any page with `?internal=1`, marks that browser (`handdowndrive-mine` in
-  local storage), and `analytics.js` then sends nothing from it; a sign-up or an order from there is kept with the ref name `mine` and not
+  local storage, and a cookie `handdowndrive_mine` that the server sets with `POST /api/numbers/device`, because Safari forgets local storage after a week away; the server skips whatever
+  comes with it), and `analytics.js` then sends nothing from it; a sign-up or an order from there is kept with the ref name `mine` and not
   counted. "Your own visits" at the end of the page can also leave out the network you're on: only a keyed hash of its address is
   stored, and every visit, sign-up, order and app check-in from it is skipped. Visits counted before that can't be taken out.
 * **Our own checks** (people, scripts, Claude) must never look like visitors. Give the program's User-Agent `HandDownDrive-check`, or, where that

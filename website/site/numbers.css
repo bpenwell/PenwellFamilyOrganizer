@@ -20,13 +20,19 @@ body.numbers {
 .numbers .msg:empty { display: none; }
 
 /* the title, the links to each part, and the line that starts a part */
-.numbers .top, .numbers .part { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
+.numbers .top, .numbers .part, .numbers .stick { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; }
 .numbers .top { margin-bottom: 14px; }
 .numbers h1 { font-size: 38px; margin: 0; }
-.numbers .top nav { display: flex; margin: 0 -10px; }
-.numbers .top nav a { display: flex; align-items: center; min-height: 44px; padding: 0 10px; font-weight: 600; font-size: 15px; color: var(--data); text-underline-offset: 4px; text-decoration-thickness: 1px; }
-.numbers .part { margin: 38px 0 14px; min-height: 44px; scroll-margin-top: 4px; }
-.numbers #slice .part { margin: 22px 0 -2px; }
+.numbers .bar { position: static; }
+.numbers .fresh { font: 14px var(--sans); color: var(--soft); background: none; border: 0; padding: 0; min-height: 44px; cursor: pointer; } .numbers .fresh:hover { color: var(--text); text-decoration: underline; }
+/* the parts and how far back stay in sight while the numbers move */
+.numbers .stick { position: sticky; top: 0; z-index: 15; margin: 18px -12px 14px; padding: 8px 12px; background: var(--page); }
+.numbers .stick nav { display: flex; margin: 0 -10px; }
+.numbers .stick nav a { display: flex; align-items: center; min-height: 44px; padding: 0 10px; font-weight: 600; font-size: 15px; color: var(--data); text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.numbers .part { margin: 38px 0 14px; scroll-margin-top: 78px; }
+.numbers #slice .part { margin: 22px 0 -2px; } .numbers #slice .part:first-child { margin-top: 0; }
+.numbers .than { font-size: 14px; line-height: 1.45; color: var(--soft); } .numbers .than b { color: var(--text); font-weight: 600; }
+.numbers .soft { background: none; border-style: dashed; padding: 12px 18px; } .numbers .soft > .aside { margin: 0; }
 .numbers svg text { pointer-events: none; }
 .numbers h2 { font-size: 25px; margin: 0; }
 .numbers h3 { font: 600 17px/1.35 var(--sans); letter-spacing: 0; margin: 0 0 4px; }
@@ -107,6 +113,7 @@ body.numbers {
 .numbers ul.notes li:last-child { border-bottom: 0; }
 .numbers ul.notes .line { display: flex; gap: 8px; }
 .numbers ul.notes .when { flex: none; width: 52px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.numbers ul.presses .line { align-items: baseline; padding: 10px 0; } .numbers ul.presses .when { width: 110px; }
 .numbers ul.notes button { white-space: nowrap; font: 600 14px var(--sans); background: none; border: 0; color: var(--data); padding: 10px 0 10px 10px; min-height: 44px; cursor: pointer; }
 .numbers ul.notes button:hover { text-decoration: underline; }
 
@@ -129,8 +136,9 @@ body.numbers {
   .numbers main { padding-top: 22px; }
   .numbers h1 { font-size: 31px; } .numbers .hero-n { font-size: 40px; } .numbers .value { font-size: 25px; } .numbers .value small { font-size: 14px; }
   .numbers .box { padding: 16px 15px; } .numbers .tile { padding: 13px 14px; } .numbers .row, .numbers #now, .numbers #slice { gap: 10px; } .numbers .row + .row, .numbers .row + #yours { margin-top: 10px; }
+  .numbers .stick { margin: 10px -12px; top: -52px; } .numbers .stick nav { width: 100%; margin: 0; justify-content: space-between; } .numbers .stick nav a { padding: 0 4px; }   /* only how far back stays in sight */
+  .numbers .part { scroll-margin-top: 70px; } .numbers ul.presses .line { display: block; } .numbers ul.presses .when { display: block; width: auto; font-size: 14px; }
   .numbers .range { width: 100%; } .numbers .range button { flex: 1; padding: 0 6px; }
   .numbers .log { grid-template-columns: minmax(0, 1fr); } .numbers .facts-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .numbers table { font-size: 14px; } .numbers th, .numbers td { padding-right: 10px; }
 }
-@media (max-width: 700px) { .numbers.viewing .bar { position: static; } .numbers.viewing .part { scroll-margin-top: -60px; } }   /* two buttons there make it too tall to stay in sight */

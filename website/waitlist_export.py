@@ -8,7 +8,8 @@
 AWS mode uses your own AWS credentials (`aws configure`), read-only: it looks up the stack's
 WaitlistTableName output and reads the table. One row per person per list.
 Columns: platform, email, joined (UTC), consent, wants (the plans and drives they picked, if any),
-ref (the ?ref= name of the link they came from, if any).
+ref (the ?ref= name of the link they came from, if any), system (the computer a free account signed in on).
+A free account (--platform account) with an empty consent may not be written to.
 """
 import argparse
 import csv
@@ -20,9 +21,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "backend"))
 
 from kinshelf_web.store import DynamoStore, FileStore  # noqa: E402
-from kinshelf_web.waitlist import LINK, PLATFORMS as WAITING, TIPS  # noqa: E402
+from kinshelf_web.waitlist import ACCOUNT, LINK, PLATFORMS as WAITING, TIPS  # noqa: E402
 
-PLATFORMS = {**WAITING, TIPS: "Tips by email", LINK: "Download link only"}   # in the same table; the last said yes to that one email and no other
+PLATFORMS = {**WAITING, TIPS: "Tips by email", LINK: "Download link only", ACCOUNT: "Free account"}   # in the same table; the last said yes to that one email and no other
 
 
 def table_from_stack(stack, region=None):
@@ -43,11 +44,11 @@ def plain_cell(v):
 def write_csv(rows, out):
     rows = [{**r, "email": plain_cell(r["email"]), "ref": plain_cell(r.get("ref") or "")} for r in rows]
     w = csv.writer(out)
-    w.writerow(["platform", "email", "joined", "consent", "wants", "ref"])
+    w.writerow(["platform", "email", "joined", "consent", "wants", "ref", "system"])
     for r in rows:
         joined = time.strftime("%Y-%m-%d %H:%M", time.gmtime(r.get("joined_at", 0)))
         w.writerow([PLATFORMS.get(r["platform"], r["platform"]), r["email"], joined, r.get("consent", ""),
-                    " + ".join(r.get("wants", [])), r.get("ref", "")])
+                    " + ".join(r.get("wants", [])), r.get("ref", ""), r.get("system", "")])
 
 
 def main(argv=None):

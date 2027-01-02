@@ -150,7 +150,7 @@ def print_order(o, data=None):
 
 
 def print_user(u):
-    who = f"gets a family key from {u.get('owner')}" if u["role"] == "member" else f"plan {u.get('tier') or 'none (refunded)'}"
+    who = "free account, no key" if u["role"] == "free" else f"gets a family key from {u.get('owner')}" if u["role"] == "member" else f"plan {u.get('tier') or 'none (refunded)'}"
     print(f"{u['email']}: {who}")
     for lic in u.get("licences", []):   # the id, never the key itself: the screen may be shared or saved
         print(f"  key {lic['id']}  {lic['tier']}, made {lic['issued']}" + ("  TAKEN BACK" if lic.get("revoked") else ""))
@@ -298,6 +298,9 @@ def change_email(app, old, new):
     user, there = store.get_user(old), store.get_user(new)
     # stopped halfway last time: the new address is there already, with its keys, and the old one still too
     resuming = bool(user and there and there.get("moved_from") == old)
+    if there and there["role"] == "free" and not resuming:   # they signed in with the new address before asking: nothing on it to lose
+        store.delete_user(new)
+        there = None
     if there and not resuming:
         raise Stop(f"{new} already has its own Hand-Down Drive records (`find {new}`). Nothing was changed.")
     orders = [o for o in all_orders(snapshot(store)) if o.get("email") == old and o["status"] != "pending"]
@@ -398,7 +401,7 @@ def revoke_key(app, key_id):
         mu = store.get_user(m)
         if mu and mu.get("owner") == holder["email"]:
             app._revoke_all(mu, by=holder["email"])
-            store.delete_user(m)
+            app.accounts.drop_key(mu)
     for lic in holder["licences"]:
         if lic["id"] == key_id:
             lic["revoked"] = True
@@ -409,7 +412,7 @@ def revoke_key(app, key_id):
         holder.update(tier=best["id"], invites_allowed=best["invites"])
     store.add_revoked(key_id)
     if holder["role"] == "member" and not others:
-        store.delete_user(holder["email"])
+        app.accounts.drop_key(holder)
     else:
         store.put_user(holder)
     print("Stopped.")

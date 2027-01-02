@@ -42,10 +42,10 @@ def _how_to(s):
          "Settings, Privacy & Security, scroll down and click Open Anyway.\n"
          "Computers do that for new programs. The download page has every step, for Linux too.\n\n")
     return head + ("TYPE YOUR EMAIL ADDRESS IN THE APP\n"
-                   "When it asks for a key, type this email address and click Email me a link. If it doesn't ask, click\n"
+                   "When it asks for your email, type this address and click Email me a link. If it doesn't ask, click\n"
                    "Unlock everything at the top.\n\n"
                    "THEN CHECK YOUR EMAIL\n"
-                   "Open the new one called \"Unlock Hand-Down Drive?\" Click the link in it, then Approve. The app\n"
+                   "Open the new one from us. Click the link in it, then press the button on the page. The app\n"
                    "unlocks by itself, and you can bring in photos from your phone, name everyone, add stories\n"
                    "and tags, fix dates and clean up.\n\n"
                    "Rather use the key? Choose Paste the key instead, paste it and click Save key.\n"
@@ -80,7 +80,7 @@ def _html(s, tier, key, link, title, intro, paid=True, invited_by=""):
         keys = ("Your keys page", "Your key is always there if you need it.", "Open your keys page")
     contact = ["reply to this email"] + ([" or write to ", (s.support_email, f"mailto:{s.support_email}")] if s.support_email else [])
     foot = [f"Works on {tier.get('pcs', 2)} of your computers." + (
-        " You paid once: no account, no password, nothing more to pay." if paid else "")]
+        " You paid once. There's no password, and nothing more to pay." if paid else "")]
     if paid:
         foot.append([("Changed your mind before then? For a full refund, " if s.tiers.get("presale") else
                       "Not right for your family? You have 30 days to get a full refund: "), *contact, "."])
@@ -98,8 +98,8 @@ def welcome(s, tier, key, link):
 
 {_key_block(key)}
 {_how_to(s)}
-The key works on {tier.get('pcs', 2)} of your computers. You paid once: there is no account, no password and
-nothing more to pay.
+The key works on {tier.get('pcs', 2)} of your computers. You paid once. There's no password, and nothing
+more to pay. Your free account and your key are both on this email address.
 
 {_family_page(s, tier, link)}{LINK_NOTE}
 {_refund_line(s)}""", _html(s, tier, key, link, f"Your {tier['name']} plan is ready", [
@@ -175,7 +175,7 @@ All your keys are on your keys page:
 def invite(s, owner_email, key, link):
     tier = {"name": "Family", "invites": 0}
     return (f"{owner_email} sent you a Hand-Down Drive key", f"""{owner_email} bought Hand-Down Drive for the family and sent you a key of your own.
-It's already paid for. You don't need to buy anything or sign up.
+It's already paid for. You don't need to buy anything.
 
 Hand-Down Drive shows the photos on the family drive by year, by name and by place, with search.
 It runs on your own computer: Windows, Mac or Linux. Anyone can look through the photos free, without a key. With your key
@@ -242,6 +242,32 @@ def sign_in_link(s, email, link):
 {_keys_page(s, link)}
 
 It works for 7 days and is only for you. If you didn't ask for it, ignore this email: nothing changes.
+""")
+
+
+def app_sign_in(s, token):
+    return ("Sign in to Hand-Down Drive", f"""Click this link, then press "Yes, sign me in":
+
+{s.site_url}/signin#t={token}
+
+The app then opens by itself. There's no password, and nothing to copy or type.
+
+The link works for 24 hours. It's only for you, so don't forward it.
+Wasn't it you? Ignore this email and nothing happens.
+
+Stuck? Just reply to this email.
+""")
+
+
+def new_account(s, link):
+    return ("Your free Hand-Down Drive account", f"""Click this link to open your free account:
+
+{_keys_page(s, link)}
+
+There's no password. The link works for 7 days and is only for you.
+
+Did you buy a key? Then it's on another email address: this one has none yet. Try the address you paid with.
+Wasn't it you? Ignore this email and nothing happens.
 """)
 
 

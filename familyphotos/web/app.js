@@ -529,6 +529,7 @@ async function boot() {
   const st = await api('/api/status');
   S.support = st.support_email;
   S.os = st.os; S.inBrowser = st.in_browser; S.asksItself = st.asks_itself;
+  if (typeof window.signInFirst === 'function' && await window.signInFirst()) return;  // account.js
   if (st.match_later) matchFacesSoon();  // the app was closed before that was done
   if (st.scan && (st.scan.waiting || ['starting', 'finding', 'reading', 'grouping'].includes(st.scan.state))) {
     // only somebody who has no photos to look at yet sees the page that waits for them

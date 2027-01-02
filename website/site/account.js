@@ -68,12 +68,13 @@ const computer = (c, i) => {
 
 function render(a) {
   show("acct");
-  const owner = a.role === "owner";
-  $("#ac-plan").textContent = a.plan ? `Hand-Down Drive ${a.plan.name}` : "No key on this email";
-  $("#ac-hello").textContent = owner ? "Your Hand-Down Drive keys" : "Your key from the family";
+  const owner = a.role === "owner", free = a.role === "free";
+  $("#ac-plan").textContent = a.plan ? `Hand-Down Drive ${a.plan.name}` : free ? "Free version" : "No key on this email";
+  $("#ac-hello").textContent = free ? "Your free account" : owner ? "Your Hand-Down Drive keys" : "Your key from the family";
   $("#ac-who").textContent = owner
     ? `For ${a.email}.${a.plan ? ` Each key works on ${a.plan.pcs} computers, with any drives and any photos.` : ""}`
     : `For ${a.email}. ${a.plan ? `${a.plan.owner} sent you this key. It works on ${a.plan.pcs} of your computers, with any drives and any photos.` : ""}`;
+  $("#ac-free").classList.toggle("hidden", !free);
   asking = a.asking || null;
   let noSeat = false;
   $("#ac-asking").classList.toggle("hidden", !asking);
@@ -99,7 +100,7 @@ function render(a) {
   $("#ac-presale").classList.toggle("hidden", !a.presale || !keys.length || !!asking);
   $("#ac-email").textContent = a.email;
   // one question at a time: the rest of the page comes back once it's answered
-  $("#ac-keys").classList.toggle("hidden", !!asking);
+  $("#ac-keys").classList.toggle("hidden", !!asking || free);
   $("#ac-how").classList.toggle("hidden", !keys.length || !!asking);
   $("#ac-keys").innerHTML = keys.length ? keys.map((k, i) => `
       <p class="label">${esc(k.tier)} key · ${esc(niceDate(k.issued))}</p>
@@ -135,7 +136,7 @@ $("#ask").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
     await api("link", { email: $("#ask-email").value });
-    say($("#ask-msg"), "If that email has a Hand-Down Drive key, a link is on its way. Check spam too; it can take a few minutes.", "good");
+    say($("#ask-msg"), "A link is on its way to that email. Check spam too; it can take a few minutes.", "good");
     if (location.port) $("#ask-msg").innerHTML += ' Local test: see the <a href="/dev-inbox.html">mock mailbox</a>.';
   } catch (err) { say($("#ask-msg"), err.message, "bad"); }
 });

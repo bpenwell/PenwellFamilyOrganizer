@@ -117,7 +117,7 @@ def sample_data(path, now=None):
     """Two weeks of made-up visits, sign-ups and orders, to look at the numbers page with. Nothing here is real."""
     import random
     import time
-    from kinshelf_web.numbers import day_of
+    from kinshelf_web.numbers import day_of, hour_of
     from kinshelf_web.store import FileStore
     path.unlink(missing_ok=True)
     now, rnd, day = now or time.time(), random.Random(4), 86400
@@ -140,6 +140,16 @@ def sample_data(path, now=None):
                 for k, part in (("open", 1), ("did", .9), ("s25", .9), ("s50", .6), ("s75", .4), ("s100", .3), ("t10", .8), ("t30", .5), ("t60", .3), ("t180", .1),
                                 ("at-top", .95), ("at-how", .6), ("at-price", .4), ("at-questions", .3), ("b-hero-download", .2), ("q-warning", .1)):
                     st._page_stats.setdefault(f"{d}#{page}.pc", {})[name + k] = int(n * part)
+    hours, pages, presses = (st._kind(k) for k in ("HOURS", "HPAGES", "PRESSES"))
+    for i in range(72):
+        hour, n = hour_of(now - i * 3600), rnd.choice([0, 0, 1, 1, 2, 3, 5])
+        if n:
+            hours[hour] = {"visit": n, "on-windows": n - n // 2, "on-phone": n // 2, "pricing": n // 2, "download": n // 4, "ref:fb": n // 2, "ref:fb:on-phone": n // 2, "ref:fb:pricing": n // 3}
+            pages[f"{hour}#home.pc"] = {"open": n, "did": n, "s25": n, "s50": n // 2, "at-top": n, "at-how": n // 2, "t10": n, "t30": n // 2, "b-hero-download": n // 4}
+    for i, what in ((3, "buy|prices|phone"), (30, "buy|home|windows")):
+        hour = hour_of(now - i * 3600)
+        presses[hour] = {what: 1}
+        hours.setdefault(hour, {"visit": 1})["buy"] = 1
     for i in range(19):
         st._waitlist[f"windows sample{i}@example.com"] = {
             "platform": rnd.choice(["windows"] * 3 + ["ios", "android"]), "email": f"sample{i}@example.com",

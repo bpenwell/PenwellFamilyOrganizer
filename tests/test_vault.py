@@ -37,7 +37,8 @@ def _post(base, path, body):  # noqa: F811
 
 def _drive_bytes(root):
     """Everything on the drive, as one blob, to look for leftovers. Windows keeps others out of a catalog while a
-    background job saves to it, so such a file is asked for again until it can be read."""
+    background job saves to it, so such a file is asked for again until it can be read. A file that goes while we read (SQLite
+    takes its -wal and -shm away when the last one closes a catalog) starts the reading over: what was in it is in the catalog now."""
     def read(p):
         for _ in range(200):
             try:
@@ -48,11 +49,13 @@ def _drive_bytes(root):
         with open(p, "rb") as f:
             return f.read()
 
-    out = b""
-    for p in glob.glob(os.path.join(root, "**", "*"), recursive=True):
-        if os.path.isfile(p):
-            out += read(p)
-    return out
+    for left in range(20, -1, -1):
+        try:
+            return b"".join(read(p) for p in glob.glob(os.path.join(root, "**", "*"), recursive=True) if os.path.isfile(p))
+        except FileNotFoundError:
+            if not left:
+                raise
+            time.sleep(0.05)
 
 
 def test_hide_keeps_nothing_readable_and_put_back_restores(base, env):  # noqa: F811
