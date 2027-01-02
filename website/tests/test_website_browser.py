@@ -528,6 +528,26 @@ def test_the_lasting_link_to_the_numbers_opens_anywhere_and_changes_nothing(shop
     assert not other.is_visible("#page")
 
 
+def test_the_steps_from_visit_to_order_can_be_one_links_alone(shop):
+    from kinshelf_web import numbers
+    app, page, url = shop
+    for ref, steps in (("ad-story-3", ["visit", "visit", "pricing", "download"]), ("ad-tapes", ["visit"])):
+        for event in steps:
+            app.numbers.count(event, ref=ref)
+    app.start_checkout(app._tier("family"), None, "a@example.com", "ad-story-3")
+    for o in app.store.orders.values():
+        o["live"] = True
+    page.goto(numbers.make_link(app.s.session_key, url))
+    table = lambda: dict(r.split("\t")[:2] for r in page.eval_on_selector_all(".path tbody tr", "rows => rows.map((r) => [...r.cells].map((c) => c.textContent).join('\\t'))"))
+    page.wait_for_selector(".path select")
+    assert table()["Visits"] == "3" and table()["Made a free account"] == "0"
+    page.select_option(".path select", label="ad-story-3 (2 visits)")
+    assert table() == {"Visits": "2", "Saw the prices": "1", "Pressed download": "1", "Pressed a buy or waitlist button": "0", "Joined the waitlist": "0", "Went to pay": "1", "Paid": "0"}
+    page.click('.range button:has-text("7 days")')   # the link stays selected
+    page.wait_for_function("document.querySelector('.path select').value === '=ad-story-3'")
+    assert table()["Visits"] == "2"
+
+
 def test_the_email_box_on_the_download_page_is_optional_and_hidden_until_switched_on(shop):
     app, page, url = shop
     page.goto(url + "/download")

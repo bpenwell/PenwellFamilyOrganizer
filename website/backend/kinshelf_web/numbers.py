@@ -69,6 +69,7 @@ QUESTIONS = ("why", "change", "warning", "upload", "phone", "family", "space", "
 PAGE_STEPS = frozenset(["open", "did", "s25", "s50", "s75", "s100", "t10", "t30", "t60", "t180", "video",
                         *("at-" + p for p in PARTS), *("b-" + b for b in BUTTONS), *("q-" + q for q in QUESTIONS)])
 DEVICES = ("windows", "phone", "mac", "other")   # what a visit was on, told from the browser's User-Agent and counted as on-<device>
+TABLET = "on-tablet"           # counted beside on-phone: can't run the app, but an iPad's browser says it is a Mac, so an ad for computers may reach it
 NOTES = ("question", "import_ok", "import_failed", "windows_blocked", "refund_ask", "other", "ads", "aws")
 MONEY_NOTES = ("ads", "aws")
 BOTS = re.compile(r"bot|facebookexternalhit|meta-external|crawl|spider|slurp|preview|headless|lighthouse|monitor|curl|wget|python|^$", re.I)
@@ -110,6 +111,10 @@ def device_of(agent, touch=False):
     if (touch is True and "Macintosh" in agent) or re.search(r"iphone|ipad|ipod|android|mobile", agent, re.I):
         return "phone"
     return "windows" if "Windows NT" in agent else "mac" if "Macintosh" in agent else "other"
+
+
+def is_tablet(agent, touch=False):
+    return bool((touch is True and "Macintosh" in agent) or "iPad" in agent or ("Android" in agent and "Mobile" not in agent))
 
 
 def day_of(t):
@@ -178,7 +183,7 @@ def is_owner(session_key, token, kind="owner"):
 
 # ---- the sums ----
 def _blank_day(day):
-    return {"day": day, **{h: 0 for h in HITS}, **{"on-" + d: 0 for d in DEVICES}, "app": 0, "accounts": 0, "waitlist": 0, "checkouts": 0, "orders": 0}
+    return {"day": day, **{h: 0 for h in HITS}, **{"on-" + d: 0 for d in DEVICES}, TABLET: 0, "app": 0, "accounts": 0, "waitlist": 0, "checkouts": 0, "orders": 0}
 
 
 def _kinds(tiers, costs):
@@ -271,10 +276,10 @@ def _sums(raw, settings, costs, days, now):
     refs, wants, lists = {}, {}, {k: 0 for k in PLATFORMS}
 
     def ref_row(name):
-        return refs.setdefault(clean_ref(name), {"visits": 0, "computer": 0, "phone": 0, "sent": 0, "video": 0, "pricing": 0, "opened": 0, "download": 0,
-                                                 "waitlist": 0, "waitlist_windows": 0, "orders": 0, "revenue": 0})
+        return refs.setdefault(clean_ref(name), {"visits": 0, "computer": 0, "phone": 0, "tablet": 0, "sent": 0, "video": 0, "pricing": 0, "opened": 0, "download": 0,
+                                                 "checkouts": 0, "waitlist": 0, "waitlist_windows": 0, "orders": 0, "revenue": 0})
 
-    steps = {"": "visits", "on-windows": "computer", "on-mac": "computer", "on-other": "computer", "on-phone": "phone", "sent": "sent", "video": "video", "pricing": "pricing",
+    steps = {"": "visits", "on-windows": "computer", "on-mac": "computer", "on-other": "computer", "on-phone": "phone", TABLET: "tablet", "sent": "sent", "video": "video", "pricing": "pricing",
              "waitbox": "opened", "buy": "opened", "download": "download"}
 
     for day, counts in ((raw.get("hours") or {}) if days == 1 else raw["stats"]).items():
@@ -288,7 +293,7 @@ def _sums(raw, settings, costs, days, now):
             elif k in series[day]:
                 series[day][k] += n
     # what came without a name is the day's total less the named; days before a step was counted by link land here too
-    totals = {"visits": ("visit",), "computer": ("on-windows", "on-mac", "on-other"), "phone": ("on-phone",), "sent": ("sent",), "video": ("video",), "pricing": ("pricing",),
+    totals = {"visits": ("visit",), "computer": ("on-windows", "on-mac", "on-other"), "phone": ("on-phone",), "tablet": (TABLET,), "sent": ("sent",), "video": ("video",), "pricing": ("pricing",),
               "opened": ("waitbox", "buy"), "download": ("download",)}
     unnamed = {k: sum(d[e] for d in series.values() for e in events) - sum(r[k] for r in refs.values()) for k, events in totals.items()}
     ref_row("").update({k: max(0, n) for k, n in unnamed.items()})
@@ -336,6 +341,7 @@ def _sums(raw, settings, costs, days, now):
         more = bool(o.get("upgrade"))   # the same customer paying the difference: money, but not another order
         if made in series and not more:
             series[made]["checkouts"] += 1
+            ref_row(o.get("ref"))["checkouts"] += 1
         status, drive = o.get("status"), o.get("drive")
         if status == "fulfilled" and drive and o.get("ship_status", "to_set_up") == "to_set_up":
             to_ship.append(paid_at)
@@ -527,7 +533,7 @@ class Numbers:
             if steps:
                 self.count(*steps, ref=clean_ref(body.get("ref")), page=f"{page_of(body.get('page'))}.{'phone' if device == 'phone' else 'pc'}")
             else:
-                self.count(event, *(["on-" + device] if event == "visit" else []), ref=clean_ref(body.get("ref")))
+                self.count(event, *(["on-" + device, *([TABLET] if is_tablet(agent, body.get("touch")) else [])] if event == "visit" else []), ref=clean_ref(body.get("ref")))
                 if event in PRESS:   # rare, and worth knowing one by one
                     self.pressed(event, page_of(body.get("page")), device, clean_ref(body.get("ref")))
         return {"ok": True}

@@ -128,7 +128,7 @@ def sample_data(path, now=None):
         visits = rnd.randint(6, 34)
         st._stats[d] = {"visit": visits, "pricing": int(visits * .45), "buy": visits // 9, "waitbox": visits // 6,
                         "download": visits // 7, "app": rnd.randint(0, 2), "video": visits // 4, "sent": visits // 8,
-                        "on-windows": visits - visits // 3 - visits // 6, "on-phone": visits // 3, "on-mac": visits // 6}
+                        "on-windows": visits - visits // 3 - visits // 6, "on-phone": visits // 3, "on-tablet": visits // 8, "on-mac": visits // 6}
         for name in rnd.sample(names, 3):
             n = st._stats[d][f"ref:{name}"] = rnd.randint(1, visits // 4)
             on_pc = rnd.randint(0, n)
