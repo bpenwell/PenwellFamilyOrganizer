@@ -1005,6 +1005,7 @@ def test_the_seller_is_the_company_everywhere_a_buyer_reads_it():
     assert SELLER in contact and SELLER in emails._refund_line(Settings())
     p = stripe_app().pay.session_params("o", load_tiers()["tiers"][0], "a@example.com", "https://k.example")
     assert SELLER in p["custom_text"]["submit"]["message"]
+    assert p["custom_text"]["submit"]["message"].startswith("Your key will be registered to the email address you check out with.")
     assert "[terms](https://k.example/terms) and the [refund policy](https://k.example/refunds)" in p["custom_text"]["submit"]["message"]
 
 

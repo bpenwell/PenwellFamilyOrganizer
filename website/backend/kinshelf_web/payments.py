@@ -132,7 +132,7 @@ class StripePayments:
             "custom_text": {"submit": {"message": (
                 ((f"This moves your {upgrade['name']} key to {tier['name']}. Your key keeps working, and we email you right after paying. " if upgrade else
                   "We email a gift card to the address you give here, for you to print. Nothing is sent to anyone else. The 30 days for a refund start today. " if gift else
-                  "We email your key to the address you give here, right after you pay. ") + "You're buying a licence to use Hand-Down Drive, "
+                  "Your key will be registered to the email address you check out with. You'll get an email once it's registered, right after you pay. ") + "You're buying a licence to use Hand-Down Drive, "
                  "not ownership of the software. " if tier else "")
                 + "For buyers in the United States only. "
                 + ("Your drive ships within about a week, and we email you when it does. " if drive else "")
